@@ -1,0 +1,89 @@
+{
+  "version": 2,
+  "skills": {
+    "r3f-animation": {
+      "source": "EnzeD/r3f-skills",
+      "commit": "4a11805f097396fb0b893172efd1e359e8051f92",
+      "sourceType": "github",
+      "skillPath": "skills/r3f-animation/SKILL.md",
+      "computedHash": "94d6848f17e259f50a3b7cc3d31a7e73bd351ebbfb7c0e044f62b0201677cd93"
+    },
+    "r3f-fundamentals": {
+      "source": "EnzeD/r3f-skills",
+      "commit": "4a11805f097396fb0b893172efd1e359e8051f92",
+      "sourceType": "github",
+      "skillPath": "skills/r3f-fundamentals/SKILL.md",
+      "computedHash": "a215fdf94bc96bf7e888b817e4ae494db318f3aca0d5266b11ca62c2d870e9d7"
+    },
+    "r3f-geometry": {
+      "source": "EnzeD/r3f-skills",
+      "commit": "4a11805f097396fb0b893172efd1e359e8051f92",
+      "sourceType": "github",
+      "skillPath": "skills/r3f-geometry/SKILL.md",
+      "computedHash": "7795c2fbcb15f558323a64ea936173a7e88208c35aebd8f5b8a64009e38aaf0b"
+    },
+    "r3f-interaction": {
+      "source": "EnzeD/r3f-skills",
+      "commit": "4a11805f097396fb0b893172efd1e359e8051f92",
+      "sourceType": "github",
+      "skillPath": "skills/r3f-interaction/SKILL.md",
+      "computedHash": "8c4aad22f5f365ab44438a27bc9e905ca5acc55bfcb9371398b0b1aee53b47c0"
+    },
+    "r3f-lighting": {
+      "source": "EnzeD/r3f-skills",
+      "commit": "4a11805f097396fb0b893172efd1e359e8051f92",
+      "sourceType": "github",
+      "skillPath": "skills/r3f-lighting/SKILL.md",
+      "computedHash": "4244a7f927467551b5d246d519407a831f1a1b1ddd68c7f1b332b0caf5e26e6a"
+    },
+    "r3f-loaders": {
+      "source": "EnzeD/r3f-skills",
+      "commit": "4a11805f097396fb0b893172efd1e359e8051f92",
+      "sourceType": "github",
+      "skillPath": "skills/r3f-loaders/SKILL.md",
+      "computedHash": "2d94888b98210043c2bc259f4ae1e77bc637eae3910b9bd0a61b54c5c84040cf"
+    },
+    "r3f-materials": {
+      "source": "EnzeD/r3f-skills",
+      "commit": "4a11805f097396fb0b893172efd1e359e8051f92",
+      "sourceType": "github",
+      "skillPath": "skills/r3f-materials/SKILL.md",
+      "computedHash": "af8fe196ae26ff3cf65aac59ebc52c792450e63c5bc1d0d103117c81a0f7753c"
+    },
+    "r3f-physics": {
+      "source": "EnzeD/r3f-skills",
+      "commit": "4a11805f097396fb0b893172efd1e359e8051f92",
+      "sourceType": "github",
+      "skillPath": "skills/r3f-physics/SKILL.md",
+      "computedHash": "92a993aa4eee935e21fdc360e17d925802f8ac22f0a3476be935f5358c8d0910"
+    },
+    "r3f-postprocessing": {
+      "source": "EnzeD/r3f-skills",
+      "commit": "4a11805f097396fb0b893172efd1e359e8051f92",
+      "sourceType": "github",
+      "skillPath": "skills/r3f-postprocessing/SKILL.md",
+      "computedHash": "dba891e6d07893da4fa47439e170a83aeb4d63e97918edc2ac6072d0d35b91b2"
+    },
+    "r3f-shaders": {
+      "source": "EnzeD/r3f-skills",
+      "commit": "4a11805f097396fb0b893172efd1e359e8051f92",
+      "sourceType": "github",
+      "skillPath": "skills/r3f-shaders/SKILL.md",
+      "computedHash": "8d1860598cbc7e174eab02d9a56d2abcf07230f610f2f7cba737faf4f73c8e43"
+    },
+    "r3f-textures": {
+      "source": "EnzeD/r3f-skills",
+      "commit": "4a11805f097396fb0b893172efd1e359e8051f92",
+      "sourceType": "github",
+      "skillPath": "skills/r3f-textures/SKILL.md",
+      "computedHash": "99d4209ed16218309813637ac8732741dd7f11f1ca94a730e174be5d6d974e92"
+    },
+    "shader-art-coding": {
+      "source": "gokayfem/shader-skills",
+      "commit": "a936077bad8d4e6bdd9b1ee42a5b6bded1eb9643",
+      "sourceType": "github",
+      "skillPath": "skills/shader-art-coding/SKILL.md",
+      "computedHash": "47081936f200852cea22a3b60c42dbc6e8331d49c2292564bc5086626881f126"
+    }
+  }
+}
