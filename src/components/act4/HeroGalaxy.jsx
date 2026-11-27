@@ -6,10 +6,10 @@ import {
   journeyTimelineRef,
 } from '../../store/usePortfolioStore'
 
-const STAR_COUNT = 16000
-const OUTER_HALO_COUNT = 400
-const CORE_COUNT = 2400
-const INNER_DISC_COUNT = 2800
+const STAR_COUNT = 32000
+const OUTER_HALO_COUNT = 550
+const CORE_COUNT = 4800
+const INNER_DISC_COUNT = 5600
 const NURSERY_COUNT = 22
 const FOREGROUND_COUNT = 42
 const GALAXY_RADIUS = 11.8
@@ -95,10 +95,12 @@ const heroGalaxyVertexShader = /* glsl */ `
 
     vColor = aColor;
     vBrightness = aBrightness * twinkle * coreBreath;
-    vAlpha = uFade * arrivalAlpha;
+    // Slightly attenuate per-star additive alpha in the dense core so golden-white grain stays intact
+    float coreGrainAtten = 1.0 - 0.38 * aCoreMask;
+    vAlpha = uFade * arrivalAlpha * coreGrainAtten;
 
-    float ptSize = (aSize * 165.0 * uPixelRatio * uScaleAdjust) / depth;
-    gl_PointSize = clamp(ptSize, 1.05, 16.0);
+    float ptSize = (aSize * 90.0 * uPixelRatio * uScaleAdjust) / depth;
+    gl_PointSize = clamp(ptSize, 1.0, 12.0 * uPixelRatio);
     gl_Position = projectionMatrix * mvPosition;
   }
 `
@@ -112,18 +114,16 @@ const heroGalaxyFragmentShader = /* glsl */ `
     if (vAlpha <= 0.002) discard;
 
     vec2 centered = gl_PointCoord - vec2(0.5);
-    float dist = length(centered) * 2.0;
-    if (dist > 1.0) discard;
+    float d = length(centered);
+    if (d > 0.5) discard;
 
-    // Crisp pinpoint star core with soft radial mist for lantern-in-fog glow
-    float core = exp(-dist * dist * 7.4);
-    float fog = exp(-dist * dist * 2.1) * 0.22 * (1.0 - smoothstep(0.65, 1.0, dist));
-    float radial = core + fog;
+    float core = exp(-d * d * 36.0);
+    float halo = exp(-d * d * 7.0) * 0.25;
+    float alpha = (core + halo) * vAlpha;
+    if (alpha < 0.01) discard;
 
     vec3 hdrColor = vColor * vBrightness;
-    float alpha = clamp(radial * vAlpha, 0.0, 1.0);
-
-    gl_FragColor = vec4(hdrColor, alpha);
+    gl_FragColor = vec4(hdrColor, clamp(alpha, 0.0, 1.0));
   }
 `
 
@@ -437,21 +437,21 @@ export default function HeroGalaxy() {
       let z = 0
       let baseBrightness = 1.0
 
-      // Tiered size & base HDR multiplier: 90% pinpricks, 8% medium, 2% hero
+      // Tiered size & base HDR multiplier: 92% crisp pinpricks, 6% medium, 2% hero
       const tierRoll = rand()
-      let tierSize = 0.38 + rand() * 0.34
-      let tierBright = 0.55 + rand() * 0.45
+      let tierSize = 0.26 + rand() * 0.22
+      let tierBright = 0.52 + rand() * 0.42
       if (tierRoll < 0.02) {
-        tierSize = 1.35 + rand() * 0.65
+        tierSize = 1.15 + rand() * 0.5
         tierBright = 1.55 + rand() * 0.55
-      } else if (tierRoll < 0.1) {
-        tierSize = 0.8 + rand() * 0.45
-        tierBright = 1.1 + rand() * 0.5
+      } else if (tierRoll < 0.08) {
+        tierSize = 0.68 + rand() * 0.32
+        tierBright = 1.08 + rand() * 0.44
       }
 
       if (i < coreEnd) {
         // 1. Core (Lantern in Fog): soft radial falloff warm-white -> gold -> amber melting into disc
-        const r = Math.pow(rand(), 1.45) * 2.95
+        const r = Math.pow(rand(), 1.38) * 2.95
         const theta = rand() * Math.PI * 2
         x = Math.cos(theta) * r
         y = Math.sin(theta) * r
@@ -469,14 +469,14 @@ export default function HeroGalaxy() {
           temp.copy(coreAmber).lerp(discCream, (coreT - 0.78) / 0.22)
         }
 
-        // Controlled HDR (1.3-1.85 on medium/hero grains, softer outer taper) so grains stay distinct
-        const radialSoft = Math.exp(-r * 0.28)
+        // Controlled HDR in dense core so doubled 4.8k grains keep warm golden-white texture
+        const radialSoft = Math.exp(-r * 0.32)
         const coreBoost =
-          tierRoll < 0.1
-            ? (1.3 + rand() * 0.5) * (0.72 + 0.28 * radialSoft)
-            : (0.58 + (1 - coreT) * 0.62) * radialSoft
-        baseBrightness = Math.min(1.85, Math.max(0.42, coreBoost))
-        tierSize *= 0.88
+          tierRoll < 0.08
+            ? (1.2 + rand() * 0.45) * (0.7 + 0.3 * radialSoft)
+            : (0.42 + (1 - coreT) * 0.52) * radialSoft
+        baseBrightness = Math.min(1.65, Math.max(0.32, coreBoost))
+        tierSize *= 0.85
       } else if (i < innerEnd) {
         // 2a. Inner Disc: overlapping cream & pale icy blue where 2 arms emerge smoothly
         const r = 0.75 + Math.pow(rand(), 1.15) * 3.85
@@ -755,7 +755,7 @@ export default function HeroGalaxy() {
 
     const aspect = state.size.width / Math.max(1, state.size.height)
     const scaleAdjust = aspect < 1 ? 0.72 : 1.0
-    const pr = state.gl.getPixelRatio()
+    const pr = Math.min(state.gl.getPixelRatio(), 1.5)
 
     if (rootRef.current) {
       rootRef.current.visible = true
