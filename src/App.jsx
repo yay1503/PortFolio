@@ -98,7 +98,12 @@ function PostEffects() {
 
   return (
     <EffectComposer>
-      <Bloom mipmapBlur luminanceThreshold={1.1} intensity={0.85} />
+      <Bloom
+        mipmapBlur
+        luminanceThreshold={1.25}
+        luminanceSmoothing={0.2}
+        intensity={0.65}
+      />
       <LensDistortion
         ref={lensRef}
         distortion={[0, 0]}

@@ -184,23 +184,24 @@ export default function Act4Scene() {
       camera.updateProjectionMatrix()
     }
 
-    // 4.5s-6.5s: Camera drifts slowly & weightily closer, then holds quietly until 6.8s
-    if (t >= DRIFT_START) {
+    // 3.0s-4.0s: pull Arrival camera back ~25% from BASE_CAM_POS (-0.26 along sightline),
+    // 4.5s-6.5s: drift slowly & weightily closer (-0.26 -> -0.15), then hold quietly until 6.8s
+    let camFactor = 0
+    if (t < DRIFT_START) {
+      const pullbackProgress = Math.min(1, sinceArrival / 1.0)
+      camFactor = -0.26 * easeOutCubic(pullbackProgress)
+    } else {
       const driftProgress = Math.min(
         1,
         (t - DRIFT_START) / (DRIFT_HOLD_START - DRIFT_START),
       )
       const driftEased = easeInOutCubic(driftProgress)
-      DRIFT_CAM_POS.copy(BASE_CAM_POS).lerp(
-        galaxyTargetRef.current,
-        0.22 * driftEased,
-      )
-      camera.position.copy(DRIFT_CAM_POS)
-      SCRATCH_MATRIX.lookAt(camera.position, galaxyTargetRef.current, UP_VECTOR)
-      camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
-    } else {
-      camera.position.copy(BASE_CAM_POS)
+      camFactor = THREE.MathUtils.lerp(-0.26, -0.15, driftEased)
     }
+    DRIFT_CAM_POS.copy(BASE_CAM_POS).lerp(galaxyTargetRef.current, camFactor)
+    camera.position.copy(DRIFT_CAM_POS)
+    SCRATCH_MATRIX.lookAt(camera.position, galaxyTargetRef.current, UP_VECTOR)
+    camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
   })
 
   return (
