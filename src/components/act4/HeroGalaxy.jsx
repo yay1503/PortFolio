@@ -11,7 +11,11 @@ const OUTER_HALO_COUNT = 400
 const CORE_COUNT = 2400
 const INNER_DISC_COUNT = 2800
 const NURSERY_COUNT = 22
+const FOREGROUND_COUNT = 42
 const GALAXY_RADIUS = 11.8
+const BASE_TILT_X = 1.05
+const BASE_TILT_Y = 0.22
+const BASE_TILT_Z = -0.28
 
 function createSeededRandom(seed) {
   let state = seed >>> 0
@@ -64,6 +68,8 @@ const heroGalaxyVertexShader = /* glsl */ `
   attribute float aSize;
   attribute float aBrightness;
   attribute float aPhase;
+  attribute float aTwinkle;
+  attribute float aCoreMask;
 
   varying vec3 vColor;
   varying float vBrightness;
@@ -73,9 +79,13 @@ const heroGalaxyVertexShader = /* glsl */ `
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     float depth = max(-mvPosition.z, 1.0);
 
-    float twinkle = 0.88 + 0.16 * sin(uTime * 1.9 + aPhase);
+    // Gently twinkle ~12% of stars (aTwinkle > 0) while keeping others steady
+    float twinkle = 1.0 + aTwinkle * sin(uTime * (2.0 + aTwinkle * 1.4) + aPhase);
+    // Slow, barely noticeable core breathing swell (~4.5s period)
+    float coreBreath = 1.0 + aCoreMask * 0.09 * sin(uTime * 1.4);
+
     vColor = aColor;
-    vBrightness = aBrightness * twinkle;
+    vBrightness = aBrightness * twinkle * coreBreath;
     vAlpha = uFade;
 
     float ptSize = (aSize * 165.0 * uPixelRatio * uScaleAdjust) / depth;
@@ -281,11 +291,69 @@ const nurseryFragmentShader = /* glsl */ `
   }
 `
 
+const foregroundStarVertexShader = /* glsl */ `
+  uniform float uTime;
+  uniform float uPixelRatio;
+  uniform float uFade;
+  uniform vec2 uPointer;
+
+  attribute vec3 aColor;
+  attribute float aSize;
+  attribute float aDriftSpeed;
+  attribute float aAlpha;
+
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    // Continuously drift slowly closer toward the camera (+Z) without CPU updates
+    float span = 15.0;
+    float zPos = 3.0 + mod(position.z + uTime * aDriftSpeed, span);
+    float depthNorm = (zPos - 3.0) / span;
+
+    // Subtle closer-layer parallax shift
+    vec3 drifted = vec3(
+      position.x - uPointer.x * (0.25 + depthNorm * 0.55),
+      position.y - uPointer.y * (0.18 + depthNorm * 0.40),
+      zPos
+    );
+
+    vec4 mvPosition = modelViewMatrix * vec4(drifted, 1.0);
+    float depth = max(-mvPosition.z, 1.0);
+
+    float edgeFade = smoothstep(3.0, 5.8, zPos) * (1.0 - smoothstep(14.5, 18.0, zPos));
+    vColor = aColor;
+    vAlpha = aAlpha * edgeFade * uFade;
+
+    float ptSize = (aSize * 68.0 * uPixelRatio) / depth;
+    gl_PointSize = clamp(ptSize, 1.2, 5.5);
+    gl_Position = projectionMatrix * mvPosition;
+  }
+`
+
+const foregroundStarFragmentShader = /* glsl */ `
+  varying vec3 vColor;
+  varying float vAlpha;
+
+  void main() {
+    if (vAlpha <= 0.002) discard;
+
+    vec2 centered = gl_PointCoord - vec2(0.5);
+    float dist = length(centered) * 2.0;
+    if (dist > 1.0) discard;
+
+    float radial = exp(-dist * dist * 5.2);
+    gl_FragColor = vec4(vColor, clamp(radial * vAlpha, 0.0, 1.0));
+  }
+`
+
 export default function HeroGalaxy() {
   const gl = useThree((state) => state.gl)
 
   const rootRef = useRef(null)
+  const tiltRef = useRef(null)
   const spinRef = useRef(null)
+  const fgGroupRef = useRef(null)
 
   const starGeoRef = useRef(null)
   const starMatRef = useRef(null)
@@ -295,17 +363,24 @@ export default function HeroGalaxy() {
   const dustMatRef = useRef(null)
   const nurseryGeoRef = useRef(null)
   const nurseryMatRef = useRef(null)
+  const fgGeoRef = useRef(null)
+  const fgMatRef = useRef(null)
 
   const fadeRef = useRef(0)
   const warmedRef = useRef(false)
+  const tiltXRef = useRef(0)
+  const tiltYRef = useRef(0)
 
-  const { positions, colors, sizes, brightnesses, phases } = useMemo(() => {
-    const rand = createSeededRandom(20261128)
-    const posArray = new Float32Array(STAR_COUNT * 3)
-    const colArray = new Float32Array(STAR_COUNT * 3)
-    const sizeArray = new Float32Array(STAR_COUNT)
-    const brightArray = new Float32Array(STAR_COUNT)
-    const phaseArray = new Float32Array(STAR_COUNT)
+  const { positions, colors, sizes, brightnesses, phases, twinkles, coreMasks } =
+    useMemo(() => {
+      const rand = createSeededRandom(20261128)
+      const posArray = new Float32Array(STAR_COUNT * 3)
+      const colArray = new Float32Array(STAR_COUNT * 3)
+      const sizeArray = new Float32Array(STAR_COUNT)
+      const brightArray = new Float32Array(STAR_COUNT)
+      const phaseArray = new Float32Array(STAR_COUNT)
+      const twinkleArray = new Float32Array(STAR_COUNT)
+      const coreMaskArray = new Float32Array(STAR_COUNT)
 
     const coreWhite = new THREE.Color('#fffdf5')
     const coreGold = new THREE.Color('#fde68a')
@@ -346,6 +421,8 @@ export default function HeroGalaxy() {
         x = Math.cos(theta) * r
         y = Math.sin(theta) * r
         z = (rand() + rand() - 1) * 0.9 * Math.exp(-r * 0.42)
+
+        coreMaskArray[i] = Math.exp(-r * 0.72)
 
         const coreT = Math.min(1, r / 2.6)
         if (coreT < 0.34) {
@@ -444,6 +521,7 @@ export default function HeroGalaxy() {
       sizeArray[i] = tierSize
       brightArray[i] = baseBrightness
       phaseArray[i] = rand() * Math.PI * 2
+      twinkleArray[i] = rand() < 0.12 ? 0.28 + rand() * 0.34 : 0
     }
 
     return {
@@ -452,6 +530,53 @@ export default function HeroGalaxy() {
       sizes: sizeArray,
       brightnesses: brightArray,
       phases: phaseArray,
+      twinkles: twinkleArray,
+      coreMasks: coreMaskArray,
+    }
+  }, [])
+
+  // ~40 tiny subtle foreground stars drifting slowly closer toward the camera
+  const fgData = useMemo(() => {
+    const rand = createSeededRandom(510293)
+    const posArray = new Float32Array(FOREGROUND_COUNT * 3)
+    const colArray = new Float32Array(FOREGROUND_COUNT * 3)
+    const sizeArray = new Float32Array(FOREGROUND_COUNT)
+    const speedArray = new Float32Array(FOREGROUND_COUNT)
+    const alphaArray = new Float32Array(FOREGROUND_COUNT)
+
+    const white = new THREE.Color('#f8fafc')
+    const paleBlue = new THREE.Color('#bae6fd')
+    const paleViolet = new THREE.Color('#ddd6fe')
+    const temp = new THREE.Color()
+
+    for (let i = 0; i < FOREGROUND_COUNT; i++) {
+      posArray[i * 3] = (rand() - 0.5) * 20
+      posArray[i * 3 + 1] = (rand() - 0.5) * 13
+      posArray[i * 3 + 2] = rand() * 15
+
+      const tintRoll = rand()
+      if (tintRoll < 0.5) {
+        temp.copy(white)
+      } else if (tintRoll < 0.85) {
+        temp.copy(paleBlue)
+      } else {
+        temp.copy(paleViolet)
+      }
+      colArray[i * 3] = temp.r
+      colArray[i * 3 + 1] = temp.g
+      colArray[i * 3 + 2] = temp.b
+
+      sizeArray[i] = 0.22 + rand() * 0.26
+      speedArray[i] = 0.24 + rand() * 0.34
+      alphaArray[i] = 0.22 + rand() * 0.26
+    }
+
+    return {
+      positions: posArray,
+      colors: colArray,
+      sizes: sizeArray,
+      speeds: speedArray,
+      alphas: alphaArray,
     }
   }, [])
 
@@ -524,6 +649,16 @@ export default function HeroGalaxy() {
     [gl],
   )
 
+  const fgUniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uPixelRatio: { value: gl.getPixelRatio() },
+      uFade: { value: 0 },
+      uPointer: { value: new THREE.Vector2(0, 0) },
+    }),
+    [gl],
+  )
+
   useEffect(() => {
     const starGeo = starGeoRef.current
     const starMat = starMatRef.current
@@ -533,6 +668,8 @@ export default function HeroGalaxy() {
     const dustMat = dustMatRef.current
     const nurseryGeo = nurseryGeoRef.current
     const nurseryMat = nurseryMatRef.current
+    const fgGeo = fgGeoRef.current
+    const fgMat = fgMatRef.current
 
     return () => {
       starGeo?.dispose()
@@ -543,6 +680,8 @@ export default function HeroGalaxy() {
       dustMat?.dispose()
       nurseryGeo?.dispose()
       nurseryMat?.dispose()
+      fgGeo?.dispose()
+      fgMat?.dispose()
     }
   }, [])
 
@@ -558,6 +697,7 @@ export default function HeroGalaxy() {
       if (gasMatRef.current) gasMatRef.current.uniforms.uFade.value = 0
       if (dustMatRef.current) dustMatRef.current.uniforms.uFade.value = 0
       if (nurseryMatRef.current) nurseryMatRef.current.uniforms.uFade.value = 0
+      if (fgMatRef.current) fgMatRef.current.uniforms.uFade.value = 0
       return
     }
 
@@ -582,8 +722,25 @@ export default function HeroGalaxy() {
 
     fadeRef.current = Math.min(1, (jt - 3.0) / 0.45)
 
+    // Smooth mouse tilt parallax (+-0.06 rad on X/Y)
+    const targetTiltX = -state.pointer.y * 0.06
+    const targetTiltY = state.pointer.x * 0.06
+    tiltXRef.current = THREE.MathUtils.damp(tiltXRef.current, targetTiltX, 3.2, dt)
+    tiltYRef.current = THREE.MathUtils.damp(tiltYRef.current, targetTiltY, 3.2, dt)
+    if (tiltRef.current) {
+      tiltRef.current.rotation.x = BASE_TILT_X + tiltXRef.current
+      tiltRef.current.rotation.y = BASE_TILT_Y + tiltYRef.current
+      tiltRef.current.rotation.z = BASE_TILT_Z
+    }
+
+    // Whole-galaxy majestic rotation around its local Y-axis (~0.025 rad/s)
     if (spinRef.current) {
-      spinRef.current.rotation.z += dt * 0.032
+      spinRef.current.rotation.y += dt * 0.025
+    }
+
+    // Keep foreground void stars oriented toward the camera
+    if (fgGroupRef.current) {
+      fgGroupRef.current.quaternion.copy(state.camera.quaternion)
     }
 
     if (starMatRef.current) {
@@ -606,16 +763,26 @@ export default function HeroGalaxy() {
       nurseryMatRef.current.uniforms.uFade.value = fadeRef.current
       nurseryMatRef.current.uniforms.uScaleAdjust.value = scaleAdjust
     }
+    if (fgMatRef.current) {
+      fgMatRef.current.uniforms.uTime.value = time
+      fgMatRef.current.uniforms.uPixelRatio.value = pr
+      fgMatRef.current.uniforms.uFade.value = fadeRef.current
+      fgMatRef.current.uniforms.uPointer.value.set(
+        tiltYRef.current / 0.06,
+        -tiltXRef.current / 0.06,
+      )
+    }
   })
 
   return (
-    <group
-      ref={rootRef}
-      name="hero-galaxy"
-      visible={false}
-      rotation={[1.05, 0.22, -0.28]}
-    >
-      <group ref={spinRef}>
+    <group ref={rootRef} name="hero-galaxy" visible={false}>
+      <group
+        ref={tiltRef}
+        rotation={[BASE_TILT_X, BASE_TILT_Y, BASE_TILT_Z]}
+      >
+        <group rotation={[Math.PI / 2, 0, 0]}>
+          <group ref={spinRef}>
+            <group rotation={[-Math.PI / 2, 0, 0]}>
         {/* 1. Blue-violet arm gas mist */}
         <mesh position={[0, 0, -0.06]} frustumCulled={false} renderOrder={2}>
           <planeGeometry ref={gasGeoRef} args={[28, 28]} />
@@ -646,6 +813,14 @@ export default function HeroGalaxy() {
               args={[brightnesses, 1]}
             />
             <bufferAttribute attach="attributes-aPhase" args={[phases, 1]} />
+            <bufferAttribute
+              attach="attributes-aTwinkle"
+              args={[twinkles, 1]}
+            />
+            <bufferAttribute
+              attach="attributes-aCoreMask"
+              args={[coreMasks, 1]}
+            />
           </bufferGeometry>
           <shaderMaterial
             ref={starMatRef}
@@ -703,6 +878,46 @@ export default function HeroGalaxy() {
             depthWrite={false}
             blending={THREE.AdditiveBlending}
             toneMapped={false}
+          />
+        </points>
+            </group>
+          </group>
+        </group>
+      </group>
+
+      {/* 4. Subtle foreground depth stars drifting closer toward the camera */}
+      <group ref={fgGroupRef}>
+        <points frustumCulled={false} renderOrder={6}>
+          <bufferGeometry ref={fgGeoRef}>
+            <bufferAttribute
+              attach="attributes-position"
+              args={[fgData.positions, 3]}
+            />
+            <bufferAttribute
+              attach="attributes-aColor"
+              args={[fgData.colors, 3]}
+            />
+            <bufferAttribute
+              attach="attributes-aSize"
+              args={[fgData.sizes, 1]}
+            />
+            <bufferAttribute
+              attach="attributes-aDriftSpeed"
+              args={[fgData.speeds, 1]}
+            />
+            <bufferAttribute
+              attach="attributes-aAlpha"
+              args={[fgData.alphas, 1]}
+            />
+          </bufferGeometry>
+          <shaderMaterial
+            ref={fgMatRef}
+            uniforms={fgUniforms}
+            vertexShader={foregroundStarVertexShader}
+            fragmentShader={foregroundStarFragmentShader}
+            transparent
+            depthWrite={false}
+            blending={THREE.AdditiveBlending}
           />
         </points>
       </group>
