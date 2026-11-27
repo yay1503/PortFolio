@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
-import { usePortfolioStore } from '../store/usePortfolioStore'
+import { liveHoldProgressRef, usePortfolioStore } from '../store/usePortfolioStore'
 
 const CHARGE_DURATION = 2.8
 const DECAY_LAMBDA = 3.8
@@ -99,7 +99,7 @@ export function useHoldToIgnite(enabled = true) {
   useFrame((_, delta) => {
     if (!enabled) return
 
-    const dt = Math.min(delta, 0.1)
+    const dt = Math.min(delta, 0.5)
     let next = holdProgressRef.current
 
     if (isHoldingRef.current) {
@@ -112,6 +112,7 @@ export function useHoldToIgnite(enabled = true) {
     }
 
     holdProgressRef.current = next
+    liveHoldProgressRef.current = next
 
     if (next >= 1 && !ignitedRef.current) {
       ignitedRef.current = true
