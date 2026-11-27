@@ -6,9 +6,12 @@ import {
   supernovaTimelineRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
+import CameraRig from './CameraRig'
+import ShockwaveRing from './ShockwaveRing'
 
 const COLLAPSE_DURATION = 0.35
 const FREEZE_END = 0.85
+const FLASH_DURATION = 0.45
 
 const START_SCALE = 0.12
 const PINPRICK_SCALE = 0.008
@@ -49,6 +52,23 @@ const haloFragmentShader = /* glsl */ `
   }
 `
 
+const flashVertexShader = /* glsl */ `
+  void main() {
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`
+
+const flashFragmentShader = /* glsl */ `
+  uniform float uIntensity;
+
+  void main() {
+    if (uIntensity <= 0.001) {
+      discard;
+    }
+    gl_FragColor = vec4(vec3(1.45, 1.48, 1.55) * uIntensity, uIntensity);
+  }
+`
+
 export default function Act2Scene() {
   const coreMeshRef = useRef(null)
   const coreGeoRef = useRef(null)
@@ -57,6 +77,10 @@ export default function Act2Scene() {
   const haloMeshRef = useRef(null)
   const haloGeoRef = useRef(null)
   const haloMatRef = useRef(null)
+
+  const flashMeshRef = useRef(null)
+  const flashGeoRef = useRef(null)
+  const flashMatRef = useRef(null)
 
   const elapsedRef = useRef(0)
   const phaseRef = useRef('collapse')
@@ -70,6 +94,13 @@ export default function Act2Scene() {
     [],
   )
 
+  const flashUniforms = useMemo(
+    () => ({
+      uIntensity: { value: 0 },
+    }),
+    [],
+  )
+
   useEffect(() => {
     liveHoldProgressRef.current = 0
     supernovaTimelineRef.current.phase = 'collapse'
@@ -79,12 +110,16 @@ export default function Act2Scene() {
     const coreMat = coreMatRef.current
     const haloGeo = haloGeoRef.current
     const haloMat = haloMatRef.current
+    const flashGeo = flashGeoRef.current
+    const flashMat = flashMatRef.current
 
     return () => {
       coreGeo?.dispose()
       coreMat?.dispose()
       haloGeo?.dispose()
       haloMat?.dispose()
+      flashGeo?.dispose()
+      flashMat?.dispose()
     }
   }, [])
 
@@ -101,6 +136,7 @@ export default function Act2Scene() {
 
       const scale = THREE.MathUtils.lerp(START_SCALE, PINPRICK_SCALE, eased)
       if (coreMeshRef.current) {
+        coreMeshRef.current.visible = true
         coreMeshRef.current.position.set(0, 0, 0)
         coreMeshRef.current.scale.setScalar(scale)
       }
@@ -118,6 +154,9 @@ export default function Act2Scene() {
       if (haloMatRef.current) {
         haloMatRef.current.uniforms.uPulse.value = 1.15 * (1 - eased)
       }
+      if (flashMeshRef.current) {
+        flashMeshRef.current.visible = false
+      }
     } else if (t < FREEZE_END) {
       // 0.35s - 0.85s: 0.5s dead-still silence before detonation
       if (phaseRef.current !== 'freeze') {
@@ -127,6 +166,7 @@ export default function Act2Scene() {
       }
 
       if (coreMeshRef.current) {
+        coreMeshRef.current.visible = true
         coreMeshRef.current.position.set(0, 0, 0)
         coreMeshRef.current.scale.setScalar(PINPRICK_SCALE)
       }
@@ -136,17 +176,46 @@ export default function Act2Scene() {
       if (haloMeshRef.current) {
         haloMeshRef.current.visible = false
       }
-    } else if (!detonatedRef.current) {
-      detonatedRef.current = true
-      phaseRef.current = 'detonate'
-      supernovaTimelineRef.current.phase = 'detonate'
-      usePortfolioStore.getState().setSupernovaPhase('detonate')
-      console.log('DETONATE')
+      if (flashMeshRef.current) {
+        flashMeshRef.current.visible = false
+      }
+    } else {
+      // >= 0.85s: Detonation (white flash + shockwave + camera shake)
+      if (!detonatedRef.current) {
+        detonatedRef.current = true
+        phaseRef.current = 'detonate'
+        supernovaTimelineRef.current.phase = 'detonate'
+        usePortfolioStore.getState().setSupernovaPhase('detonate')
+        console.log('DETONATE')
+      }
+
+      if (coreMeshRef.current) {
+        coreMeshRef.current.visible = false
+      }
+      if (haloMeshRef.current) {
+        haloMeshRef.current.visible = false
+      }
+
+      const sinceDetonate = t - FREEZE_END
+      if (flashMeshRef.current && flashMatRef.current) {
+        if (sinceDetonate < FLASH_DURATION) {
+          const norm = sinceDetonate / FLASH_DURATION
+          const flash = Math.exp(-6.0 * norm) * (1 - norm * norm)
+          flashMeshRef.current.visible = true
+          flashMatRef.current.uniforms.uIntensity.value = flash
+        } else {
+          flashMeshRef.current.visible = false
+          flashMatRef.current.uniforms.uIntensity.value = 0
+        }
+      }
     }
   })
 
   return (
     <group name="act-2-scene" position={[0, 0, 0]}>
+      <CameraRig />
+
+      {/* Collapsed star pinprick & collapsing halo */}
       <mesh ref={coreMeshRef} scale={START_SCALE}>
         <sphereGeometry ref={coreGeoRef} args={[1, 32, 32]} />
         <meshBasicMaterial
@@ -164,6 +233,30 @@ export default function Act2Scene() {
           vertexShader={haloVertexShader}
           fragmentShader={haloFragmentShader}
           transparent
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+          toneMapped={false}
+        />
+      </mesh>
+
+      {/* Expanding shockwave ring */}
+      <ShockwaveRing />
+
+      {/* Fullscreen white detonation flash quad */}
+      <mesh
+        ref={flashMeshRef}
+        visible={false}
+        frustumCulled={false}
+        renderOrder={999}
+      >
+        <planeGeometry ref={flashGeoRef} args={[2, 2]} />
+        <shaderMaterial
+          ref={flashMatRef}
+          uniforms={flashUniforms}
+          vertexShader={flashVertexShader}
+          fragmentShader={flashFragmentShader}
+          transparent
+          depthTest={false}
           depthWrite={false}
           blending={THREE.AdditiveBlending}
           toneMapped={false}

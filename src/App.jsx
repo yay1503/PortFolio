@@ -35,6 +35,10 @@ function PostEffects() {
       const { phase, elapsed } = supernovaTimelineRef.current
       if (phase === 'collapse') {
         targetIntensity = Math.max(0, 1 - elapsed / 0.35)
+      } else if (phase === 'detonate') {
+        const sinceDetonate = Math.max(0, elapsed - 0.85)
+        targetIntensity =
+          sinceDetonate < 0.45 ? Math.exp(-5.0 * (sinceDetonate / 0.45)) * 0.55 : 0
       } else {
         targetIntensity = 0
       }
