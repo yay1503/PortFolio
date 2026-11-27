@@ -12,15 +12,20 @@ import WarpTunnel from './WarpTunnel'
 
 const DEPARTURE_END = 1.0
 const WARP_END = 3.0
-const ARRIVAL_END = 4.5
-const DIVE_END = 6.5
-const ARRIVAL_FLASH_DURATION = 0.35
+const FOV_CALM_END = 3.4
+const DRIFT_START = 4.5
+const DRIFT_HOLD_START = 6.5
+const ARRIVAL_END = 6.8
+const DIVE_END = 8.8
+const ARRIVAL_FLASH_DURATION = 0.36
 
 const BASE_FOV = 45
 const PEAK_WARP_FOV = 85
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const ORIGIN_LOOK_AT = new THREE.Vector3(0, 0, 0)
+const BASE_CAM_POS = new THREE.Vector3(0, 0, 6)
+const DRIFT_CAM_POS = new THREE.Vector3()
 const START_QUAT = new THREE.Quaternion()
 const TARGET_QUAT = new THREE.Quaternion()
 const SCRATCH_MATRIX = new THREE.Matrix4()
@@ -149,7 +154,7 @@ export default function Act4Scene() {
       return
     }
 
-    // Arrival (3.0-4.5s): brief soft white-violet flash (0.35s) + ease FOV 85 -> 45
+    // 3.0s-3.4s: Arrival flash clears to darkness (#03050c) while FOV eases 85 -> 45
     const sinceArrival = t - WARP_END
     if (flashMeshRef.current && flashMatRef.current) {
       if (sinceArrival < ARRIVAL_FLASH_DURATION) {
@@ -163,12 +168,12 @@ export default function Act4Scene() {
       }
     }
 
-    if (t <= ARRIVAL_END) {
-      const arrivalProgress = Math.min(
+    if (t <= FOV_CALM_END) {
+      const fovProgress = Math.min(
         1,
-        sinceArrival / (ARRIVAL_END - WARP_END),
+        sinceArrival / (FOV_CALM_END - WARP_END),
       )
-      const fovCalm = easeOutCubic(arrivalProgress)
+      const fovCalm = easeOutCubic(fovProgress)
       const nextFov = THREE.MathUtils.lerp(PEAK_WARP_FOV, BASE_FOV, fovCalm)
       if (Math.abs(camera.fov - nextFov) > 0.001) {
         camera.fov = nextFov
@@ -177,6 +182,24 @@ export default function Act4Scene() {
     } else if (Math.abs(camera.fov - BASE_FOV) > 0.001) {
       camera.fov = BASE_FOV
       camera.updateProjectionMatrix()
+    }
+
+    // 4.5s-6.5s: Camera drifts slowly & weightily closer, then holds quietly until 6.8s
+    if (t >= DRIFT_START) {
+      const driftProgress = Math.min(
+        1,
+        (t - DRIFT_START) / (DRIFT_HOLD_START - DRIFT_START),
+      )
+      const driftEased = easeInOutCubic(driftProgress)
+      DRIFT_CAM_POS.copy(BASE_CAM_POS).lerp(
+        galaxyTargetRef.current,
+        0.22 * driftEased,
+      )
+      camera.position.copy(DRIFT_CAM_POS)
+      SCRATCH_MATRIX.lookAt(camera.position, galaxyTargetRef.current, UP_VECTOR)
+      camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
+    } else {
+      camera.position.copy(BASE_CAM_POS)
     }
   })
 

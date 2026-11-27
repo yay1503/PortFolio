@@ -14,7 +14,7 @@ export const supernovaTimelineRef = {
 export const journeyTimelineRef = {
   current: {
     phase: 'idle', // 'idle' | 'departure' | 'warp' | 'arrival' | 'dive'
-    time: 0, // 0 -> 6.5s
+    time: 0, // 0 -> 8.8s (departure 0-1, warp 1-3, arrival 3-6.8, dive 6.8-8.8)
   },
 }
 

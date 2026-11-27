@@ -62,6 +62,8 @@ const heroGalaxyVertexShader = /* glsl */ `
   uniform float uTime;
   uniform float uPixelRatio;
   uniform float uFade;
+  uniform float uCoreAlpha;
+  uniform float uUnfurl;
   uniform float uScaleAdjust;
 
   attribute vec3 aColor;
@@ -70,6 +72,8 @@ const heroGalaxyVertexShader = /* glsl */ `
   attribute float aPhase;
   attribute float aTwinkle;
   attribute float aCoreMask;
+  attribute float aNormRadius;
+  attribute float aIsCore;
 
   varying vec3 vColor;
   varying float vBrightness;
@@ -84,9 +88,14 @@ const heroGalaxyVertexShader = /* glsl */ `
     // Slow, barely noticeable core breathing swell (~4.5s period)
     float coreBreath = 1.0 + aCoreMask * 0.09 * sin(uTime * 1.4);
 
+    // Core blooms in smoothly at 3.4s-4.0s; outer disc/arms/halo unfurl radially at 4.0s-6.0s
+    float revealEdge = mix(0.0, 1.34, uUnfurl);
+    float armReveal = 1.0 - smoothstep(revealEdge - 0.16, revealEdge, aNormRadius);
+    float arrivalAlpha = mix(armReveal, uCoreAlpha, aIsCore);
+
     vColor = aColor;
     vBrightness = aBrightness * twinkle * coreBreath;
-    vAlpha = uFade;
+    vAlpha = uFade * arrivalAlpha;
 
     float ptSize = (aSize * 165.0 * uPixelRatio * uScaleAdjust) / depth;
     gl_PointSize = clamp(ptSize, 1.05, 16.0);
@@ -130,16 +139,21 @@ const discPlaneVertexShader = /* glsl */ `
 const armGasFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uFade;
+  uniform float uUnfurl;
 
   varying vec2 vLocalPos;
 
   ${GLSL_NOISE_HELPERS}
 
   void main() {
-    if (uFade <= 0.002) discard;
+    if (uFade <= 0.002 || uUnfurl <= 0.002) discard;
 
     float r = length(vLocalPos);
     if (r > 13.5) discard;
+
+    float revealEdge = mix(0.0, 1.32, uUnfurl);
+    float unfurlMask = 1.0 - smoothstep(revealEdge - 0.18, revealEdge, r / 11.8);
+    if (unfurlMask <= 0.002) discard;
 
     float theta = (r > 0.0001) ? atan(vLocalPos.y, vLocalPos.x) : 0.0;
     float logR = log(1.0 + r * 0.48);
@@ -162,7 +176,7 @@ const armGasFragmentShader = /* glsl */ `
 
     float gasStrength = armDensity * radialIn * radialOut * (0.45 + 0.55 * clumping);
     // Faint additive blue-violet mist connecting the arms (0.12-0.18 effective glow)
-    float alpha = clamp(gasStrength * 0.24 * uFade, 0.0, 0.24);
+    float alpha = clamp(gasStrength * 0.24 * uFade * unfurlMask, 0.0, 0.24);
 
     vec3 electricBlue = vec3(0.231, 0.510, 0.965); // #3b82f6
     vec3 deepViolet = vec3(0.486, 0.227, 0.929);   // #7c3aed
@@ -175,16 +189,21 @@ const armGasFragmentShader = /* glsl */ `
 const dustLaneFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uFade;
+  uniform float uUnfurl;
 
   varying vec2 vLocalPos;
 
   ${GLSL_NOISE_HELPERS}
 
   void main() {
-    if (uFade <= 0.002) discard;
+    if (uFade <= 0.002 || uUnfurl <= 0.002) discard;
 
     float r = length(vLocalPos);
     if (r < 1.05 || r > 10.8) discard;
+
+    float revealEdge = mix(0.0, 1.32, uUnfurl);
+    float unfurlMask = 1.0 - smoothstep(revealEdge - 0.16, revealEdge, r / 11.8);
+    if (unfurlMask <= 0.002) discard;
 
     float theta = (r > 0.0001) ? atan(vLocalPos.y, vLocalPos.x) : 0.0;
     float logR = log(1.0 + r * 0.48);
@@ -215,7 +234,7 @@ const dustLaneFragmentShader = /* glsl */ `
     float radialOut = 1.0 - smoothstep(6.2, 9.8, r);
 
     float density = (laneCore + spurLane * fineWisps) * smokyBreak * radialIn * radialOut;
-    float alpha = clamp(density * 0.9 * uFade, 0.0, 0.82);
+    float alpha = clamp(density * 0.9 * uFade * unfurlMask, 0.0, 0.82);
     if (alpha <= 0.004) discard;
 
     // Darker than both the gas and inner-arm stars so dust carves real dark rifts cleanly
@@ -231,11 +250,13 @@ const nurseryVertexShader = /* glsl */ `
   uniform float uTime;
   uniform float uPixelRatio;
   uniform float uFade;
+  uniform float uUnfurl;
   uniform float uScaleAdjust;
 
   attribute float aSize;
   attribute float aBrightness;
   attribute float aPhase;
+  attribute float aNormRadius;
 
   varying float vBrightness;
   varying float vAlpha;
@@ -245,9 +266,12 @@ const nurseryVertexShader = /* glsl */ `
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     float depth = max(-mvPosition.z, 1.0);
 
+    float revealEdge = mix(0.0, 1.32, uUnfurl);
+    float unfurlMask = 1.0 - smoothstep(revealEdge - 0.16, revealEdge, aNormRadius);
+
     float pulse = 0.9 + 0.1 * sin(uTime * 1.15 + aPhase);
     vBrightness = aBrightness * pulse;
-    vAlpha = uFade;
+    vAlpha = uFade * unfurlMask;
     vPhase = aPhase;
 
     float ptSize = (aSize * 210.0 * uPixelRatio * uScaleAdjust) / depth;
@@ -371,16 +395,27 @@ export default function HeroGalaxy() {
   const tiltXRef = useRef(0)
   const tiltYRef = useRef(0)
 
-  const { positions, colors, sizes, brightnesses, phases, twinkles, coreMasks } =
-    useMemo(() => {
-      const rand = createSeededRandom(20261128)
-      const posArray = new Float32Array(STAR_COUNT * 3)
-      const colArray = new Float32Array(STAR_COUNT * 3)
-      const sizeArray = new Float32Array(STAR_COUNT)
-      const brightArray = new Float32Array(STAR_COUNT)
-      const phaseArray = new Float32Array(STAR_COUNT)
-      const twinkleArray = new Float32Array(STAR_COUNT)
-      const coreMaskArray = new Float32Array(STAR_COUNT)
+  const {
+    positions,
+    colors,
+    sizes,
+    brightnesses,
+    phases,
+    twinkles,
+    coreMasks,
+    normRadii,
+    isCoreFlags,
+  } = useMemo(() => {
+    const rand = createSeededRandom(20261128)
+    const posArray = new Float32Array(STAR_COUNT * 3)
+    const colArray = new Float32Array(STAR_COUNT * 3)
+    const sizeArray = new Float32Array(STAR_COUNT)
+    const brightArray = new Float32Array(STAR_COUNT)
+    const phaseArray = new Float32Array(STAR_COUNT)
+    const twinkleArray = new Float32Array(STAR_COUNT)
+    const coreMaskArray = new Float32Array(STAR_COUNT)
+    const normRadiusArray = new Float32Array(STAR_COUNT)
+    const isCoreArray = new Float32Array(STAR_COUNT)
 
     const coreWhite = new THREE.Color('#fffdf5')
     const coreGold = new THREE.Color('#fde68a')
@@ -423,6 +458,7 @@ export default function HeroGalaxy() {
         z = (rand() + rand() - 1) * 0.9 * Math.exp(-r * 0.42)
 
         coreMaskArray[i] = Math.exp(-r * 0.72)
+        isCoreArray[i] = 1
 
         const coreT = Math.min(1, r / 2.6)
         if (coreT < 0.34) {
@@ -522,6 +558,7 @@ export default function HeroGalaxy() {
       brightArray[i] = baseBrightness
       phaseArray[i] = rand() * Math.PI * 2
       twinkleArray[i] = rand() < 0.12 ? 0.28 + rand() * 0.34 : 0
+      normRadiusArray[i] = Math.min(1.16, Math.hypot(x, y) / GALAXY_RADIUS)
     }
 
     return {
@@ -532,6 +569,8 @@ export default function HeroGalaxy() {
       phases: phaseArray,
       twinkles: twinkleArray,
       coreMasks: coreMaskArray,
+      normRadii: normRadiusArray,
+      isCoreFlags: isCoreArray,
     }
   }, [])
 
@@ -587,6 +626,7 @@ export default function HeroGalaxy() {
     const sizeArray = new Float32Array(NURSERY_COUNT)
     const brightArray = new Float32Array(NURSERY_COUNT)
     const phaseArray = new Float32Array(NURSERY_COUNT)
+    const normRadiusArray = new Float32Array(NURSERY_COUNT)
 
     for (let i = 0; i < NURSERY_COUNT; i++) {
       // Irregular clustering along the bright outer edge of the 2 spiral arms
@@ -603,6 +643,7 @@ export default function HeroGalaxy() {
       sizeArray[i] = 0.7 + Math.pow(rand(), 1.3) * 1.15
       brightArray[i] = 0.85 + rand() * 0.65
       phaseArray[i] = rand() * Math.PI * 2
+      normRadiusArray[i] = r / GALAXY_RADIUS
     }
 
     return {
@@ -610,6 +651,7 @@ export default function HeroGalaxy() {
       sizes: sizeArray,
       brightnesses: brightArray,
       phases: phaseArray,
+      normRadii: normRadiusArray,
     }
   }, [])
 
@@ -618,6 +660,8 @@ export default function HeroGalaxy() {
       uTime: { value: 0 },
       uPixelRatio: { value: gl.getPixelRatio() },
       uFade: { value: 0 },
+      uCoreAlpha: { value: 0 },
+      uUnfurl: { value: 0 },
       uScaleAdjust: { value: 1 },
     }),
     [gl],
@@ -627,6 +671,7 @@ export default function HeroGalaxy() {
     () => ({
       uTime: { value: 0 },
       uFade: { value: 0 },
+      uUnfurl: { value: 0 },
     }),
     [],
   )
@@ -635,6 +680,7 @@ export default function HeroGalaxy() {
     () => ({
       uTime: { value: 0 },
       uFade: { value: 0 },
+      uUnfurl: { value: 0 },
     }),
     [],
   )
@@ -644,6 +690,7 @@ export default function HeroGalaxy() {
       uTime: { value: 0 },
       uPixelRatio: { value: gl.getPixelRatio() },
       uFade: { value: 0 },
+      uUnfurl: { value: 0 },
       uScaleAdjust: { value: 1 },
     }),
     [gl],
@@ -715,12 +762,18 @@ export default function HeroGalaxy() {
       rootRef.current.position.copy(galaxyTargetRef.current)
 
       const baseScale = aspect < 1 ? 0.52 : 1.05
-      const arrivalZoom =
-        jt < 4.5 ? THREE.MathUtils.lerp(0.86, 1.0, (jt - 3.0) / 1.5) : 1.0
-      rootRef.current.scale.setScalar(baseScale * arrivalZoom)
+      rootRef.current.scale.setScalar(baseScale)
     }
 
-    fadeRef.current = Math.min(1, (jt - 3.0) / 0.45)
+    // 3.0s-3.4s: near-total darkness as flash fades; 3.4s-4.0s: core blooms; 4.0s-6.0s: radial unfurl
+    const coreLinear = THREE.MathUtils.clamp((jt - 3.4) / 0.6, 0, 1)
+    const coreAlpha = 1 - Math.pow(1 - coreLinear, 3)
+
+    const unfurlLinear = THREE.MathUtils.clamp((jt - 4.0) / 2.0, 0, 1)
+    const unfurl = unfurlLinear * unfurlLinear * (3 - 2 * unfurlLinear)
+
+    const fgFade = THREE.MathUtils.clamp((jt - 3.6) / 1.0, 0, 1)
+    fadeRef.current = jt >= 3.4 ? 1 : 0
 
     // Smooth mouse tilt parallax (+-0.06 rad on X/Y)
     const targetTiltX = -state.pointer.y * 0.06
@@ -747,26 +800,31 @@ export default function HeroGalaxy() {
       starMatRef.current.uniforms.uTime.value = time
       starMatRef.current.uniforms.uPixelRatio.value = pr
       starMatRef.current.uniforms.uFade.value = fadeRef.current
+      starMatRef.current.uniforms.uCoreAlpha.value = coreAlpha
+      starMatRef.current.uniforms.uUnfurl.value = unfurl
       starMatRef.current.uniforms.uScaleAdjust.value = scaleAdjust
     }
     if (gasMatRef.current) {
       gasMatRef.current.uniforms.uTime.value = time
       gasMatRef.current.uniforms.uFade.value = fadeRef.current
+      gasMatRef.current.uniforms.uUnfurl.value = unfurl
     }
     if (dustMatRef.current) {
       dustMatRef.current.uniforms.uTime.value = time
       dustMatRef.current.uniforms.uFade.value = fadeRef.current
+      dustMatRef.current.uniforms.uUnfurl.value = unfurl
     }
     if (nurseryMatRef.current) {
       nurseryMatRef.current.uniforms.uTime.value = time
       nurseryMatRef.current.uniforms.uPixelRatio.value = pr
       nurseryMatRef.current.uniforms.uFade.value = fadeRef.current
+      nurseryMatRef.current.uniforms.uUnfurl.value = unfurl
       nurseryMatRef.current.uniforms.uScaleAdjust.value = scaleAdjust
     }
     if (fgMatRef.current) {
       fgMatRef.current.uniforms.uTime.value = time
       fgMatRef.current.uniforms.uPixelRatio.value = pr
-      fgMatRef.current.uniforms.uFade.value = fadeRef.current
+      fgMatRef.current.uniforms.uFade.value = fgFade
       fgMatRef.current.uniforms.uPointer.value.set(
         tiltYRef.current / 0.06,
         -tiltXRef.current / 0.06,
@@ -821,6 +879,14 @@ export default function HeroGalaxy() {
               attach="attributes-aCoreMask"
               args={[coreMasks, 1]}
             />
+            <bufferAttribute
+              attach="attributes-aNormRadius"
+              args={[normRadii, 1]}
+            />
+            <bufferAttribute
+              attach="attributes-aIsCore"
+              args={[isCoreFlags, 1]}
+            />
           </bufferGeometry>
           <shaderMaterial
             ref={starMatRef}
@@ -867,6 +933,10 @@ export default function HeroGalaxy() {
             <bufferAttribute
               attach="attributes-aPhase"
               args={[nurseryData.phases, 1]}
+            />
+            <bufferAttribute
+              attach="attributes-aNormRadius"
+              args={[nurseryData.normRadii, 1]}
             />
           </bufferGeometry>
           <shaderMaterial

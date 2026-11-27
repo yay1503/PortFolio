@@ -61,8 +61,8 @@ function PostEffects() {
       if (jt >= 1.0 && jt <= 3.0) {
         const warpNorm = (jt - 1.0) / 2.0
         targetIntensity = Math.pow(warpNorm, 1.3) * 1.15
-      } else if (jt > 3.0 && jt <= 4.5) {
-        const coolNorm = (jt - 3.0) / 1.5
+      } else if (jt > 3.0 && jt <= 3.4) {
+        const coolNorm = (jt - 3.0) / 0.4
         targetIntensity = Math.pow(Math.max(0, 1 - coolNorm), 2.0) * 0.9
       } else {
         targetIntensity = 0
