@@ -10,6 +10,7 @@ const STAR_COUNT = 16000
 const OUTER_HALO_COUNT = 400
 const CORE_COUNT = 2400
 const INNER_DISC_COUNT = 2800
+const NURSERY_COUNT = 22
 const GALAXY_RADIUS = 11.8
 
 function createSeededRandom(seed) {
@@ -21,6 +22,37 @@ function createSeededRandom(seed) {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296
   }
 }
+
+const GLSL_NOISE_HELPERS = /* glsl */ `
+  float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash12(i);
+    float b = hash12(i + vec2(1.0, 0.0));
+    float c = hash12(i + vec2(0.0, 1.0));
+    float d = hash12(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
+  float fbm4(vec2 p) {
+    float v = 0.0;
+    float amp = 0.5;
+    mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+    for (int i = 0; i < 4; i++) {
+      v += amp * valueNoise(p);
+      p = rot * p * 2.03 + vec2(17.1, 31.7);
+      amp *= 0.5;
+    }
+    return v;
+  }
+`
 
 const heroGalaxyVertexShader = /* glsl */ `
   uniform float uTime;
@@ -76,13 +108,193 @@ const heroGalaxyFragmentShader = /* glsl */ `
   }
 `
 
+const discPlaneVertexShader = /* glsl */ `
+  varying vec2 vLocalPos;
+
+  void main() {
+    vLocalPos = position.xy;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+const armGasFragmentShader = /* glsl */ `
+  uniform float uTime;
+  uniform float uFade;
+
+  varying vec2 vLocalPos;
+
+  ${GLSL_NOISE_HELPERS}
+
+  void main() {
+    if (uFade <= 0.002) discard;
+
+    float r = length(vLocalPos);
+    if (r > 13.5) discard;
+
+    float theta = (r > 0.0001) ? atan(vLocalPos.y, vLocalPos.x) : 0.0;
+    float logR = log(1.0 + r * 0.48);
+    float expectedTheta = 3.15 * logR;
+
+    // Warp spiral phase & position slightly with slow-drifting fBm for organic wispy gas
+    vec2 flowUv = vLocalPos * 0.34 + vec2(uTime * 0.014, -uTime * 0.011);
+    float n1 = fbm4(flowUv);
+    float n2 = fbm4(vLocalPos * 0.72 - vec2(uTime * 0.009, uTime * 0.012));
+
+    float spiralPhase = 2.0 * (theta - expectedTheta + (n1 - 0.5) * 0.65);
+    float armBand = 0.5 + 0.5 * cos(spiralPhase);
+    float armProgress = clamp((r - 1.1) / 10.6, 0.0, 1.0);
+    float bandTightness = mix(2.2, 1.15, armProgress);
+    float armDensity = pow(max(armBand, 0.0001), bandTightness);
+
+    float radialIn = smoothstep(0.85, 2.35, r);
+    float radialOut = 1.0 - smoothstep(6.2, 12.6, r);
+    float clumping = smoothstep(0.24, 0.84, mix(n1, n2, 0.45));
+
+    float gasStrength = armDensity * radialIn * radialOut * (0.45 + 0.55 * clumping);
+    // Faint additive blue-violet mist connecting the arms (0.12-0.18 effective glow)
+    float alpha = clamp(gasStrength * 0.24 * uFade, 0.0, 0.24);
+
+    vec3 electricBlue = vec3(0.231, 0.510, 0.965); // #3b82f6
+    vec3 deepViolet = vec3(0.486, 0.227, 0.929);   // #7c3aed
+    vec3 mistColor = mix(electricBlue, deepViolet, smoothstep(0.18, 0.78, armProgress));
+
+    gl_FragColor = vec4(mistColor * alpha * 1.15, alpha);
+  }
+`
+
+const dustLaneFragmentShader = /* glsl */ `
+  uniform float uTime;
+  uniform float uFade;
+
+  varying vec2 vLocalPos;
+
+  ${GLSL_NOISE_HELPERS}
+
+  void main() {
+    if (uFade <= 0.002) discard;
+
+    float r = length(vLocalPos);
+    if (r < 1.05 || r > 10.8) discard;
+
+    float theta = (r > 0.0001) ? atan(vLocalPos.y, vLocalPos.x) : 0.0;
+    float logR = log(1.0 + r * 0.48);
+    float expectedTheta = 3.15 * logR;
+    float armProgress = clamp((r - 1.25) / 9.2, 0.0, 1.0);
+
+    // Hug the concave INNER edge of each spiral arm (+theta relative to arm spine)
+    float innerEdgeOffset = mix(0.32, 0.16, armProgress);
+    vec2 warpedCoord = vLocalPos * 0.52 + vec2(uTime * 0.006, -uTime * 0.005);
+    float warpA = fbm4(warpedCoord);
+    float warpB = fbm4(vLocalPos * 1.18 + vec2(9.3, -4.7));
+
+    float dustPhase = 2.0 * (theta - expectedTheta - innerEdgeOffset + (warpA - 0.5) * 0.48);
+    float primaryLane = 0.5 + 0.5 * cos(dustPhase);
+
+    // Narrow filament profile along the inner edge plus delicate secondary spur wisps
+    float filamentSharpness = mix(7.5, 4.2, armProgress);
+    float laneCore = pow(max(primaryLane, 0.0001), filamentSharpness);
+
+    float spurPhase = 2.0 * (theta - expectedTheta - innerEdgeOffset * 0.55 + (warpB - 0.5) * 0.85);
+    float spurLane = pow(max(0.5 + 0.5 * cos(spurPhase), 0.0001), 5.0) * 0.42;
+
+    // Break lanes into patchy, smoky fragments rather than solid continuous black lines
+    float smokyBreak = smoothstep(0.36, 0.74, warpA * 0.65 + warpB * 0.35);
+    float fineWisps = smoothstep(0.28, 0.82, warpB);
+
+    float radialIn = smoothstep(1.15, 2.2, r);
+    float radialOut = 1.0 - smoothstep(6.2, 9.8, r);
+
+    float density = (laneCore + spurLane * fineWisps) * smokyBreak * radialIn * radialOut;
+    float alpha = clamp(density * 0.9 * uFade, 0.0, 0.82);
+    if (alpha <= 0.004) discard;
+
+    // Darker than both the gas and inner-arm stars so dust carves real dark rifts cleanly
+    vec3 obsidian = vec3(0.014, 0.018, 0.038);      // #04050a
+    vec3 charcoalBrown = vec3(0.036, 0.025, 0.028); // very dark charcoal-brown
+    vec3 dustColor = mix(charcoalBrown, obsidian, smoothstep(0.18, 0.68, density));
+
+    gl_FragColor = vec4(dustColor, alpha);
+  }
+`
+
+const nurseryVertexShader = /* glsl */ `
+  uniform float uTime;
+  uniform float uPixelRatio;
+  uniform float uFade;
+  uniform float uScaleAdjust;
+
+  attribute float aSize;
+  attribute float aBrightness;
+  attribute float aPhase;
+
+  varying float vBrightness;
+  varying float vAlpha;
+  varying float vPhase;
+
+  void main() {
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    float depth = max(-mvPosition.z, 1.0);
+
+    float pulse = 0.9 + 0.1 * sin(uTime * 1.15 + aPhase);
+    vBrightness = aBrightness * pulse;
+    vAlpha = uFade;
+    vPhase = aPhase;
+
+    float ptSize = (aSize * 210.0 * uPixelRatio * uScaleAdjust) / depth;
+    gl_PointSize = clamp(ptSize, 6.0, 44.0);
+    gl_Position = projectionMatrix * mvPosition;
+  }
+`
+
+const nurseryFragmentShader = /* glsl */ `
+  varying float vBrightness;
+  varying float vAlpha;
+  varying float vPhase;
+
+  ${GLSL_NOISE_HELPERS}
+
+  void main() {
+    if (vAlpha <= 0.002) discard;
+
+    vec2 p = gl_PointCoord - vec2(0.5);
+    float c = cos(vPhase);
+    float s = sin(vPhase);
+    vec2 rotP = mat2(c, -s, s, c) * p;
+    // Irregular elliptical aspect + multi-lobed clump warp so nurseries never look like circular confetti
+    vec2 warped = vec2(rotP.x * 1.35, rotP.y * 0.92);
+    float n = valueNoise(warped * 4.5 + vec2(vPhase * 2.3, vPhase * 1.1));
+    float dist = length(warped) * 2.0 + (n - 0.5) * 0.42;
+    if (dist > 1.0) discard;
+
+    float cloud = exp(-dist * dist * 3.4) * (0.62 + 0.5 * n);
+    float knot = exp(-dist * dist * 10.5) * 0.55;
+    float intensity = (cloud + knot) * vBrightness;
+
+    vec3 pinkMagenta = vec3(0.957, 0.447, 0.714); // #f472b6
+    vec3 deepRose = vec3(0.925, 0.282, 0.600);    // #ec4899
+    vec3 warmCore = vec3(0.992, 0.780, 0.890);    // soft rose core
+    vec3 baseCol = mix(deepRose, pinkMagenta, 0.55 + 0.45 * n);
+    vec3 col = mix(baseCol, warmCore, clamp(knot * 1.4, 0.0, 0.55));
+    float alpha = clamp((cloud * 0.78 + knot * 0.4) * vAlpha, 0.0, 0.85);
+
+    gl_FragColor = vec4(col * intensity, alpha);
+  }
+`
+
 export default function HeroGalaxy() {
   const gl = useThree((state) => state.gl)
 
   const rootRef = useRef(null)
   const spinRef = useRef(null)
-  const geoRef = useRef(null)
-  const matRef = useRef(null)
+
+  const starGeoRef = useRef(null)
+  const starMatRef = useRef(null)
+  const gasGeoRef = useRef(null)
+  const gasMatRef = useRef(null)
+  const dustGeoRef = useRef(null)
+  const dustMatRef = useRef(null)
+  const nurseryGeoRef = useRef(null)
+  const nurseryMatRef = useRef(null)
 
   const fadeRef = useRef(0)
   const warmedRef = useRef(false)
@@ -184,9 +396,9 @@ export default function HeroGalaxy() {
 
         const baseTheta =
           armIdx * Math.PI + 3.15 * Math.log(1 + r * 0.48)
-        // Emerge gently out of the inner disc, tight through mid-inner arm, widening & fraying toward tips
         const innerSpread = (1 - Math.min(1, armProgress / 0.14)) * 0.38
-        const scatterWidth = 0.24 + innerSpread + Math.pow(armProgress, 1.35) * 1.2
+        const scatterWidth =
+          0.24 + innerSpread + Math.pow(armProgress, 1.35) * 1.2
         const fray =
           (rand() + rand() + rand() - 1.5) * 0.68 * scatterWidth
         const theta = baseTheta + fray
@@ -243,7 +455,66 @@ export default function HeroGalaxy() {
     }
   }, [])
 
-  const uniforms = useMemo(
+  // Sparse Pink Star Nurseries (~22 uneven embers tucked along the 2 arms)
+  const nurseryData = useMemo(() => {
+    const rand = createSeededRandom(990421)
+    const posArray = new Float32Array(NURSERY_COUNT * 3)
+    const sizeArray = new Float32Array(NURSERY_COUNT)
+    const brightArray = new Float32Array(NURSERY_COUNT)
+    const phaseArray = new Float32Array(NURSERY_COUNT)
+
+    for (let i = 0; i < NURSERY_COUNT; i++) {
+      // Irregular clustering along the bright outer edge of the 2 spiral arms
+      const armIdx = rand() < 0.5 ? 0 : 1
+      const r = 2.35 + Math.pow(rand(), 0.92) * 6.85
+      const baseTheta = armIdx * Math.PI + 3.15 * Math.log(1 + r * 0.48)
+      // Bias slightly toward outer bright ridge (-0.18..+0.08) so embers sit outside dust lanes
+      const thetaOffset = (rand() - 0.62) * 0.34
+
+      posArray[i * 3] = Math.cos(baseTheta + thetaOffset) * r
+      posArray[i * 3 + 1] = Math.sin(baseTheta + thetaOffset) * r
+      posArray[i * 3 + 2] = (rand() - 0.5) * 0.16
+
+      sizeArray[i] = 0.7 + Math.pow(rand(), 1.3) * 1.15
+      brightArray[i] = 0.85 + rand() * 0.65
+      phaseArray[i] = rand() * Math.PI * 2
+    }
+
+    return {
+      positions: posArray,
+      sizes: sizeArray,
+      brightnesses: brightArray,
+      phases: phaseArray,
+    }
+  }, [])
+
+  const starUniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uPixelRatio: { value: gl.getPixelRatio() },
+      uFade: { value: 0 },
+      uScaleAdjust: { value: 1 },
+    }),
+    [gl],
+  )
+
+  const gasUniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uFade: { value: 0 },
+    }),
+    [],
+  )
+
+  const dustUniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uFade: { value: 0 },
+    }),
+    [],
+  )
+
+  const nurseryUniforms = useMemo(
     () => ({
       uTime: { value: 0 },
       uPixelRatio: { value: gl.getPixelRatio() },
@@ -254,11 +525,24 @@ export default function HeroGalaxy() {
   )
 
   useEffect(() => {
-    const geo = geoRef.current
-    const mat = matRef.current
+    const starGeo = starGeoRef.current
+    const starMat = starMatRef.current
+    const gasGeo = gasGeoRef.current
+    const gasMat = gasMatRef.current
+    const dustGeo = dustGeoRef.current
+    const dustMat = dustMatRef.current
+    const nurseryGeo = nurseryGeoRef.current
+    const nurseryMat = nurseryMatRef.current
+
     return () => {
-      geo?.dispose()
-      mat?.dispose()
+      starGeo?.dispose()
+      starMat?.dispose()
+      gasGeo?.dispose()
+      gasMat?.dispose()
+      dustGeo?.dispose()
+      dustMat?.dispose()
+      nurseryGeo?.dispose()
+      nurseryMat?.dispose()
     }
   }, [])
 
@@ -270,7 +554,10 @@ export default function HeroGalaxy() {
     if (!warmedRef.current) {
       warmedRef.current = true
       if (rootRef.current) rootRef.current.visible = true
-      if (matRef.current) matRef.current.uniforms.uFade.value = 0
+      if (starMatRef.current) starMatRef.current.uniforms.uFade.value = 0
+      if (gasMatRef.current) gasMatRef.current.uniforms.uFade.value = 0
+      if (dustMatRef.current) dustMatRef.current.uniforms.uFade.value = 0
+      if (nurseryMatRef.current) nurseryMatRef.current.uniforms.uFade.value = 0
       return
     }
 
@@ -279,19 +566,18 @@ export default function HeroGalaxy() {
       return
     }
 
+    const aspect = state.size.width / Math.max(1, state.size.height)
+    const scaleAdjust = aspect < 1 ? 0.72 : 1.0
+    const pr = state.gl.getPixelRatio()
+
     if (rootRef.current) {
       rootRef.current.visible = true
       rootRef.current.position.copy(galaxyTargetRef.current)
 
-      const aspect = state.size.width / Math.max(1, state.size.height)
       const baseScale = aspect < 1 ? 0.52 : 1.05
       const arrivalZoom =
         jt < 4.5 ? THREE.MathUtils.lerp(0.86, 1.0, (jt - 3.0) / 1.5) : 1.0
       rootRef.current.scale.setScalar(baseScale * arrivalZoom)
-
-      if (matRef.current) {
-        matRef.current.uniforms.uScaleAdjust.value = aspect < 1 ? 0.72 : 1.0
-      }
     }
 
     fadeRef.current = Math.min(1, (jt - 3.0) / 0.45)
@@ -300,10 +586,25 @@ export default function HeroGalaxy() {
       spinRef.current.rotation.z += dt * 0.032
     }
 
-    if (matRef.current) {
-      matRef.current.uniforms.uTime.value = time
-      matRef.current.uniforms.uPixelRatio.value = state.gl.getPixelRatio()
-      matRef.current.uniforms.uFade.value = fadeRef.current
+    if (starMatRef.current) {
+      starMatRef.current.uniforms.uTime.value = time
+      starMatRef.current.uniforms.uPixelRatio.value = pr
+      starMatRef.current.uniforms.uFade.value = fadeRef.current
+      starMatRef.current.uniforms.uScaleAdjust.value = scaleAdjust
+    }
+    if (gasMatRef.current) {
+      gasMatRef.current.uniforms.uTime.value = time
+      gasMatRef.current.uniforms.uFade.value = fadeRef.current
+    }
+    if (dustMatRef.current) {
+      dustMatRef.current.uniforms.uTime.value = time
+      dustMatRef.current.uniforms.uFade.value = fadeRef.current
+    }
+    if (nurseryMatRef.current) {
+      nurseryMatRef.current.uniforms.uTime.value = time
+      nurseryMatRef.current.uniforms.uPixelRatio.value = pr
+      nurseryMatRef.current.uniforms.uFade.value = fadeRef.current
+      nurseryMatRef.current.uniforms.uScaleAdjust.value = scaleAdjust
     }
   })
 
@@ -315,34 +616,89 @@ export default function HeroGalaxy() {
       rotation={[1.05, 0.22, -0.28]}
     >
       <group ref={spinRef}>
-        <points frustumCulled={false} renderOrder={5}>
-          <bufferGeometry ref={geoRef}>
+        {/* 1. Blue-violet arm gas mist */}
+        <mesh position={[0, 0, -0.06]} frustumCulled={false} renderOrder={2}>
+          <planeGeometry ref={gasGeoRef} args={[28, 28]} />
+          <shaderMaterial
+            ref={gasMatRef}
+            uniforms={gasUniforms}
+            vertexShader={discPlaneVertexShader}
+            fragmentShader={armGasFragmentShader}
+            transparent
+            depthWrite={false}
+            blending={THREE.AdditiveBlending}
+            side={THREE.DoubleSide}
+            toneMapped={false}
+          />
+        </mesh>
+
+        {/* Main 16k star particle system */}
+        <points frustumCulled={false} renderOrder={3}>
+          <bufferGeometry ref={starGeoRef}>
             <bufferAttribute
               attach="attributes-position"
               args={[positions, 3]}
             />
-            <bufferAttribute
-              attach="attributes-aColor"
-              args={[colors, 3]}
-            />
-            <bufferAttribute
-              attach="attributes-aSize"
-              args={[sizes, 1]}
-            />
+            <bufferAttribute attach="attributes-aColor" args={[colors, 3]} />
+            <bufferAttribute attach="attributes-aSize" args={[sizes, 1]} />
             <bufferAttribute
               attach="attributes-aBrightness"
               args={[brightnesses, 1]}
             />
+            <bufferAttribute attach="attributes-aPhase" args={[phases, 1]} />
+          </bufferGeometry>
+          <shaderMaterial
+            ref={starMatRef}
+            uniforms={starUniforms}
+            vertexShader={heroGalaxyVertexShader}
+            fragmentShader={heroGalaxyFragmentShader}
+            transparent
+            depthWrite={false}
+            blending={THREE.AdditiveBlending}
+            toneMapped={false}
+          />
+        </points>
+
+        {/* 2. Dark smoky dust lanes hugging the inner edge of each arm */}
+        <mesh position={[0, 0, 0.03]} frustumCulled={false} renderOrder={4}>
+          <planeGeometry ref={dustGeoRef} args={[24, 24]} />
+          <shaderMaterial
+            ref={dustMatRef}
+            uniforms={dustUniforms}
+            vertexShader={discPlaneVertexShader}
+            fragmentShader={dustLaneFragmentShader}
+            transparent
+            depthWrite={false}
+            blending={THREE.NormalBlending}
+            side={THREE.DoubleSide}
+          />
+        </mesh>
+
+        {/* 3. Sparse pink/magenta star nurseries tucked along the arms */}
+        <points frustumCulled={false} renderOrder={5}>
+          <bufferGeometry ref={nurseryGeoRef}>
+            <bufferAttribute
+              attach="attributes-position"
+              args={[nurseryData.positions, 3]}
+            />
+            <bufferAttribute
+              attach="attributes-aSize"
+              args={[nurseryData.sizes, 1]}
+            />
+            <bufferAttribute
+              attach="attributes-aBrightness"
+              args={[nurseryData.brightnesses, 1]}
+            />
             <bufferAttribute
               attach="attributes-aPhase"
-              args={[phases, 1]}
+              args={[nurseryData.phases, 1]}
             />
           </bufferGeometry>
           <shaderMaterial
-            ref={matRef}
-            uniforms={uniforms}
-            vertexShader={heroGalaxyVertexShader}
-            fragmentShader={heroGalaxyFragmentShader}
+            ref={nurseryMatRef}
+            uniforms={nurseryUniforms}
+            vertexShader={nurseryVertexShader}
+            fragmentShader={nurseryFragmentShader}
             transparent
             depthWrite={false}
             blending={THREE.AdditiveBlending}
