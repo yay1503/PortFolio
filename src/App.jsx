@@ -1,7 +1,11 @@
 import { Canvas } from '@react-three/fiber'
 import { Bloom, EffectComposer } from '@react-three/postprocessing'
+import Act1Scene from './components/act1/Act1Scene'
+import { usePortfolioStore } from './store/usePortfolioStore'
 
 export default function App() {
+  const act = usePortfolioStore((state) => state.act)
+
   return (
     <div style={{ width: '100vw', height: '100vh', overflow: 'hidden' }}>
       <Canvas
@@ -11,11 +15,7 @@ export default function App() {
       >
         <color attach="background" args={['#03050c']} />
 
-        {/* Temporary HDR sphere to verify selective bloom */}
-        <mesh position={[0, 0, 0]}>
-          <sphereGeometry args={[0.16, 32, 32]} />
-          <meshBasicMaterial color={[2, 2, 2]} toneMapped={false} />
-        </mesh>
+        {act === 1 && <Act1Scene />}
 
         <EffectComposer>
           <Bloom
