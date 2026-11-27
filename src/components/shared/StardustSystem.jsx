@@ -127,6 +127,8 @@ export default function StardustSystem() {
   const burstSettledRef = useRef(initialActRef.current === 3)
   const simElapsedRef = useRef(initialActRef.current === 3 ? BURST_SPAN : 0)
   const act3ElapsedRef = useRef(0)
+  const lastTextScaleRef = useRef(-1)
+  const textSettledRef = useRef(false)
 
   const textTargets = useMemo(
     () =>
@@ -374,9 +376,19 @@ export default function StardustSystem() {
         1.0,
       )
 
+      if (Math.abs(textScale - lastTextScaleRef.current) > 0.001) {
+        lastTextScaleRef.current = textScale
+        textSettledRef.current = false
+      }
+
+      if (textSettledRef.current) {
+        return
+      }
+
       // Organic critically-damped spring pull toward staggered "JAY PATIL" targets
       const subSteps = Math.min(6, Math.max(1, Math.ceil(dt / 0.02)))
       const subDt = dt / subSteps
+      let maxDeltaSq = 0
 
       for (let i = 0; i < PARTICLE_COUNT; i++) {
         const i3 = i * 3
@@ -388,6 +400,7 @@ export default function StardustSystem() {
           positions[i3] += velocities[i3] * dt
           positions[i3 + 1] += velocities[i3 + 1] * dt
           positions[i3 + 2] += velocities[i3 + 2] * dt
+          maxDeltaSq = 1
           continue
         }
 
@@ -414,8 +427,18 @@ export default function StardustSystem() {
           positions[i3 + 1] += velocities[i3 + 1] * subDt
           positions[i3 + 2] += velocities[i3 + 2] * subDt
         }
+
+        const dx = tx - positions[i3]
+        const dy = ty - positions[i3 + 1]
+        const dz = tz - positions[i3 + 2]
+        const dSq = dx * dx + dy * dy + dz * dz
+        if (dSq > maxDeltaSq) maxDeltaSq = dSq
       }
       posAttrRef.current.needsUpdate = true
+
+      if (t3 >= TEXT_COALESCE_DURATION && maxDeltaSq < 0.000004) {
+        textSettledRef.current = true
+      }
     }
   })
 

@@ -10,6 +10,10 @@ import {
 import * as THREE from 'three'
 import Act1Scene from './components/act1/Act1Scene'
 import Act2Scene from './components/act2/Act2Scene'
+import CosmicBackdrop from './components/act3/CosmicBackdrop'
+import DeepSpaceField from './components/act3/DeepSpaceField'
+import DistantGalaxy from './components/act3/DistantGalaxy'
+import ShootingStar from './components/act3/ShootingStar'
 import StardustSystem from './components/shared/StardustSystem'
 import Act1Overlay from './components/ui/Act1Overlay'
 import {
@@ -115,6 +119,10 @@ export default function App() {
 
         {act === 1 && <Act1Scene />}
         {act === 2 && <Act2Scene />}
+        {act === 3 && <CosmicBackdrop />}
+        {act === 3 && <DistantGalaxy />}
+        {act === 3 && <ShootingStar />}
+        {act === 3 && <DeepSpaceField />}
         {(act === 2 || act === 3) && <StardustSystem />}
 
         <PostEffects />
