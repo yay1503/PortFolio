@@ -6,8 +6,11 @@ import {
   journeyTimelineRef,
 } from '../../store/usePortfolioStore'
 
-const STAR_COUNT = 12000
-const GALAXY_RADIUS = 12.6
+const STAR_COUNT = 16000
+const OUTER_HALO_COUNT = 400
+const CORE_COUNT = 2400
+const INNER_DISC_COUNT = 2800
+const GALAXY_RADIUS = 11.8
 
 function createSeededRandom(seed) {
   let state = seed >>> 0
@@ -19,7 +22,7 @@ function createSeededRandom(seed) {
   }
 }
 
-const galaxyStarsVertexShader = /* glsl */ `
+const heroGalaxyVertexShader = /* glsl */ `
   uniform float uTime;
   uniform float uPixelRatio;
   uniform float uFade;
@@ -38,18 +41,18 @@ const galaxyStarsVertexShader = /* glsl */ `
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     float depth = max(-mvPosition.z, 1.0);
 
-    float twinkle = 0.88 + 0.16 * sin(uTime * 2.1 + aPhase);
+    float twinkle = 0.88 + 0.16 * sin(uTime * 1.9 + aPhase);
     vColor = aColor;
     vBrightness = aBrightness * twinkle;
     vAlpha = uFade;
 
     float ptSize = (aSize * 165.0 * uPixelRatio * uScaleAdjust) / depth;
-    gl_PointSize = clamp(ptSize, 1.1, 12.0);
+    gl_PointSize = clamp(ptSize, 1.05, 16.0);
     gl_Position = projectionMatrix * mvPosition;
   }
 `
 
-const galaxyStarsFragmentShader = /* glsl */ `
+const heroGalaxyFragmentShader = /* glsl */ `
   varying vec3 vColor;
   varying float vBrightness;
   varying float vAlpha;
@@ -61,9 +64,10 @@ const galaxyStarsFragmentShader = /* glsl */ `
     float dist = length(centered) * 2.0;
     if (dist > 1.0) discard;
 
-    float core = exp(-dist * dist * 6.5);
-    float halo = smoothstep(1.0, 0.12, dist) * 0.18;
-    float radial = core + halo;
+    // Crisp pinpoint star core with soft radial mist for lantern-in-fog glow
+    float core = exp(-dist * dist * 7.4);
+    float fog = exp(-dist * dist * 2.1) * 0.22 * (1.0 - smoothstep(0.65, 1.0, dist));
+    float radial = core + fog;
 
     vec3 hdrColor = vColor * vBrightness;
     float alpha = clamp(radial * vAlpha, 0.0, 1.0);
@@ -72,254 +76,149 @@ const galaxyStarsFragmentShader = /* glsl */ `
   }
 `
 
-const discVertexShader = /* glsl */ `
-  varying vec2 vUv;
-
-  void main() {
-    vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`
-
-const nebulaDiscFragmentShader = /* glsl */ `
-  uniform float uTime;
-  uniform float uFade;
-  uniform vec3 uCoreGold;
-  uniform vec3 uArmBlue;
-  uniform vec3 uArmViolet;
-  uniform vec3 uPinkCloud;
-
-  varying vec2 vUv;
-
-  vec2 hash22(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.xx + p3.yz) * p3.zy);
-  }
-
-  float valueNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    float a = hash22(i).x;
-    float b = hash22(i + vec2(1.0, 0.0)).x;
-    float c = hash22(i + vec2(0.0, 1.0)).x;
-    float d = hash22(i + vec2(1.0, 1.0)).x;
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-  }
-
-  float fbm(vec2 p) {
-    float v = 0.0;
-    float amp = 0.5;
-    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-    for (int i = 0; i < 3; i++) {
-      v += amp * valueNoise(p);
-      p = rot * p * 2.04 + vec2(13.7, 29.3);
-      amp *= 0.5;
-    }
-    return v;
-  }
-
-  void main() {
-    vec2 centered = (vUv - 0.5) * 2.0;
-    float r = max(length(centered), 0.0001);
-    if (r > 0.96) discard;
-
-    float angle = atan(centered.y, centered.x);
-    vec2 dir = centered / r;
-
-    // 2-arm logarithmic spiral wave matching star distribution
-    float spiralPhase = angle - 2.85 * log(1.0 + r * 5.2);
-    float armWave = 0.5 + 0.5 * cos(spiralPhase * 2.0);
-    float armFocus = pow(armWave, 2.3);
-
-    float gasNoise = fbm(centered * 4.2 + vec2(uTime * 0.012, -uTime * 0.01));
-    float pinkNoise = fbm(dir * 4.8 + vec2(r * 5.5, 3.1));
-
-    // Warm golden-white bulge glow (kept restrained so bloom stays local to core)
-    float coreGlow = exp(-r * r * 26.0) * 0.68;
-    float outerFade = 1.0 - smoothstep(0.45, 0.94, r);
-
-    vec3 armColor = mix(uArmBlue, uArmViolet, smoothstep(0.16, 0.82, r));
-    float pinkMask = smoothstep(0.55, 0.82, pinkNoise) * armFocus * smoothstep(0.1, 0.52, r);
-    armColor = mix(armColor, uPinkCloud, pinkMask * 0.78);
-
-    vec3 color = uCoreGold * coreGlow + armColor * armFocus * (0.24 + 0.36 * gasNoise) * outerFade;
-    float alpha = clamp((coreGlow * 0.72 + armFocus * gasNoise * 0.38 * outerFade) * uFade, 0.0, 1.0);
-
-    gl_FragColor = vec4(color, alpha);
-  }
-`
-
-const dustLaneFragmentShader = /* glsl */ `
-  uniform float uTime;
-  uniform float uFade;
-  uniform vec3 uDustBrown;
-  uniform vec3 uDustNavy;
-
-  varying vec2 vUv;
-
-  vec2 hash22(vec2 p) {
-    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
-    p3 += dot(p3, p3.yzx + 33.33);
-    return fract((p3.xx + p3.yz) * p3.zy);
-  }
-
-  float valueNoise(vec2 p) {
-    vec2 i = floor(p);
-    vec2 f = fract(p);
-    vec2 u = f * f * (3.0 - 2.0 * f);
-    float a = hash22(i).x;
-    float b = hash22(i + vec2(1.0, 0.0)).x;
-    float c = hash22(i + vec2(0.0, 1.0)).x;
-    float d = hash22(i + vec2(1.0, 1.0)).x;
-    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
-  }
-
-  float fbm(vec2 p) {
-    float v = 0.0;
-    float amp = 0.5;
-    mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);
-    for (int i = 0; i < 3; i++) {
-      v += amp * valueNoise(p);
-      p = rot * p * 2.08 + vec2(19.3, 7.9);
-      amp *= 0.5;
-    }
-    return v;
-  }
-
-  void main() {
-    vec2 centered = (vUv - 0.5) * 2.0;
-    float r = max(length(centered), 0.0001);
-    if (r > 0.94 || r < 0.04) discard;
-
-    float angle = atan(centered.y, centered.x);
-    vec2 dir = centered / r;
-
-    // Carve dark dust ribbons along the inner edges of the spiral arms
-    float dustPhase = angle - 2.85 * log(1.0 + r * 5.2) + 0.55;
-    float laneWave = 0.5 + 0.5 * cos(dustPhase * 2.0);
-    float laneBand = pow(laneWave, 3.0);
-
-    float wisp = fbm(centered * 6.2 + dir * 1.6 + vec2(uTime * 0.008));
-    float radialMask = smoothstep(0.04, 0.16, r) * (1.0 - smoothstep(0.5, 0.92, r));
-
-    float density = laneBand * smoothstep(0.26, 0.72, wisp) * radialMask;
-    vec3 dustColor = mix(uDustBrown, uDustNavy, smoothstep(0.2, 0.78, r));
-
-    float alpha = density * 0.84 * uFade;
-    if (alpha <= 0.005) discard;
-
-    gl_FragColor = vec4(dustColor, alpha);
-  }
-`
-
 export default function HeroGalaxy() {
   const gl = useThree((state) => state.gl)
 
   const rootRef = useRef(null)
   const spinRef = useRef(null)
-
-  const starsGeoRef = useRef(null)
-  const starsMatRef = useRef(null)
-  const nebulaGeoRef = useRef(null)
-  const nebulaMatRef = useRef(null)
-  const dustGeoRef = useRef(null)
-  const dustMatRef = useRef(null)
+  const geoRef = useRef(null)
+  const matRef = useRef(null)
 
   const fadeRef = useRef(0)
   const warmedRef = useRef(false)
 
   const { positions, colors, sizes, brightnesses, phases } = useMemo(() => {
-    const rand = createSeededRandom(20260408)
+    const rand = createSeededRandom(20261128)
     const posArray = new Float32Array(STAR_COUNT * 3)
     const colArray = new Float32Array(STAR_COUNT * 3)
     const sizeArray = new Float32Array(STAR_COUNT)
     const brightArray = new Float32Array(STAR_COUNT)
     const phaseArray = new Float32Array(STAR_COUNT)
 
-    const goldCore = new THREE.Color('#fff2cc')
-    const warmAmber = new THREE.Color('#f6b76b')
+    const coreWhite = new THREE.Color('#fffdf5')
+    const coreGold = new THREE.Color('#fde68a')
+    const coreAmber = new THREE.Color('#f59e0b')
+    const discCream = new THREE.Color('#fef3c7')
+    const icyBlue = new THREE.Color('#bae6fd')
     const electricBlue = new THREE.Color('#38bdf8')
     const deepViolet = new THREE.Color('#7c3aed')
-    const pinkCloud = new THREE.Color('#f472b6')
-    const starWhite = new THREE.Color('#eef4ff')
+    const haloCoolWhite = new THREE.Color('#dbeafe')
     const temp = new THREE.Color()
 
-    // 24 distributed soft pink H-II star-forming pockets tucked along the spiral arms
-    const cloudHubs = []
-    for (let h = 0; h < 24; h++) {
-      const arm = h % 2
-      const hr = 1.9 + rand() * 7.6
-      const hTheta =
-        arm * Math.PI +
-        2.85 * Math.log(1 + hr * 0.42) +
-        (rand() - 0.5) * 0.35
-      cloudHubs.push({
-        x: Math.cos(hTheta) * hr,
-        y: Math.sin(hTheta) * hr,
-        spread: 0.65 + rand() * 0.75,
-      })
-    }
+    const coreEnd = CORE_COUNT
+    const innerEnd = coreEnd + INNER_DISC_COUNT
+    const haloStart = STAR_COUNT - OUTER_HALO_COUNT
 
     for (let i = 0; i < STAR_COUNT; i++) {
-      const roll = rand()
       let x = 0
       let y = 0
       let z = 0
+      let baseBrightness = 1.0
 
-      if (roll < 0.16) {
-        // Warm golden-white galactic core (> 1.4 HDR on hero core stars for selective bloom)
-        const r = Math.pow(rand(), 1.45) * 2.2
+      // Tiered size & base HDR multiplier: 90% pinpricks, 8% medium, 2% hero
+      const tierRoll = rand()
+      let tierSize = 0.38 + rand() * 0.34
+      let tierBright = 0.55 + rand() * 0.45
+      if (tierRoll < 0.02) {
+        tierSize = 1.35 + rand() * 0.65
+        tierBright = 1.55 + rand() * 0.55
+      } else if (tierRoll < 0.1) {
+        tierSize = 0.8 + rand() * 0.45
+        tierBright = 1.1 + rand() * 0.5
+      }
+
+      if (i < coreEnd) {
+        // 1. Core (Lantern in Fog): soft radial falloff warm-white -> gold -> amber melting into disc
+        const r = Math.pow(rand(), 1.45) * 2.95
         const theta = rand() * Math.PI * 2
         x = Math.cos(theta) * r
         y = Math.sin(theta) * r
-        z = (rand() - 0.5) * 0.75 * Math.exp(-r * 0.65)
+        z = (rand() + rand() - 1) * 0.9 * Math.exp(-r * 0.42)
 
-        temp.copy(goldCore).lerp(warmAmber, rand() * 0.42)
-        const isHeroCore = rand() < 0.25
-        sizeArray[i] = isHeroCore ? 0.85 + rand() * 0.55 : 0.38 + rand() * 0.42
-        brightArray[i] = isHeroCore
-          ? 1.45 + rand() * 0.55
-          : 0.45 + rand() * 0.45
-      } else if (roll < 0.26) {
-        // Soft pink/magenta (#f472b6) star-forming clouds along spiral arms (non-blown-out)
-        const hub = cloudHubs[i % cloudHubs.length]
-        const localR = Math.pow(rand(), 0.75) * hub.spread
-        const localAngle = rand() * Math.PI * 2
-        x = hub.x + Math.cos(localAngle) * localR
-        y = hub.y + Math.sin(localAngle) * localR
-        z = (rand() - 0.5) * 0.22
+        const coreT = Math.min(1, r / 2.6)
+        if (coreT < 0.34) {
+          temp.copy(coreWhite).lerp(coreGold, coreT / 0.34)
+        } else if (coreT < 0.78) {
+          temp.copy(coreGold).lerp(coreAmber, (coreT - 0.34) / 0.44)
+        } else {
+          temp.copy(coreAmber).lerp(discCream, (coreT - 0.78) / 0.22)
+        }
 
-        temp.copy(pinkCloud).lerp(starWhite, rand() * 0.18)
-        sizeArray[i] = 0.75 + rand() * 0.65
-        brightArray[i] = 0.28 + rand() * 0.32
-      } else {
-        // Sweeping logarithmic spiral arms with organic outer feathering
-        const armIdx = rand() < 0.82 ? i % 2 : (i % 2) + 0.5
-        const r = 1.05 + Math.pow(rand(), 1.25) * (GALAXY_RADIUS - 1.05)
-        const baseTheta =
-          armIdx * Math.PI + 2.85 * Math.log(1 + r * 0.42)
-        const scatter = (rand() + rand() - 1) * (0.34 + r * 0.11)
-        const theta = baseTheta + scatter
+        // Controlled HDR (1.3-1.85 on medium/hero grains, softer outer taper) so grains stay distinct
+        const radialSoft = Math.exp(-r * 0.28)
+        const coreBoost =
+          tierRoll < 0.1
+            ? (1.3 + rand() * 0.5) * (0.72 + 0.28 * radialSoft)
+            : (0.58 + (1 - coreT) * 0.62) * radialSoft
+        baseBrightness = Math.min(1.85, Math.max(0.42, coreBoost))
+        tierSize *= 0.88
+      } else if (i < innerEnd) {
+        // 2a. Inner Disc: overlapping cream & pale icy blue where 2 arms emerge smoothly
+        const r = 0.75 + Math.pow(rand(), 1.15) * 3.85
+        const armIdx = i % 2
+        const armTheta = armIdx * Math.PI + 3.15 * Math.log(1 + r * 0.48)
+        const discBlend = rand()
+        const armPull = 0.35 + 0.35 * Math.min(1, (r - 0.75) / 2.5)
+        const theta =
+          discBlend < armPull
+            ? armTheta + (rand() + rand() - 1) * 0.72
+            : rand() * Math.PI * 2
 
         x = Math.cos(theta) * r
         y = Math.sin(theta) * r
-        z = (rand() - 0.5) * 0.36 * Math.exp(-r * 0.12)
+        z = (rand() + rand() - 1) * 0.36 * Math.exp(-r * 0.18)
 
-        const radialT = Math.min(1, (r - 1.05) / (GALAXY_RADIUS - 1.05))
-        if (radialT < 0.45) {
-          temp.copy(starWhite).lerp(electricBlue, 0.45 + radialT * 1.1)
+        const innerT = (r - 0.75) / 3.85
+        if (innerT < 0.22) {
+          temp.copy(coreGold).lerp(discCream, innerT / 0.22)
         } else {
-          temp.copy(electricBlue).lerp(deepViolet, (radialT - 0.45) / 0.55)
+          temp.copy(discCream).lerp(icyBlue, (innerT - 0.22) / 0.78)
+        }
+        baseBrightness = tierBright * (0.85 - innerT * 0.16)
+      } else if (i < haloStart) {
+        // 2b. 2 Broad Sweeping Logarithmic Spiral Arms: cream/icy blue -> deep violet, fraying at tips
+        const armIdx = i % 2
+        const u = rand()
+        const r = 1.25 + Math.pow(u, 0.9) * (GALAXY_RADIUS - 1.25)
+        const armProgress = (r - 1.25) / (GALAXY_RADIUS - 1.25)
+
+        const baseTheta =
+          armIdx * Math.PI + 3.15 * Math.log(1 + r * 0.48)
+        // Emerge gently out of the inner disc, tight through mid-inner arm, widening & fraying toward tips
+        const innerSpread = (1 - Math.min(1, armProgress / 0.14)) * 0.38
+        const scatterWidth = 0.24 + innerSpread + Math.pow(armProgress, 1.35) * 1.2
+        const fray =
+          (rand() + rand() + rand() - 1.5) * 0.68 * scatterWidth
+        const theta = baseTheta + fray
+
+        x = Math.cos(theta) * r
+        y = Math.sin(theta) * r
+        z = (rand() + rand() - 1) * (0.24 + armProgress * 0.34)
+
+        if (armProgress < 0.12) {
+          temp.copy(discCream).lerp(icyBlue, armProgress / 0.12)
+        } else if (armProgress < 0.32) {
+          temp.copy(icyBlue).lerp(electricBlue, (armProgress - 0.12) / 0.2)
+        } else {
+          temp
+            .copy(electricBlue)
+            .lerp(deepViolet, (armProgress - 0.32) / 0.68)
         }
 
-        const outerFade = 1 - Math.pow(radialT, 2.2) * 0.72
-        const isBrightKnot = rand() < 0.05
-        sizeArray[i] = isBrightKnot ? 0.9 + rand() * 0.55 : 0.38 + rand() * 0.48
-        brightArray[i] = isBrightKnot
-          ? (1.15 + rand() * 0.45) * outerFade
-          : (0.42 + rand() * 0.45) * outerFade
+        const tipThinning = 1 - Math.pow(armProgress, 1.9) * 0.68
+        baseBrightness = tierBright * (0.98 - armProgress * 0.22) * tipThinning
+      } else {
+        // 3. Outer Halo: ~400 lonely dim cool-white stars drifting beyond galaxy edge
+        const haloT = rand()
+        const r = GALAXY_RADIUS * (1.02 + Math.pow(haloT, 0.85) * 0.56)
+        const theta = rand() * Math.PI * 2
+        x = Math.cos(theta) * r
+        y = Math.sin(theta) * r
+        z = (rand() + rand() - 1) * 3.4
+
+        temp.copy(haloCoolWhite)
+        tierSize = 0.34 + rand() * 0.36
+        baseBrightness = (0.16 + rand() * 0.26) * (1 - haloT * 0.65)
       }
 
       posArray[i * 3] = x
@@ -330,6 +229,8 @@ export default function HeroGalaxy() {
       colArray[i * 3 + 1] = temp.g
       colArray[i * 3 + 2] = temp.b
 
+      sizeArray[i] = tierSize
+      brightArray[i] = baseBrightness
       phaseArray[i] = rand() * Math.PI * 2
     }
 
@@ -342,7 +243,7 @@ export default function HeroGalaxy() {
     }
   }, [])
 
-  const starUniforms = useMemo(
+  const uniforms = useMemo(
     () => ({
       uTime: { value: 0 },
       uPixelRatio: { value: gl.getPixelRatio() },
@@ -352,43 +253,12 @@ export default function HeroGalaxy() {
     [gl],
   )
 
-  const nebulaUniforms = useMemo(
-    () => ({
-      uTime: { value: 0 },
-      uFade: { value: 0 },
-      uCoreGold: { value: new THREE.Color('#ffebb3') },
-      uArmBlue: { value: new THREE.Color('#38bdf8') },
-      uArmViolet: { value: new THREE.Color('#7c3aed') },
-      uPinkCloud: { value: new THREE.Color('#f472b6') },
-    }),
-    [],
-  )
-
-  const dustUniforms = useMemo(
-    () => ({
-      uTime: { value: 0 },
-      uFade: { value: 0 },
-      uDustBrown: { value: new THREE.Color('#140805') },
-      uDustNavy: { value: new THREE.Color('#03050c') },
-    }),
-    [],
-  )
-
   useEffect(() => {
-    const starsGeo = starsGeoRef.current
-    const starsMat = starsMatRef.current
-    const nebulaGeo = nebulaGeoRef.current
-    const nebulaMat = nebulaMatRef.current
-    const dustGeo = dustGeoRef.current
-    const dustMat = dustMatRef.current
-
+    const geo = geoRef.current
+    const mat = matRef.current
     return () => {
-      starsGeo?.dispose()
-      starsMat?.dispose()
-      nebulaGeo?.dispose()
-      nebulaMat?.dispose()
-      dustGeo?.dispose()
-      dustMat?.dispose()
+      geo?.dispose()
+      mat?.dispose()
     }
   }, [])
 
@@ -400,9 +270,7 @@ export default function HeroGalaxy() {
     if (!warmedRef.current) {
       warmedRef.current = true
       if (rootRef.current) rootRef.current.visible = true
-      if (starsMatRef.current) starsMatRef.current.uniforms.uFade.value = 0
-      if (nebulaMatRef.current) nebulaMatRef.current.uniforms.uFade.value = 0
-      if (dustMatRef.current) dustMatRef.current.uniforms.uFade.value = 0
+      if (matRef.current) matRef.current.uniforms.uFade.value = 0
       return
     }
 
@@ -416,14 +284,13 @@ export default function HeroGalaxy() {
       rootRef.current.position.copy(galaxyTargetRef.current)
 
       const aspect = state.size.width / Math.max(1, state.size.height)
-      const baseScale = aspect < 1 ? 0.56 : 1.05
+      const baseScale = aspect < 1 ? 0.52 : 1.05
       const arrivalZoom =
         jt < 4.5 ? THREE.MathUtils.lerp(0.86, 1.0, (jt - 3.0) / 1.5) : 1.0
       rootRef.current.scale.setScalar(baseScale * arrivalZoom)
 
-      if (starsMatRef.current) {
-        starsMatRef.current.uniforms.uScaleAdjust.value =
-          aspect < 1 ? 0.72 : 1.0
+      if (matRef.current) {
+        matRef.current.uniforms.uScaleAdjust.value = aspect < 1 ? 0.72 : 1.0
       }
     }
 
@@ -433,20 +300,10 @@ export default function HeroGalaxy() {
       spinRef.current.rotation.z += dt * 0.032
     }
 
-    if (starsMatRef.current) {
-      starsMatRef.current.uniforms.uTime.value = time
-      starsMatRef.current.uniforms.uPixelRatio.value = state.gl.getPixelRatio()
-      starsMatRef.current.uniforms.uFade.value = fadeRef.current
-    }
-
-    if (nebulaMatRef.current) {
-      nebulaMatRef.current.uniforms.uTime.value = time
-      nebulaMatRef.current.uniforms.uFade.value = fadeRef.current
-    }
-
-    if (dustMatRef.current) {
-      dustMatRef.current.uniforms.uTime.value = time
-      dustMatRef.current.uniforms.uFade.value = fadeRef.current
+    if (matRef.current) {
+      matRef.current.uniforms.uTime.value = time
+      matRef.current.uniforms.uPixelRatio.value = state.gl.getPixelRatio()
+      matRef.current.uniforms.uFade.value = fadeRef.current
     }
   })
 
@@ -455,44 +312,11 @@ export default function HeroGalaxy() {
       ref={rootRef}
       name="hero-galaxy"
       visible={false}
-      rotation={[0.96, 0.24, -0.32]}
+      rotation={[1.05, 0.22, -0.28]}
     >
       <group ref={spinRef}>
-        {/* Volumetric galactic core & spiral arm gas */}
-        <mesh renderOrder={3}>
-          <planeGeometry ref={nebulaGeoRef} args={[25, 25]} />
-          <shaderMaterial
-            ref={nebulaMatRef}
-            uniforms={nebulaUniforms}
-            vertexShader={discVertexShader}
-            fragmentShader={nebulaDiscFragmentShader}
-            transparent
-            depthWrite={false}
-            side={THREE.DoubleSide}
-            blending={THREE.AdditiveBlending}
-            toneMapped={false}
-          />
-        </mesh>
-
-        {/* Absorptive dark dust lanes cutting across the luminous core & arms */}
-        <mesh position={[0, 0, 0.05]} renderOrder={6}>
-          <planeGeometry ref={dustGeoRef} args={[25, 25]} />
-          <shaderMaterial
-            ref={dustMatRef}
-            uniforms={dustUniforms}
-            vertexShader={discVertexShader}
-            fragmentShader={dustLaneFragmentShader}
-            transparent
-            depthWrite={false}
-            side={THREE.DoubleSide}
-            blending={THREE.NormalBlending}
-            toneMapped={false}
-          />
-        </mesh>
-
-        {/* 12,000 spiral stars + golden core + pink H-II clusters */}
         <points frustumCulled={false} renderOrder={5}>
-          <bufferGeometry ref={starsGeoRef}>
+          <bufferGeometry ref={geoRef}>
             <bufferAttribute
               attach="attributes-position"
               args={[positions, 3]}
@@ -515,10 +339,10 @@ export default function HeroGalaxy() {
             />
           </bufferGeometry>
           <shaderMaterial
-            ref={starsMatRef}
-            uniforms={starUniforms}
-            vertexShader={galaxyStarsVertexShader}
-            fragmentShader={galaxyStarsFragmentShader}
+            ref={matRef}
+            uniforms={uniforms}
+            vertexShader={heroGalaxyVertexShader}
+            fragmentShader={heroGalaxyFragmentShader}
             transparent
             depthWrite={false}
             blending={THREE.AdditiveBlending}
