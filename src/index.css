@@ -1,5 +1,17 @@
 @import "tailwindcss";
 
+@keyframes ctaPulse {
+  0%,
+  100% {
+    opacity: 0.72;
+    border-color: rgba(56, 189, 248, 0.32);
+  }
+  50% {
+    opacity: 1;
+    border-color: rgba(56, 189, 248, 0.72);
+  }
+}
+
 @layer base {
   *,
   *::before,

@@ -1,0 +1,84 @@
+import { useEffect, useRef } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
+import * as THREE from 'three'
+import {
+  galaxyTargetRef,
+  journeyTimelineRef,
+  usePortfolioStore,
+} from '../../store/usePortfolioStore'
+
+const DEPARTURE_END = 1.0
+const WARP_END = 3.0
+const ARRIVAL_END = 4.5
+const DIVE_END = 6.5
+
+const UP_VECTOR = new THREE.Vector3(0, 1, 0)
+const ORIGIN_LOOK_AT = new THREE.Vector3(0, 0, 0)
+const START_QUAT = new THREE.Quaternion()
+const TARGET_QUAT = new THREE.Quaternion()
+const SCRATCH_MATRIX = new THREE.Matrix4()
+
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+}
+
+export default function Act4Scene() {
+  const camera = useThree((state) => state.camera)
+
+  const elapsedRef = useRef(0)
+  const phaseRef = useRef('departure')
+  const startQuatCapturedRef = useRef(false)
+
+  useEffect(() => {
+    journeyTimelineRef.current.phase = 'departure'
+    journeyTimelineRef.current.time = 0
+
+    return () => {
+      camera.position.set(0, 0, 6)
+      camera.lookAt(ORIGIN_LOOK_AT)
+    }
+  }, [camera])
+
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.1)
+    elapsedRef.current = Math.min(DIVE_END, elapsedRef.current + dt)
+    const t = elapsedRef.current
+    journeyTimelineRef.current.time = t
+
+    if (!startQuatCapturedRef.current) {
+      startQuatCapturedRef.current = true
+      START_QUAT.copy(camera.quaternion)
+    }
+
+    let nextPhase = 'departure'
+    if (t >= ARRIVAL_END) {
+      nextPhase = 'dive'
+    } else if (t >= WARP_END) {
+      nextPhase = 'arrival'
+    } else if (t >= DEPARTURE_END) {
+      nextPhase = 'warp'
+    }
+
+    if (nextPhase !== phaseRef.current) {
+      phaseRef.current = nextPhase
+      journeyTimelineRef.current.phase = nextPhase
+      usePortfolioStore.getState().setJourneyPhase(nextPhase)
+    }
+
+    // Departure (0-1.0s): smoothly turn camera toward the distant upper-right galaxy
+    if (t <= DEPARTURE_END) {
+      const progress = Math.min(1, t / DEPARTURE_END)
+      const eased = easeInOutCubic(progress)
+
+      SCRATCH_MATRIX.lookAt(camera.position, galaxyTargetRef.current, UP_VECTOR)
+      TARGET_QUAT.setFromRotationMatrix(SCRATCH_MATRIX)
+
+      camera.quaternion.slerpQuaternions(START_QUAT, TARGET_QUAT, eased)
+    } else {
+      SCRATCH_MATRIX.lookAt(camera.position, galaxyTargetRef.current, UP_VECTOR)
+      camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
+    }
+  })
+
+  return null
+}

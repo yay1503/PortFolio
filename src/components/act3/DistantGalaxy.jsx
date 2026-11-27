@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
+import { galaxyTargetRef } from '../../store/usePortfolioStore'
 
 const GALAXY_COUNT = 1200
 
@@ -156,8 +157,11 @@ export default function DistantGalaxy() {
       const aspect = state.size.width / Math.max(1, state.size.height)
       const visibleWidth = visibleHeight * aspect
 
-      anchorRef.current.position.x = Math.min(9.5, visibleWidth * 0.36)
-      anchorRef.current.position.y = Math.min(5.5, visibleHeight * 0.32)
+      const targetX = Math.min(9.5, visibleWidth * 0.36)
+      const targetY = Math.min(5.5, visibleHeight * 0.32)
+      anchorRef.current.position.x = targetX
+      anchorRef.current.position.y = targetY
+      galaxyTargetRef.current.set(targetX, targetY, -15)
     }
 
     if (spinRef.current) {

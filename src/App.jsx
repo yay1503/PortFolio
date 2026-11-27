@@ -14,8 +14,10 @@ import CosmicBackdrop from './components/act3/CosmicBackdrop'
 import DeepSpaceField from './components/act3/DeepSpaceField'
 import DistantGalaxy from './components/act3/DistantGalaxy'
 import ShootingStar from './components/act3/ShootingStar'
+import Act4Scene from './components/act4/Act4Scene'
 import StardustSystem from './components/shared/StardustSystem'
 import Act1Overlay from './components/ui/Act1Overlay'
+import Act3Overlay from './components/ui/Act3Overlay'
 import {
   liveHoldProgressRef,
   supernovaTimelineRef,
@@ -119,16 +121,18 @@ export default function App() {
 
         {act === 1 && <Act1Scene />}
         {act === 2 && <Act2Scene />}
-        {act === 3 && <CosmicBackdrop />}
-        {act === 3 && <DistantGalaxy />}
+        {(act === 3 || act === 4) && <CosmicBackdrop />}
+        {(act === 3 || act === 4) && <DistantGalaxy />}
         {act === 3 && <ShootingStar />}
-        {act === 3 && <DeepSpaceField />}
-        {(act === 2 || act === 3) && <StardustSystem />}
+        {(act === 3 || act === 4) && <DeepSpaceField />}
+        {(act === 2 || act === 3 || act === 4) && <StardustSystem />}
+        {act === 4 && <Act4Scene />}
 
         <PostEffects />
       </Canvas>
 
       {act === 1 && <Act1Overlay />}
+      {(act === 3 || act === 4) && <Act3Overlay />}
     </div>
   )
 }

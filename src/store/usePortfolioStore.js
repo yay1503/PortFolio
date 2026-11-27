@@ -1,4 +1,6 @@
+import * as THREE from 'three'
 import { create } from 'zustand'
+import { spaceAudio } from '../utils/spaceAudio'
 
 export const liveHoldProgressRef = { current: 0 }
 
@@ -9,19 +11,45 @@ export const supernovaTimelineRef = {
   },
 }
 
+export const journeyTimelineRef = {
+  current: {
+    phase: 'idle', // 'idle' | 'departure' | 'warp' | 'arrival' | 'dive'
+    time: 0, // 0 -> 6.5s
+  },
+}
+
+export const galaxyTargetRef = {
+  current: new THREE.Vector3(9.5, 5.5, -15),
+}
+
 export const usePortfolioStore = create((set) => ({
   act: 1,
   isHolding: false,
   holdProgress: 0,
   isMuted: true,
   supernovaPhase: 'idle',
+  journeyPhase: 'idle',
 
-  setAct: (act) => set({ act }),
+  setAct: (act) => {
+    if (act === 4) {
+      journeyTimelineRef.current.phase = 'departure'
+      journeyTimelineRef.current.time = 0
+      set({ act: 4, journeyPhase: 'departure' })
+      return
+    }
+    set({ act })
+  },
   setIsHolding: (isHolding) => set({ isHolding }),
   setHoldProgress: (holdProgress) =>
     set({ holdProgress: Math.max(0, Math.min(1, holdProgress)) }),
   setSupernovaPhase: (supernovaPhase) => set({ supernovaPhase }),
-  toggleMuted: () => set((state) => ({ isMuted: !state.isMuted })),
+  setJourneyPhase: (journeyPhase) => set({ journeyPhase }),
+  toggleMuted: () =>
+    set((state) => {
+      const nextMuted = !state.isMuted
+      spaceAudio.setMuted(nextMuted)
+      return { isMuted: nextMuted }
+    }),
   triggerSupernova: () => {
     supernovaTimelineRef.current.phase = 'collapse'
     supernovaTimelineRef.current.elapsed = 0
@@ -36,11 +64,14 @@ export const usePortfolioStore = create((set) => ({
     liveHoldProgressRef.current = 0
     supernovaTimelineRef.current.phase = 'idle'
     supernovaTimelineRef.current.elapsed = 0
+    journeyTimelineRef.current.phase = 'idle'
+    journeyTimelineRef.current.time = 0
     set({
       act: 3,
       isHolding: false,
       holdProgress: 0,
       supernovaPhase: 'idle',
+      journeyPhase: 'idle',
     })
   },
 }))

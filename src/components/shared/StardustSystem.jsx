@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
+  journeyTimelineRef,
   supernovaTimelineRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
@@ -14,6 +15,14 @@ const BURST_SPAN = SETTLE_TIME - DETONATE_START // 1.75s
 const DRAG_LAMBDA = 2.45
 const TEXT_COALESCE_DURATION = 1.25
 const BASE_TEXT_WIDTH = 5.6
+
+const REPULSION_RADIUS = 0.9
+const REPULSION_RADIUS_SQ = REPULSION_RADIUS * REPULSION_RADIUS
+const REPULSION_STRENGTH = 46
+
+const SCRATCH_NDC = new THREE.Vector3()
+const SCRATCH_DIR = new THREE.Vector3()
+const SCRATCH_CURSOR_WORLD = new THREE.Vector3()
 
 function createSeededRandom(seed) {
   let state = seed >>> 0
@@ -129,6 +138,10 @@ export default function StardustSystem() {
   const act3ElapsedRef = useRef(0)
   const lastTextScaleRef = useRef(-1)
   const textSettledRef = useRef(false)
+  const dissolveInitializedRef = useRef(false)
+
+  // Track pointer NDC for both mouse hover and touch drag without React state updates
+  const pointerRef = useRef({ ndcX: 0, ndcY: 0, active: false })
 
   const textTargets = useMemo(
     () =>
@@ -218,7 +231,6 @@ export default function StardustSystem() {
       if (isHero) {
         sizeArray[i] = 1.45 + rand() * 0.75
         brightnessArray[i] = 2.0 + rand() * 0.8
-        // Hero stars lean toward electric blue & starlight white for crisp glow
         if (rand() < 0.58) {
           tempCool.copy(electricBlue)
         } else {
@@ -270,6 +282,53 @@ export default function StardustSystem() {
     }),
     [gl],
   )
+
+  useEffect(() => {
+    const domElement = gl.domElement
+
+    const updateNdcFromClient = (clientX, clientY) => {
+      const rect = domElement.getBoundingClientRect()
+      if (rect.width <= 0 || rect.height <= 0) return
+      pointerRef.current.ndcX = ((clientX - rect.left) / rect.width) * 2 - 1
+      pointerRef.current.ndcY = -((clientY - rect.top) / rect.height) * 2 + 1
+    }
+
+    const onPointerMove = (event) => {
+      updateNdcFromClient(event.clientX, event.clientY)
+      pointerRef.current.active = true
+    }
+
+    const onPointerDown = (event) => {
+      updateNdcFromClient(event.clientX, event.clientY)
+      pointerRef.current.active = true
+    }
+
+    const onPointerEnd = (event) => {
+      if (event.pointerType !== 'mouse') {
+        pointerRef.current.active = false
+      }
+    }
+
+    const onPointerLeave = () => {
+      pointerRef.current.active = false
+    }
+
+    window.addEventListener('pointermove', onPointerMove, { passive: true })
+    window.addEventListener('pointerdown', onPointerDown, { passive: true })
+    window.addEventListener('pointerup', onPointerEnd, { passive: true })
+    window.addEventListener('pointercancel', onPointerEnd, { passive: true })
+    document.addEventListener('pointerleave', onPointerLeave, { passive: true })
+    window.addEventListener('blur', onPointerLeave)
+
+    return () => {
+      window.removeEventListener('pointermove', onPointerMove)
+      window.removeEventListener('pointerdown', onPointerDown)
+      window.removeEventListener('pointerup', onPointerEnd)
+      window.removeEventListener('pointercancel', onPointerEnd)
+      document.removeEventListener('pointerleave', onPointerLeave)
+      window.removeEventListener('blur', onPointerLeave)
+    }
+  }, [gl])
 
   useEffect(() => {
     if (posAttrRef.current) {
@@ -381,13 +440,46 @@ export default function StardustSystem() {
         textSettledRef.current = false
       }
 
+      // Project cursor onto z = 0 plane without allocations
+      let cursorActive = pointerRef.current.active && t3 > 0.35
+      let cursorX = 0
+      let cursorY = 0
+      if (cursorActive) {
+        SCRATCH_NDC.set(
+          pointerRef.current.ndcX,
+          pointerRef.current.ndcY,
+          0.5,
+        ).unproject(state.camera)
+        SCRATCH_DIR.copy(SCRATCH_NDC).sub(state.camera.position).normalize()
+        const tPlane =
+          Math.abs(SCRATCH_DIR.z) > 0.0001
+            ? -state.camera.position.z / SCRATCH_DIR.z
+            : 0
+        SCRATCH_CURSOR_WORLD.copy(state.camera.position).addScaledVector(
+          SCRATCH_DIR,
+          tPlane,
+        )
+        cursorX = SCRATCH_CURSOR_WORLD.x
+        cursorY = SCRATCH_CURSOR_WORLD.y
+
+        // Only wake particle simulation when cursor is near the name bounding region
+        if (
+          Math.abs(cursorX) <= targetWorldWidth * 0.58 + REPULSION_RADIUS &&
+          Math.abs(cursorY) <= 1.2 + REPULSION_RADIUS
+        ) {
+          textSettledRef.current = false
+        } else {
+          cursorActive = false
+        }
+      }
+
       if (textSettledRef.current) {
         return
       }
 
-      // Organic critically-damped spring pull toward staggered "JAY PATIL" targets
       const subSteps = Math.min(6, Math.max(1, Math.ceil(dt / 0.02)))
       const subDt = dt / subSteps
+      const isInitialCoalesce = t3 < 1.5
       let maxDeltaSq = 0
 
       for (let i = 0; i < PARTICLE_COUNT; i++) {
@@ -404,8 +496,27 @@ export default function StardustSystem() {
           continue
         }
 
+        // Smooth radial repulsion impulse near cursor on z = 0 plane
+        if (cursorActive) {
+          const dxC = positions[i3] - cursorX
+          const dyC = positions[i3 + 1] - cursorY
+          const dSqC = dxC * dxC + dyC * dyC
+          if (dSqC < REPULSION_RADIUS_SQ) {
+            const distC = Math.sqrt(Math.max(dSqC, 0.0001))
+            const falloff = 1 - distC / REPULSION_RADIUS
+            const impulse = falloff * falloff * REPULSION_STRENGTH * dt
+            const invDist = 1 / distC
+            velocities[i3] += dxC * invDist * impulse
+            velocities[i3 + 1] += dyC * invDist * impulse
+            velocities[i3 + 2] += (seedVal - 0.5) * 0.65 * impulse
+          }
+        }
+
         const ramp = Math.min(1, localT / 0.15)
-        const stiffness = (95 + seedVal * 35) * ramp
+        const baseStiffness = isInitialCoalesce
+          ? 95 + seedVal * 35
+          : 44 + seedVal * 18
+        const stiffness = baseStiffness * ramp
         const damping = 2 * Math.sqrt(stiffness)
 
         const tx = textTargets[i3] * textScale
@@ -436,9 +547,58 @@ export default function StardustSystem() {
       }
       posAttrRef.current.needsUpdate = true
 
-      if (t3 >= TEXT_COALESCE_DURATION && maxDeltaSq < 0.000004) {
+      if (
+        !cursorActive &&
+        t3 >= TEXT_COALESCE_DURATION &&
+        maxDeltaSq < 0.000004
+      ) {
         textSettledRef.current = true
       }
+      return
+    }
+
+    if (currentAct === 4) {
+      const jt = journeyTimelineRef.current.time
+
+      // Release "JAY PATIL" particles with +Z velocity & radial spread on departure
+      if (!dissolveInitializedRef.current) {
+        dissolveInitializedRef.current = true
+        textSettledRef.current = false
+        for (let i = 0; i < PARTICLE_COUNT; i++) {
+          const i3 = i * 3
+          const seedVal = seeds[i * 4 + 3]
+          const phase = seeds[i * 4]
+          const radialSpread = 0.55 + seedVal * 1.35
+          velocities[i3] = positions[i3] * radialSpread + Math.cos(phase) * 0.45
+          velocities[i3 + 1] =
+            positions[i3 + 1] * radialSpread + Math.sin(phase) * 0.45
+          velocities[i3 + 2] = 5.5 + seedVal * 9.5
+        }
+      }
+
+      if (jt > 1.35) {
+        pointsRef.current.visible = false
+        matRef.current.uniforms.uOpacity.value = 0
+        return
+      }
+
+      const fade = jt < 0.7 ? 1 : Math.max(0, 1 - (jt - 0.7) / 0.6)
+      matRef.current.uniforms.uCoolProgress.value = 1
+      matRef.current.uniforms.uFloatBlend.value = Math.max(0, 1 - jt * 2.4)
+      matRef.current.uniforms.uTextProgress.value = Math.max(0, 1 - jt * 1.6)
+      matRef.current.uniforms.uOpacity.value = fade
+
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        const i3 = i * 3
+        const seedVal = seeds[i * 4 + 3]
+
+        // Accelerate particles toward & past camera (+Z)
+        velocities[i3 + 2] += (10 + seedVal * 16) * dt
+        positions[i3] += velocities[i3] * dt
+        positions[i3 + 1] += velocities[i3 + 1] * dt
+        positions[i3 + 2] += velocities[i3 + 2] * dt
+      }
+      posAttrRef.current.needsUpdate = true
     }
   })
 

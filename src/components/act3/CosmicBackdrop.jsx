@@ -1,6 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
+import {
+  journeyTimelineRef,
+  usePortfolioStore,
+} from '../../store/usePortfolioStore'
 
 const nebulaVertexShader = /* glsl */ `
   varying vec2 vUv;
@@ -204,8 +208,13 @@ export default function CosmicBackdrop() {
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.1)
+    const activeAct = usePortfolioStore.getState().act
     ageRef.current += dt
-    if (fadeRef.current < 1) {
+
+    if (activeAct === 4) {
+      const jt = journeyTimelineRef.current.time
+      fadeRef.current = Math.max(0, 1 - jt / 0.95)
+    } else if (fadeRef.current < 1) {
       fadeRef.current = Math.min(1, fadeRef.current + dt / 1.4)
     }
 
