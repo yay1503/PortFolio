@@ -7,10 +7,13 @@ import {
   LensDistortion,
   Vignette,
 } from '@react-three/postprocessing'
+import * as THREE from 'three'
 import Act1Scene from './components/act1/Act1Scene'
+import Act2Scene from './components/act2/Act2Scene'
 import Act1Overlay from './components/ui/Act1Overlay'
 import {
   liveHoldProgressRef,
+  supernovaTimelineRef,
   usePortfolioStore,
 } from './store/usePortfolioStore'
 
@@ -18,10 +21,34 @@ function PostEffects() {
   const chromaticRef = useRef(null)
   const vignetteRef = useRef(null)
   const lensRef = useRef(null)
+  const intensityRef = useRef(0)
 
-  useFrame(() => {
+  useFrame((_, delta) => {
+    const dt = Math.min(delta, 0.05)
     const activeAct = usePortfolioStore.getState().act
-    const hold = activeAct === 1 ? liveHoldProgressRef.current : 0
+
+    let targetIntensity = 0
+    if (activeAct === 1) {
+      targetIntensity = liveHoldProgressRef.current
+      intensityRef.current = targetIntensity
+    } else if (activeAct === 2) {
+      const { phase, elapsed } = supernovaTimelineRef.current
+      if (phase === 'collapse') {
+        targetIntensity = Math.max(0, 1 - elapsed / 0.35)
+      } else {
+        targetIntensity = 0
+      }
+      intensityRef.current = THREE.MathUtils.damp(
+        intensityRef.current,
+        targetIntensity,
+        14,
+        dt,
+      )
+    } else {
+      intensityRef.current = THREE.MathUtils.damp(intensityRef.current, 0, 10, dt)
+    }
+
+    const hold = intensityRef.current
     const holdSq = hold * hold
 
     if (chromaticRef.current) {
@@ -82,6 +109,7 @@ export default function App() {
         <color attach="background" args={['#03050c']} />
 
         {act === 1 && <Act1Scene />}
+        {act === 2 && <Act2Scene />}
 
         <PostEffects />
       </Canvas>
