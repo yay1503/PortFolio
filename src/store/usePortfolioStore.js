@@ -29,12 +29,23 @@ export const usePortfolioStore = create((set) => ({
   isMuted: true,
   supernovaPhase: 'idle',
   journeyPhase: 'idle',
+  showTopNav: false,
+  targetScrollProgress: null,
 
   setAct: (act) => {
     if (act === 4) {
       journeyTimelineRef.current.phase = 'departure'
       journeyTimelineRef.current.time = 0
-      set({ act: 4, journeyPhase: 'departure' })
+      set({
+        act: 4,
+        journeyPhase: 'departure',
+        showTopNav: false,
+        targetScrollProgress: null,
+      })
+      return
+    }
+    if (act === 5) {
+      set({ act: 5, showTopNav: true })
       return
     }
     set({ act })
@@ -44,6 +55,12 @@ export const usePortfolioStore = create((set) => ({
     set({ holdProgress: Math.max(0, Math.min(1, holdProgress)) }),
   setSupernovaPhase: (supernovaPhase) => set({ supernovaPhase }),
   setJourneyPhase: (journeyPhase) => set({ journeyPhase }),
+  setShowTopNav: (showTopNav) => set({ showTopNav }),
+  setTargetScrollProgress: (progress) =>
+    set({
+      targetScrollProgress:
+        progress === null ? null : Math.max(0, Math.min(1, progress)),
+    }),
   toggleMuted: () =>
     set((state) => {
       const nextMuted = !state.isMuted
@@ -72,6 +89,8 @@ export const usePortfolioStore = create((set) => ({
       holdProgress: 0,
       supernovaPhase: 'idle',
       journeyPhase: 'idle',
+      showTopNav: false,
+      targetScrollProgress: null,
     })
   },
 }))

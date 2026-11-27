@@ -7,6 +7,9 @@ import {
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import { spaceAudio } from '../../utils/spaceAudio'
+import AboutPlanetSilhouette, {
+  ABOUT_PLANET_POS,
+} from './AboutPlanetSilhouette'
 import HeroGalaxy from './HeroGalaxy'
 import WarpTunnel from './WarpTunnel'
 
@@ -17,6 +20,7 @@ const DRIFT_START = 4.5
 const DRIFT_HOLD_START = 6.5
 const ARRIVAL_END = 6.8
 const DIVE_END = 8.8
+const TOP_NAV_REVEAL_TIME = DIVE_END - 0.8
 const ARRIVAL_FLASH_DURATION = 0.36
 
 const BASE_FOV = 45
@@ -25,7 +29,10 @@ const PEAK_WARP_FOV = 85
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const ORIGIN_LOOK_AT = new THREE.Vector3(0, 0, 0)
 const BASE_CAM_POS = new THREE.Vector3(0, 0, 6)
+const DIVE_END_POS = new THREE.Vector3(5.2, 2.55, -8.8)
+const DIVE_START_POS = new THREE.Vector3()
 const DRIFT_CAM_POS = new THREE.Vector3()
+const LOOK_AT_POS = new THREE.Vector3()
 const START_QUAT = new THREE.Quaternion()
 const TARGET_QUAT = new THREE.Quaternion()
 const SCRATCH_MATRIX = new THREE.Matrix4()
@@ -65,6 +72,8 @@ export default function Act4Scene() {
   const phaseRef = useRef('departure')
   const startQuatCapturedRef = useRef(false)
   const warpAudioTriggeredRef = useRef(false)
+  const topNavShownRef = useRef(false)
+  const act5TriggeredRef = useRef(false)
 
   const flashUniforms = useMemo(
     () => ({
@@ -185,29 +194,67 @@ export default function Act4Scene() {
     }
 
     // 3.0s-4.0s: pull Arrival camera back ~25% from BASE_CAM_POS (-0.26 along sightline),
-    // 4.5s-6.5s: drift slowly & weightily closer (-0.26 -> -0.15), then hold quietly until 6.8s
-    let camFactor = 0
-    if (t < DRIFT_START) {
-      const pullbackProgress = Math.min(1, sinceArrival / 1.0)
-      camFactor = -0.26 * easeOutCubic(pullbackProgress)
-    } else {
-      const driftProgress = Math.min(
-        1,
-        (t - DRIFT_START) / (DRIFT_HOLD_START - DRIFT_START),
-      )
-      const driftEased = easeInOutCubic(driftProgress)
-      camFactor = THREE.MathUtils.lerp(-0.26, -0.15, driftEased)
+    // 4.5s-6.5s: drift slowly & weightily closer (-0.26 -> -0.15), then hold quietly until 6.8s,
+    // 6.8s-8.8s: Dive forward and slightly downward into the outer spiral arm toward About planet.
+    if (t < ARRIVAL_END) {
+      let camFactor = 0
+      if (t < DRIFT_START) {
+        const pullbackProgress = Math.min(1, sinceArrival / 1.0)
+        camFactor = -0.26 * easeOutCubic(pullbackProgress)
+      } else {
+        const driftProgress = Math.min(
+          1,
+          (t - DRIFT_START) / (DRIFT_HOLD_START - DRIFT_START),
+        )
+        const driftEased = easeInOutCubic(driftProgress)
+        camFactor = THREE.MathUtils.lerp(-0.26, -0.15, driftEased)
+      }
+      DRIFT_CAM_POS.copy(BASE_CAM_POS).lerp(galaxyTargetRef.current, camFactor)
+      camera.position.copy(DRIFT_CAM_POS)
+      SCRATCH_MATRIX.lookAt(camera.position, galaxyTargetRef.current, UP_VECTOR)
+      camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
+      return
     }
-    DRIFT_CAM_POS.copy(BASE_CAM_POS).lerp(galaxyTargetRef.current, camFactor)
+
+    // Dive phase (6.8s-8.8s): glide forward & slightly downward into the outer arm
+    const diveProgress = Math.min(
+      1,
+      (t - ARRIVAL_END) / (DIVE_END - ARRIVAL_END),
+    )
+    const diveEased = easeInOutCubic(diveProgress)
+
+    DIVE_START_POS.copy(BASE_CAM_POS).lerp(galaxyTargetRef.current, -0.15)
+    DRIFT_CAM_POS.lerpVectors(DIVE_START_POS, DIVE_END_POS, diveEased)
+    // Gentle downward arc during the glide into the outer spiral arm
+    DRIFT_CAM_POS.y -= Math.sin(diveProgress * Math.PI) * 0.95
+
+    LOOK_AT_POS.lerpVectors(
+      galaxyTargetRef.current,
+      ABOUT_PLANET_POS,
+      diveEased,
+    )
     camera.position.copy(DRIFT_CAM_POS)
-    SCRATCH_MATRIX.lookAt(camera.position, galaxyTargetRef.current, UP_VECTOR)
+    SCRATCH_MATRIX.lookAt(camera.position, LOOK_AT_POS, UP_VECTOR)
     camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
+
+    // Fade in persistent TopNav during final 0.8s of the Dive
+    if (!topNavShownRef.current && t >= TOP_NAV_REVEAL_TIME) {
+      topNavShownRef.current = true
+      usePortfolioStore.getState().setShowTopNav(true)
+    }
+
+    // Transition seamlessly into Part 3 (act = 5) at Dive completion
+    if (!act5TriggeredRef.current && t >= DIVE_END - 0.001) {
+      act5TriggeredRef.current = true
+      usePortfolioStore.getState().setAct(5)
+    }
   })
 
   return (
     <group name="act-4-scene">
       <WarpTunnel />
       <HeroGalaxy />
+      <AboutPlanetSilhouette />
 
       {/* Soft white-violet arrival flash quad (0.35s decay at t = 3.0s) */}
       <mesh

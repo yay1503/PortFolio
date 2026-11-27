@@ -290,6 +290,7 @@ const foregroundStarVertexShader = /* glsl */ `
   uniform float uTime;
   uniform float uPixelRatio;
   uniform float uFade;
+  uniform float uDiveProgress;
   uniform vec2 uPointer;
 
   attribute vec3 aColor;
@@ -301,15 +302,17 @@ const foregroundStarVertexShader = /* glsl */ `
   varying float vAlpha;
 
   void main() {
-    // Continuously drift slowly closer toward the camera (+Z) without CPU updates
+    // Continuously drift slowly closer toward the camera (+Z), accelerating past both sides during Dive
     float span = 15.0;
-    float zPos = 3.0 + mod(position.z + uTime * aDriftSpeed, span);
+    float diveAdvance = uDiveProgress * 5.2;
+    float zPos = 3.0 + mod(position.z + uTime * aDriftSpeed + diveAdvance, span);
     float depthNorm = (zPos - 3.0) / span;
+    float sideSpread = 1.0 + uDiveProgress * 0.45 * depthNorm;
 
-    // Subtle closer-layer parallax shift
+    // Subtle closer-layer parallax shift + lateral parting on both sides during camera Dive
     vec3 drifted = vec3(
-      position.x - uPointer.x * (0.25 + depthNorm * 0.55),
-      position.y - uPointer.y * (0.18 + depthNorm * 0.40),
+      position.x * sideSpread - uPointer.x * (0.25 + depthNorm * 0.55),
+      position.y * sideSpread - uPointer.y * (0.18 + depthNorm * 0.40),
       zPos
     );
 
@@ -320,8 +323,8 @@ const foregroundStarVertexShader = /* glsl */ `
     vColor = aColor;
     vAlpha = aAlpha * edgeFade * uFade;
 
-    float ptSize = (aSize * 68.0 * uPixelRatio) / depth;
-    gl_PointSize = clamp(ptSize, 1.2, 5.5);
+    float ptSize = (aSize * (68.0 + uDiveProgress * 22.0) * uPixelRatio) / depth;
+    gl_PointSize = clamp(ptSize, 1.2, 6.5);
     gl_Position = projectionMatrix * mvPosition;
   }
 `
@@ -662,6 +665,7 @@ export default function HeroGalaxy() {
       uTime: { value: 0 },
       uPixelRatio: { value: gl.getPixelRatio() },
       uFade: { value: 0 },
+      uDiveProgress: { value: 0 },
       uPointer: { value: new THREE.Vector2(0, 0) },
     }),
     [gl],
@@ -773,10 +777,13 @@ export default function HeroGalaxy() {
       nurseryMatRef.current.uniforms.uUnfurl.value = unfurl
       nurseryMatRef.current.uniforms.uScaleAdjust.value = scaleAdjust
     }
+    const diveProgress = THREE.MathUtils.clamp((jt - 6.8) / 2.0, 0, 1)
+
     if (fgMatRef.current) {
       fgMatRef.current.uniforms.uTime.value = time
       fgMatRef.current.uniforms.uPixelRatio.value = pr
       fgMatRef.current.uniforms.uFade.value = fgFade
+      fgMatRef.current.uniforms.uDiveProgress.value = diveProgress
       fgMatRef.current.uniforms.uPointer.value.set(
         tiltYRef.current / 0.06,
         -tiltXRef.current / 0.06,

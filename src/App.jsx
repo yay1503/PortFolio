@@ -18,6 +18,7 @@ import Act4Scene from './components/act4/Act4Scene'
 import StardustSystem from './components/shared/StardustSystem'
 import Act1Overlay from './components/ui/Act1Overlay'
 import Act3Overlay from './components/ui/Act3Overlay'
+import TopNav from './components/ui/TopNav'
 import {
   journeyTimelineRef,
   liveHoldProgressRef,
@@ -152,15 +153,16 @@ export default function App() {
         {showAct3Remnants && <CosmicBackdrop />}
         {(act === 3 || (act === 4 && (journeyPhase === 'departure' || journeyPhase === 'warp'))) && <DistantGalaxy />}
         {act === 3 && <ShootingStar />}
-        {(act === 3 || act === 4) && <DeepSpaceField />}
+        {(act === 3 || act === 4 || act === 5) && <DeepSpaceField />}
         {(act === 2 || showAct3Remnants) && <StardustSystem />}
-        {act === 4 && <Act4Scene />}
+        {(act === 4 || act === 5) && <Act4Scene />}
 
         <PostEffects />
       </Canvas>
 
       {act === 1 && <Act1Overlay />}
       {(act === 3 || act === 4) && <Act3Overlay />}
+      {(act === 4 || act === 5) && <TopNav />}
     </div>
   )
 }

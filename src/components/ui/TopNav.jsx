@@ -1,0 +1,168 @@
+import { portfolioData } from '../../data/portfolioData'
+import { usePortfolioStore } from '../../store/usePortfolioStore'
+import { spaceAudio } from '../../utils/spaceAudio'
+
+const NAV_SECTIONS = [
+  { id: 'about', label: 'About', progress: 0 },
+  { id: 'skills', label: 'Skills', progress: 0.24 },
+  { id: 'projects', label: 'Projects', progress: 0.5 },
+  { id: 'experience', label: 'Experience', progress: 0.76 },
+  { id: 'contact', label: 'Contact', progress: 0.98 },
+]
+
+export default function TopNav() {
+  const act = usePortfolioStore((state) => state.act)
+  const showTopNav = usePortfolioStore((state) => state.showTopNav)
+  const isMuted = usePortfolioStore((state) => state.isMuted)
+  const toggleMuted = usePortfolioStore((state) => state.toggleMuted)
+  const targetScrollProgress = usePortfolioStore(
+    (state) => state.targetScrollProgress,
+  )
+  const setTargetScrollProgress = usePortfolioStore(
+    (state) => state.setTargetScrollProgress,
+  )
+
+  if (act < 4) {
+    return null
+  }
+
+  const isVisible = act === 5 || showTopNav
+
+  const handleSelectSection = (progress) => {
+    if (!isVisible) return
+    spaceAudio.playChime(587, 0.35)
+    setTargetScrollProgress(progress)
+  }
+
+  const handleToggleAudio = () => {
+    if (!isVisible) return
+    const nextMuted = !usePortfolioStore.getState().isMuted
+    toggleMuted()
+    spaceAudio.setMuted(nextMuted)
+  }
+
+  return (
+    <header
+      aria-label="Primary portfolio navigation"
+      className={`fixed inset-x-0 top-0 z-20 select-none bg-gradient-to-b from-[#03050c]/95 via-[#03050c]/75 to-transparent pb-5 transition-all duration-[800ms] ease-out ${
+        isVisible
+          ? 'pointer-events-auto translate-y-0 opacity-100'
+          : 'pointer-events-none -translate-y-1.5 opacity-0'
+      }`}
+    >
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-y-2 px-5 pt-4 pb-2 sm:px-9 sm:pt-6 sm:pb-3">
+        {/* Left: Editorial name wordmark */}
+        <button
+          type="button"
+          onClick={() => handleSelectSection(0)}
+          disabled={!isVisible}
+          className="py-1 text-left text-xs font-medium uppercase tracking-[0.28em] text-slate-100 transition-colors duration-200 hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] sm:text-[13px]"
+        >
+          {portfolioData.hero.name}
+        </button>
+
+        {/* Right utility controls (ordered first on small viewports, right-most on md+) */}
+        <div className="flex items-center gap-3 md:order-3">
+          <button
+            type="button"
+            onClick={handleToggleAudio}
+            aria-label={isMuted ? 'Unmute audio' : 'Mute audio'}
+            aria-pressed={!isMuted}
+            disabled={!isVisible}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-slate-300 transition-colors duration-200 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
+          >
+            {isMuted ? (
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+                <path d="m22 9-6 6" />
+                <path d="m16 9 6 6" />
+              </svg>
+            ) : (
+              <svg
+                width="17"
+                height="17"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.5"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                aria-hidden="true"
+              >
+                <path d="M11 5 6 9H2v6h4l5 4V5Z" />
+                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
+              </svg>
+            )}
+          </button>
+
+          <a
+            href={portfolioData.contact.github}
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="GitHub profile (yay1503)"
+            tabIndex={isVisible ? 0 : -1}
+            className="flex h-9 w-9 items-center justify-center rounded-full text-slate-300 transition-colors duration-200 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
+          >
+            <svg
+              width="17"
+              height="17"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.5"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              aria-hidden="true"
+            >
+              <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
+              <path d="M9 18c-4.51 2-5-2-7-2" />
+            </svg>
+          </a>
+        </div>
+
+        {/* Center: Section jump links */}
+        <nav
+          aria-label="Section jump links"
+          className="flex w-full items-center justify-between gap-2 border-t border-slate-800/60 pt-2 md:order-2 md:w-auto md:justify-center md:gap-7 md:border-t-0 md:pt-0 lg:gap-9"
+        >
+          {NAV_SECTIONS.map((section) => {
+            const isActive = targetScrollProgress === section.progress
+            return (
+              <button
+                key={section.id}
+                type="button"
+                onClick={() => handleSelectSection(section.progress)}
+                disabled={!isVisible}
+                aria-current={isActive ? 'location' : undefined}
+                className={`relative py-1.5 text-[10px] uppercase tracking-[0.18em] drop-shadow-[0_1px_6px_rgba(3,5,12,0.95)] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] sm:text-[11px] sm:tracking-[0.22em] ${
+                  isActive
+                    ? 'font-medium text-white'
+                    : 'font-normal text-slate-200 hover:text-white'
+                }`}
+              >
+                {section.label}
+                <span
+                  aria-hidden="true"
+                  className={`absolute inset-x-0 bottom-0 h-px bg-[#38bdf8] transition-opacity duration-300 ${
+                    isActive ? 'opacity-90' : 'opacity-0'
+                  }`}
+                />
+              </button>
+            )
+          })}
+        </nav>
+      </div>
+    </header>
+  )
+}
