@@ -14,13 +14,13 @@ function createSeededRandom(seed) {
  */
 export function sampleTextPoints({
   text = 'JAY PATIL',
-  count = 4500,
-  targetWidth = 5.0,
+  count = 9000,
+  targetWidth = 5.6,
   zRange = 0.15,
   seed = 150303,
 } = {}) {
-  const canvasWidth = 1400
-  const canvasHeight = 360
+  const canvasWidth = 1600
+  const canvasHeight = 380
 
   const canvas = document.createElement('canvas')
   canvas.width = canvasWidth
@@ -36,12 +36,12 @@ export function sampleTextPoints({
   ctx.textAlign = 'left'
   ctx.textBaseline = 'middle'
   ctx.font =
-    '700 138px "Plus Jakarta Sans", "Satoshi", "Segoe UI", system-ui, -apple-system, sans-serif'
+    '700 154px "Plus Jakarta Sans", "Satoshi", "Segoe UI", system-ui, -apple-system, sans-serif'
 
   // Measure glyph-by-glyph to guarantee consistent wide-tracked spacing
   const chars = Array.from(text)
-  const trackingPx = 24
-  const spaceExtraPx = 32
+  const trackingPx = 22
+  const spaceExtraPx = 34
   const widths = chars.map((ch) => ctx.measureText(ch).width)
   const totalWidth =
     widths.reduce((sum, w) => sum + w, 0) +
@@ -59,14 +59,13 @@ export function sampleTextPoints({
   for (let i = 0; i < chars.length; i++) {
     const ch = chars[i]
     ctx.fillText(ch, cursorX, centerY)
-    cursorX +=
-      widths[i] + trackingPx + (ch === ' ' ? spaceExtraPx : 0)
+    cursorX += widths[i] + trackingPx + (ch === ' ' ? spaceExtraPx : 0)
   }
 
   const imageData = ctx.getImageData(0, 0, canvasWidth, canvasHeight).data
   const candidates = []
 
-  // Collect all solid text pixels (stride 1px for crisp glyph contours)
+  // Collect all solid text pixels (stride 1px for crisp, dense glyph coverage)
   const step = 1
   for (let y = 0; y < canvasHeight; y += step) {
     const rowOffset = y * canvasWidth * 4
@@ -119,8 +118,8 @@ export function sampleTextPoints({
 
   for (let i = 0; i < count; i++) {
     const pick = indices[i % candidateCount]
-    const px = candidates[pick * 2] + (rand() - 0.5) * step
-    const py = candidates[pick * 2 + 1] + (rand() - 0.5) * step
+    const px = candidates[pick * 2] + (rand() - 0.5) * 0.85
+    const py = candidates[pick * 2 + 1] + (rand() - 0.5) * 0.85
 
     output[i * 3] = (px - midX) * worldScale
     output[i * 3 + 1] = -(py - midY) * worldScale

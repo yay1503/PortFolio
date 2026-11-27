@@ -7,12 +7,13 @@ import {
 } from '../../store/usePortfolioStore'
 import { sampleTextPoints } from '../../utils/sampleTextPoints'
 
-const PARTICLE_COUNT = 4500
+const PARTICLE_COUNT = 9000
 const DETONATE_START = 0.85
 const SETTLE_TIME = 2.6
 const BURST_SPAN = SETTLE_TIME - DETONATE_START // 1.75s
 const DRAG_LAMBDA = 2.45
 const TEXT_COALESCE_DURATION = 1.25
+const BASE_TEXT_WIDTH = 5.6
 
 function createSeededRandom(seed) {
   let state = seed >>> 0
@@ -35,18 +36,23 @@ const stardustVertexShader = /* glsl */ `
 
   attribute vec3 aHotColor;
   attribute vec3 aCoolColor;
+  attribute float aSize;
+  attribute float aBrightness;
   attribute vec4 aSeed;
 
   varying vec3 vColor;
+  varying float vBrightness;
   varying float vAlpha;
+  varying float vPhase;
+  varying float vTextProgress;
 
   void main() {
     vec3 pos = position;
 
-    // Wide organic drift during suspended ember cloud, tightening to subtle shimmer on formed text
+    // Gentle continuous micro-drift in suspended cloud and formed stardust text
     if (uFloatBlend > 0.001) {
-      float phase = aSeed.x + uTime * (0.28 + aSeed.y * 0.35);
-      float driftAmp = mix(0.085, 0.014, uTextProgress);
+      float phase = aSeed.x + uTime * (0.28 + aSeed.y * 0.36);
+      float driftAmp = mix(0.085, 0.012, uTextProgress);
       vec3 drift = vec3(
         sin(phase) * driftAmp,
         cos(phase * 0.87 + aSeed.w * 6.28318) * driftAmp * 0.9,
@@ -61,26 +67,28 @@ const stardustVertexShader = /* glsl */ `
     // Softly fade particles right at or behind the camera lens
     float nearFade = smoothstep(0.2, 1.35, depth);
 
-    // Subtle brightness twinkle once formed into stardust text
-    float twinkle = 0.84 + 0.26 * sin(uTime * (2.0 + aSeed.y * 2.2) + aSeed.x * 3.0);
-    float shimmer = mix(1.0, twinkle, uTextProgress);
+    vColor = mix(aHotColor, aCoolColor, clamp(uCoolProgress, 0.0, 1.0));
+    vBrightness = mix(1.0, aBrightness, uTextProgress);
+    vAlpha = uOpacity * nearFade * mix(1.0, 0.85, uCoolProgress * (1.0 - uTextProgress));
+    vPhase = aSeed.x + aSeed.y * 2.5;
+    vTextProgress = uTextProgress;
 
-    vec3 baseCol = mix(aHotColor, aCoolColor, clamp(uCoolProgress, 0.0, 1.0));
-    vColor = baseCol * mix(1.0, 1.52, uTextProgress);
-    float emberFade = mix(1.0, 0.78, uCoolProgress) * mix(1.0, 0.98, uTextProgress);
-    vAlpha = uOpacity * nearFade * emberFade * shimmer * (0.7 + aSeed.w * 0.3);
-
-    float sizeScale = mix(1.25, 0.85, uCoolProgress) * mix(1.0, 0.72, uTextProgress);
+    float sizeScale = mix(1.15, 0.85, uCoolProgress) * mix(1.0, 0.88, uTextProgress);
     float pointSize =
-      aSeed.z * 24.0 * uPixelRatio * uPointScale * sizeScale / max(depth, 0.45);
-    gl_PointSize = clamp(pointSize, 1.35, 22.0);
+      aSize * 20.0 * uPixelRatio * uPointScale * sizeScale / max(depth, 0.45);
+    gl_PointSize = clamp(pointSize, 1.25, 22.0);
     gl_Position = projectionMatrix * mvPosition;
   }
 `
 
 const stardustFragmentShader = /* glsl */ `
+  uniform float uTime;
+
   varying vec3 vColor;
+  varying float vBrightness;
   varying float vAlpha;
+  varying float vPhase;
+  varying float vTextProgress;
 
   void main() {
     if (vAlpha <= 0.002) discard;
@@ -89,12 +97,20 @@ const stardustFragmentShader = /* glsl */ `
     float dist = length(centered) * 2.0;
     if (dist > 1.0) discard;
 
-    float core = exp(-dist * dist * 5.2);
-    float halo = smoothstep(1.0, 0.15, dist) * 0.32;
+    // Crisp pinpoint star core with soft outer radial falloff
+    float core = exp(-dist * dist * 6.2);
+    float halo = smoothstep(1.0, 0.12, dist) * 0.24;
     float radial = core + halo;
 
-    float alpha = radial * vAlpha;
-    gl_FragColor = vec4(vColor * alpha, alpha);
+    // Continuous organic twinkle once formed into "JAY PATIL"
+    float twinkleWave = 0.86 + 0.18 * sin(uTime * 2.4 + vPhase * 3.1);
+    float twinkle = mix(1.0, twinkleWave, vTextProgress);
+
+    // Output HDR color (> 1.3 base, 2.0-2.8 hero) so selective bloom (> 1.1) catches peaks cleanly
+    vec3 hdrColor = vColor * vBrightness * twinkle;
+    float alpha = clamp(radial * vAlpha, 0.0, 1.0);
+
+    gl_FragColor = vec4(hdrColor, alpha);
   }
 `
 
@@ -117,26 +133,36 @@ export default function StardustSystem() {
       sampleTextPoints({
         text: 'JAY PATIL',
         count: PARTICLE_COUNT,
-        targetWidth: 5.0,
+        targetWidth: BASE_TEXT_WIDTH,
         zRange: 0.15,
         seed: 150303,
       }),
     [],
   )
 
-  const { positions, velocities, hotColors, coolColors, seeds } = useMemo(() => {
+  const {
+    positions,
+    velocities,
+    hotColors,
+    coolColors,
+    sizes,
+    brightnesses,
+    seeds,
+  } = useMemo(() => {
     const rand = createSeededRandom(20261127)
     const posArray = new Float32Array(PARTICLE_COUNT * 3)
     const velArray = new Float32Array(PARTICLE_COUNT * 3)
     const hotArray = new Float32Array(PARTICLE_COUNT * 3)
     const coolArray = new Float32Array(PARTICLE_COUNT * 3)
+    const sizeArray = new Float32Array(PARTICLE_COUNT)
+    const brightnessArray = new Float32Array(PARTICLE_COUNT)
     const seedArray = new Float32Array(PARTICLE_COUNT * 4)
 
-    const hotOrange = new THREE.Color('#ff5e1a').multiplyScalar(1.9)
-    const whiteHot = new THREE.Color(2.35, 2.15, 1.85)
-    const electricBlue = new THREE.Color('#38bdf8').multiplyScalar(1.12)
-    const violet = new THREE.Color('#7c3aed').multiplyScalar(1.08)
-    const starlightWhite = new THREE.Color('#e2ecff').multiplyScalar(1.05)
+    const hotOrange = new THREE.Color('#ff5e1a').multiplyScalar(1.85)
+    const whiteHot = new THREE.Color(2.25, 2.05, 1.75)
+    const electricBlue = new THREE.Color('#38bdf8')
+    const violet = new THREE.Color('#7c3aed')
+    const starlightWhite = new THREE.Color('#eef4ff')
 
     const tempHot = new THREE.Color()
     const tempCool = new THREE.Color()
@@ -162,7 +188,6 @@ export default function StardustSystem() {
       const vz = dz * speed
 
       if (startInAct3) {
-        // Skip-Intro entry: start dispersed in gentle 3D drift ready to coalesce
         const spread = 1.4 + rand() * 3.8
         posArray[i * 3] = dx * spread * 1.15
         posArray[i * 3 + 1] = dy * spread * 0.85
@@ -186,23 +211,37 @@ export default function StardustSystem() {
       hotArray[i * 3 + 1] = tempHot.g
       hotArray[i * 3 + 2] = tempHot.b
 
-      // Cooled cosmic palette: electric blue (#38bdf8), violet (#7c3aed), starlight white
-      const coolRoll = rand()
-      if (coolRoll < 0.42) {
-        tempCool.copy(electricBlue)
-      } else if (coolRoll < 0.68) {
-        tempCool.copy(violet)
+      // Tiered particle classification: ~12% hero stars, ~88% fine stardust
+      const isHero = rand() < 0.12
+      if (isHero) {
+        sizeArray[i] = 1.45 + rand() * 0.75
+        brightnessArray[i] = 2.0 + rand() * 0.8
+        // Hero stars lean toward electric blue & starlight white for crisp glow
+        if (rand() < 0.58) {
+          tempCool.copy(electricBlue)
+        } else {
+          tempCool.copy(starlightWhite)
+        }
       } else {
-        tempCool.copy(starlightWhite)
+        sizeArray[i] = 0.52 + rand() * 0.48
+        brightnessArray[i] = 1.32 + rand() * 0.34
+        const coolRoll = rand()
+        if (coolRoll < 0.44) {
+          tempCool.copy(electricBlue)
+        } else if (coolRoll < 0.68) {
+          tempCool.copy(violet)
+        } else {
+          tempCool.copy(starlightWhite)
+        }
       }
-      const shade = 0.78 + rand() * 0.36
-      coolArray[i * 3] = tempCool.r * shade
-      coolArray[i * 3 + 1] = tempCool.g * shade
-      coolArray[i * 3 + 2] = tempCool.b * shade
+
+      coolArray[i * 3] = tempCool.r
+      coolArray[i * 3 + 1] = tempCool.g
+      coolArray[i * 3 + 2] = tempCool.b
 
       seedArray[i * 4] = rand() * Math.PI * 2
       seedArray[i * 4 + 1] = 0.4 + rand() * 0.9
-      seedArray[i * 4 + 2] = 0.6 + rand() * 1.15
+      seedArray[i * 4 + 2] = 0.6 + rand() * 1.1
       seedArray[i * 4 + 3] = rand()
     }
 
@@ -211,6 +250,8 @@ export default function StardustSystem() {
       velocities: velArray,
       hotColors: hotArray,
       coolColors: coolArray,
+      sizes: sizeArray,
+      brightnesses: brightnessArray,
       seeds: seedArray,
     }
   }, [])
@@ -252,18 +293,19 @@ export default function StardustSystem() {
     matRef.current.uniforms.uTime.value = state.clock.elapsedTime
     matRef.current.uniforms.uPixelRatio.value = state.gl.getPixelRatio()
 
-    // Fit "JAY PATIL" cleanly inside both desktop and mobile frustums
+    // Span ~70% of desktop viewport width and scale cleanly on mobile
     const fovRad = THREE.MathUtils.degToRad(state.camera.fov)
     const visibleHeight = 2 * Math.tan(fovRad * 0.5) * state.camera.position.z
     const aspect = state.size.width / Math.max(1, state.size.height)
     const liveViewportWidth = visibleHeight * aspect
-    const widthRatio = aspect < 1 ? 0.72 : 0.78
-    const targetWorldWidth = Math.min(liveViewportWidth * widthRatio, 5.2)
-    const textScale = targetWorldWidth / 5.0
+    const widthRatio = aspect < 1 ? 0.78 : 0.7
+    const targetWorldWidth = Math.min(liveViewportWidth * widthRatio, 6.4)
+    const textScale = targetWorldWidth / BASE_TEXT_WIDTH
+
     matRef.current.uniforms.uPointScale.value = THREE.MathUtils.clamp(
-      liveViewportWidth / 4.6,
-      0.5,
-      1.05,
+      liveViewportWidth / 5.6,
+      0.46,
+      1.08,
     )
 
     if (currentAct === 2 && timelineElapsed < DETONATE_START) {
@@ -333,7 +375,7 @@ export default function StardustSystem() {
       )
 
       // Organic critically-damped spring pull toward staggered "JAY PATIL" targets
-      const subSteps = Math.min(8, Math.max(1, Math.ceil(dt / 0.018)))
+      const subSteps = Math.min(6, Math.max(1, Math.ceil(dt / 0.02)))
       const subDt = dt / subSteps
 
       for (let i = 0; i < PARTICLE_COUNT; i++) {
@@ -397,6 +439,14 @@ export default function StardustSystem() {
         <bufferAttribute
           attach="attributes-aCoolColor"
           args={[coolColors, 3]}
+        />
+        <bufferAttribute
+          attach="attributes-aSize"
+          args={[sizes, 1]}
+        />
+        <bufferAttribute
+          attach="attributes-aBrightness"
+          args={[brightnesses, 1]}
         />
         <bufferAttribute
           attach="attributes-aSeed"
