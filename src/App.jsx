@@ -7,7 +7,15 @@ export default function App() {
   const act = usePortfolioStore((state) => state.act)
 
   return (
-    <div style={{ width: '100vw', height: '100vh', overflow: 'hidden' }}>
+    <div
+      style={{
+        width: '100vw',
+        height: '100vh',
+        overflow: 'hidden',
+        touchAction: 'none',
+        userSelect: 'none',
+      }}
+    >
       <Canvas
         dpr={[1, 1.5]}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
