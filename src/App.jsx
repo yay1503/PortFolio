@@ -10,6 +10,7 @@ import {
 import * as THREE from 'three'
 import Act1Scene from './components/act1/Act1Scene'
 import Act2Scene from './components/act2/Act2Scene'
+import StardustSystem from './components/shared/StardustSystem'
 import Act1Overlay from './components/ui/Act1Overlay'
 import {
   liveHoldProgressRef,
@@ -114,6 +115,7 @@ export default function App() {
 
         {act === 1 && <Act1Scene />}
         {act === 2 && <Act2Scene />}
+        {(act === 2 || act === 3) && <StardustSystem />}
 
         <PostEffects />
       </Canvas>
