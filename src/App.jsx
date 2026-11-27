@@ -19,6 +19,7 @@ import StardustSystem from './components/shared/StardustSystem'
 import Act1Overlay from './components/ui/Act1Overlay'
 import Act3Overlay from './components/ui/Act3Overlay'
 import {
+  journeyTimelineRef,
   liveHoldProgressRef,
   supernovaTimelineRef,
   usePortfolioStore,
@@ -55,6 +56,23 @@ function PostEffects() {
         14,
         dt,
       )
+    } else if (activeAct === 4) {
+      const jt = journeyTimelineRef.current.time
+      if (jt >= 1.0 && jt <= 3.0) {
+        const warpNorm = (jt - 1.0) / 2.0
+        targetIntensity = Math.pow(warpNorm, 1.3) * 1.15
+      } else if (jt > 3.0 && jt <= 4.5) {
+        const coolNorm = (jt - 3.0) / 1.5
+        targetIntensity = Math.pow(Math.max(0, 1 - coolNorm), 2.0) * 0.9
+      } else {
+        targetIntensity = 0
+      }
+      intensityRef.current = THREE.MathUtils.damp(
+        intensityRef.current,
+        targetIntensity,
+        10,
+        dt,
+      )
     } else {
       intensityRef.current = THREE.MathUtils.damp(intensityRef.current, 0, 10, dt)
     }
@@ -68,12 +86,12 @@ function PostEffects() {
     }
 
     if (vignetteRef.current) {
-      vignetteRef.current.offset = 0.45 - hold * 0.22
-      vignetteRef.current.darkness = 0.32 + hold * 0.5
+      vignetteRef.current.offset = Math.max(0.16, 0.45 - hold * 0.22)
+      vignetteRef.current.darkness = Math.min(0.88, 0.32 + hold * 0.48)
     }
 
     if (lensRef.current) {
-      const bend = -holdSq * 0.22
+      const bend = -holdSq * 0.2
       lensRef.current.distortion.set(bend, bend)
     }
   })
@@ -100,6 +118,11 @@ function PostEffects() {
 
 export default function App() {
   const act = usePortfolioStore((state) => state.act)
+  const journeyPhase = usePortfolioStore((state) => state.journeyPhase)
+
+  const showAct3Remnants =
+    act === 3 ||
+    (act === 4 && (journeyPhase === 'departure' || journeyPhase === 'warp'))
 
   return (
     <div
@@ -121,11 +144,11 @@ export default function App() {
 
         {act === 1 && <Act1Scene />}
         {act === 2 && <Act2Scene />}
-        {(act === 3 || act === 4) && <CosmicBackdrop />}
-        {(act === 3 || act === 4) && <DistantGalaxy />}
+        {showAct3Remnants && <CosmicBackdrop />}
+        {(act === 3 || (act === 4 && (journeyPhase === 'departure' || journeyPhase === 'warp'))) && <DistantGalaxy />}
         {act === 3 && <ShootingStar />}
         {(act === 3 || act === 4) && <DeepSpaceField />}
-        {(act === 2 || act === 3 || act === 4) && <StardustSystem />}
+        {(act === 2 || showAct3Remnants) && <StardustSystem />}
         {act === 4 && <Act4Scene />}
 
         <PostEffects />

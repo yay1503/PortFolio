@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
@@ -6,11 +6,18 @@ import {
   journeyTimelineRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
+import { spaceAudio } from '../../utils/spaceAudio'
+import HeroGalaxy from './HeroGalaxy'
+import WarpTunnel from './WarpTunnel'
 
 const DEPARTURE_END = 1.0
 const WARP_END = 3.0
 const ARRIVAL_END = 4.5
 const DIVE_END = 6.5
+const ARRIVAL_FLASH_DURATION = 0.35
+
+const BASE_FOV = 45
+const PEAK_WARP_FOV = 85
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const ORIGIN_LOOK_AT = new THREE.Vector3(0, 0, 0)
@@ -18,23 +25,62 @@ const START_QUAT = new THREE.Quaternion()
 const TARGET_QUAT = new THREE.Quaternion()
 const SCRATCH_MATRIX = new THREE.Matrix4()
 
+const arrivalFlashVertexShader = /* glsl */ `
+  void main() {
+    gl_Position = vec4(position.xy, 0.0, 1.0);
+  }
+`
+
+const arrivalFlashFragmentShader = /* glsl */ `
+  uniform float uIntensity;
+
+  void main() {
+    if (uIntensity <= 0.002) discard;
+    vec3 whiteViolet = vec3(1.25, 1.08, 1.55);
+    gl_FragColor = vec4(whiteViolet * uIntensity, uIntensity);
+  }
+`
+
 function easeInOutCubic(t) {
   return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2
+}
+
+function easeOutCubic(t) {
+  return 1 - Math.pow(1 - t, 3)
 }
 
 export default function Act4Scene() {
   const camera = useThree((state) => state.camera)
 
+  const flashMeshRef = useRef(null)
+  const flashGeoRef = useRef(null)
+  const flashMatRef = useRef(null)
+
   const elapsedRef = useRef(0)
   const phaseRef = useRef('departure')
   const startQuatCapturedRef = useRef(false)
+  const warpAudioTriggeredRef = useRef(false)
+
+  const flashUniforms = useMemo(
+    () => ({
+      uIntensity: { value: 0 },
+    }),
+    [],
+  )
 
   useEffect(() => {
     journeyTimelineRef.current.phase = 'departure'
     journeyTimelineRef.current.time = 0
 
+    const flashGeo = flashGeoRef.current
+    const flashMat = flashMatRef.current
+
     return () => {
+      flashGeo?.dispose()
+      flashMat?.dispose()
       camera.position.set(0, 0, 6)
+      camera.fov = BASE_FOV
+      camera.updateProjectionMatrix()
       camera.lookAt(ORIGIN_LOOK_AT)
     }
   }, [camera])
@@ -74,11 +120,91 @@ export default function Act4Scene() {
       TARGET_QUAT.setFromRotationMatrix(SCRATCH_MATRIX)
 
       camera.quaternion.slerpQuaternions(START_QUAT, TARGET_QUAT, eased)
-    } else {
-      SCRATCH_MATRIX.lookAt(camera.position, galaxyTargetRef.current, UP_VECTOR)
-      camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
+      if (flashMeshRef.current) flashMeshRef.current.visible = false
+      return
+    }
+
+    // Keep camera aimed at the target galaxy
+    SCRATCH_MATRIX.lookAt(camera.position, galaxyTargetRef.current, UP_VECTOR)
+    camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
+
+    // Warp (1.0-3.0s): trigger warp rumble and widen camera FOV from 45 -> 85
+    if (t < WARP_END) {
+      if (!warpAudioTriggeredRef.current) {
+        warpAudioTriggeredRef.current = true
+        spaceAudio.startWarpRumble(2.0)
+      }
+
+      const warpProgress = Math.min(
+        1,
+        (t - DEPARTURE_END) / (WARP_END - DEPARTURE_END),
+      )
+      const fovEased = easeInOutCubic(warpProgress)
+      const nextFov = THREE.MathUtils.lerp(BASE_FOV, PEAK_WARP_FOV, fovEased)
+      if (Math.abs(camera.fov - nextFov) > 0.001) {
+        camera.fov = nextFov
+        camera.updateProjectionMatrix()
+      }
+      if (flashMeshRef.current) flashMeshRef.current.visible = false
+      return
+    }
+
+    // Arrival (3.0-4.5s): brief soft white-violet flash (0.35s) + ease FOV 85 -> 45
+    const sinceArrival = t - WARP_END
+    if (flashMeshRef.current && flashMatRef.current) {
+      if (sinceArrival < ARRIVAL_FLASH_DURATION) {
+        const norm = sinceArrival / ARRIVAL_FLASH_DURATION
+        const flash = Math.exp(-6.5 * norm) * (1 - norm * norm)
+        flashMeshRef.current.visible = true
+        flashMatRef.current.uniforms.uIntensity.value = flash
+      } else {
+        flashMeshRef.current.visible = false
+        flashMatRef.current.uniforms.uIntensity.value = 0
+      }
+    }
+
+    if (t <= ARRIVAL_END) {
+      const arrivalProgress = Math.min(
+        1,
+        sinceArrival / (ARRIVAL_END - WARP_END),
+      )
+      const fovCalm = easeOutCubic(arrivalProgress)
+      const nextFov = THREE.MathUtils.lerp(PEAK_WARP_FOV, BASE_FOV, fovCalm)
+      if (Math.abs(camera.fov - nextFov) > 0.001) {
+        camera.fov = nextFov
+        camera.updateProjectionMatrix()
+      }
+    } else if (Math.abs(camera.fov - BASE_FOV) > 0.001) {
+      camera.fov = BASE_FOV
+      camera.updateProjectionMatrix()
     }
   })
 
-  return null
+  return (
+    <group name="act-4-scene">
+      <WarpTunnel />
+      <HeroGalaxy />
+
+      {/* Soft white-violet arrival flash quad (0.35s decay at t = 3.0s) */}
+      <mesh
+        ref={flashMeshRef}
+        visible={false}
+        frustumCulled={false}
+        renderOrder={999}
+      >
+        <planeGeometry ref={flashGeoRef} args={[2, 2]} />
+        <shaderMaterial
+          ref={flashMatRef}
+          uniforms={flashUniforms}
+          vertexShader={arrivalFlashVertexShader}
+          fragmentShader={arrivalFlashFragmentShader}
+          transparent
+          depthTest={false}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+          toneMapped={false}
+        />
+      </mesh>
+    </group>
+  )
 }
