@@ -5,12 +5,14 @@ import {
   supernovaTimelineRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
+import { sampleTextPoints } from '../../utils/sampleTextPoints'
 
 const PARTICLE_COUNT = 4500
 const DETONATE_START = 0.85
 const SETTLE_TIME = 2.6
 const BURST_SPAN = SETTLE_TIME - DETONATE_START // 1.75s
 const DRAG_LAMBDA = 2.45
+const TEXT_COALESCE_DURATION = 1.25
 
 function createSeededRandom(seed) {
   let state = seed >>> 0
@@ -27,6 +29,8 @@ const stardustVertexShader = /* glsl */ `
   uniform float uPixelRatio;
   uniform float uCoolProgress;
   uniform float uFloatBlend;
+  uniform float uTextProgress;
+  uniform float uPointScale;
   uniform float uOpacity;
 
   attribute vec3 aHotColor;
@@ -39,13 +43,14 @@ const stardustVertexShader = /* glsl */ `
   void main() {
     vec3 pos = position;
 
-    // Gentle 3D floating motion once embers decelerate into Act 3
+    // Wide organic drift during suspended ember cloud, tightening to subtle shimmer on formed text
     if (uFloatBlend > 0.001) {
-      float phase = aSeed.x + uTime * (0.22 + aSeed.y * 0.25);
+      float phase = aSeed.x + uTime * (0.28 + aSeed.y * 0.35);
+      float driftAmp = mix(0.085, 0.014, uTextProgress);
       vec3 drift = vec3(
-        sin(phase) * 0.09,
-        cos(phase * 0.87 + aSeed.w * 6.28318) * 0.08,
-        sin(phase * 0.71 + aSeed.x) * 0.09
+        sin(phase) * driftAmp,
+        cos(phase * 0.87 + aSeed.w * 6.28318) * driftAmp * 0.9,
+        sin(phase * 0.71 + aSeed.x) * driftAmp
       );
       pos += drift * uFloatBlend;
     }
@@ -56,13 +61,19 @@ const stardustVertexShader = /* glsl */ `
     // Softly fade particles right at or behind the camera lens
     float nearFade = smoothstep(0.2, 1.35, depth);
 
-    vColor = mix(aHotColor, aCoolColor, clamp(uCoolProgress, 0.0, 1.0));
-    float emberFade = mix(1.0, 0.78, uCoolProgress);
-    vAlpha = uOpacity * nearFade * emberFade * (0.65 + aSeed.w * 0.35);
+    // Subtle brightness twinkle once formed into stardust text
+    float twinkle = 0.84 + 0.26 * sin(uTime * (2.0 + aSeed.y * 2.2) + aSeed.x * 3.0);
+    float shimmer = mix(1.0, twinkle, uTextProgress);
 
-    float sizeScale = mix(1.25, 0.88, uCoolProgress);
-    float pointSize = aSeed.z * 26.0 * uPixelRatio * sizeScale / max(depth, 0.45);
-    gl_PointSize = clamp(pointSize, 1.4, 24.0);
+    vec3 baseCol = mix(aHotColor, aCoolColor, clamp(uCoolProgress, 0.0, 1.0));
+    vColor = baseCol * mix(1.0, 1.52, uTextProgress);
+    float emberFade = mix(1.0, 0.78, uCoolProgress) * mix(1.0, 0.98, uTextProgress);
+    vAlpha = uOpacity * nearFade * emberFade * shimmer * (0.7 + aSeed.w * 0.3);
+
+    float sizeScale = mix(1.25, 0.85, uCoolProgress) * mix(1.0, 0.72, uTextProgress);
+    float pointSize =
+      aSeed.z * 24.0 * uPixelRatio * uPointScale * sizeScale / max(depth, 0.45);
+    gl_PointSize = clamp(pointSize, 1.35, 22.0);
     gl_Position = projectionMatrix * mvPosition;
   }
 `
@@ -79,7 +90,7 @@ const stardustFragmentShader = /* glsl */ `
     if (dist > 1.0) discard;
 
     float core = exp(-dist * dist * 5.2);
-    float halo = smoothstep(1.0, 0.15, dist) * 0.35;
+    float halo = smoothstep(1.0, 0.15, dist) * 0.32;
     float radial = core + halo;
 
     float alpha = radial * vAlpha;
@@ -97,8 +108,21 @@ export default function StardustSystem() {
 
   const initialActRef = useRef(usePortfolioStore.getState().act)
   const launchedRef = useRef(initialActRef.current === 3)
-  const settledRef = useRef(initialActRef.current === 3)
+  const burstSettledRef = useRef(initialActRef.current === 3)
   const simElapsedRef = useRef(initialActRef.current === 3 ? BURST_SPAN : 0)
+  const act3ElapsedRef = useRef(0)
+
+  const textTargets = useMemo(
+    () =>
+      sampleTextPoints({
+        text: 'JAY PATIL',
+        count: PARTICLE_COUNT,
+        targetWidth: 5.0,
+        zRange: 0.15,
+        seed: 150303,
+      }),
+    [],
+  )
 
   const { positions, velocities, hotColors, coolColors, seeds } = useMemo(() => {
     const rand = createSeededRandom(20261127)
@@ -110,13 +134,13 @@ export default function StardustSystem() {
 
     const hotOrange = new THREE.Color('#ff5e1a').multiplyScalar(1.9)
     const whiteHot = new THREE.Color(2.35, 2.15, 1.85)
-    const electricBlue = new THREE.Color('#38bdf8').multiplyScalar(1.18)
-    const violet = new THREE.Color('#7c3aed').multiplyScalar(1.12)
+    const electricBlue = new THREE.Color('#38bdf8').multiplyScalar(1.12)
+    const violet = new THREE.Color('#7c3aed').multiplyScalar(1.08)
     const starlightWhite = new THREE.Color('#e2ecff').multiplyScalar(1.05)
 
     const tempHot = new THREE.Color()
     const tempCool = new THREE.Color()
-    const startAsField = initialActRef.current === 3
+    const startInAct3 = initialActRef.current === 3
 
     for (let i = 0; i < PARTICLE_COUNT; i++) {
       // Uniform spherical direction
@@ -127,7 +151,6 @@ export default function StardustSystem() {
       const dy = sinPhi * Math.sin(theta) * 0.78
       const dz = u
 
-      // Varied burst speeds: dense midrange cloud + fast embers flying past camera (z > 6)
       const speedRoll = rand()
       const speed =
         speedRoll < 0.72
@@ -138,21 +161,22 @@ export default function StardustSystem() {
       const vy = dy * speed
       const vz = dz * speed
 
-      velArray[i * 3] = vx
-      velArray[i * 3 + 1] = vy
-      velArray[i * 3 + 2] = vz
-
-      if (startAsField) {
-        // Direct Skip-Intro landing state: settled spherical dispersion
-        const settledDistFactor =
-          (1 - Math.exp(-DRAG_LAMBDA * BURST_SPAN)) / DRAG_LAMBDA
-        posArray[i * 3] = vx * settledDistFactor
-        posArray[i * 3 + 1] = vy * settledDistFactor
-        posArray[i * 3 + 2] = vz * settledDistFactor
+      if (startInAct3) {
+        // Skip-Intro entry: start dispersed in gentle 3D drift ready to coalesce
+        const spread = 1.4 + rand() * 3.8
+        posArray[i * 3] = dx * spread * 1.15
+        posArray[i * 3 + 1] = dy * spread * 0.85
+        posArray[i * 3 + 2] = dz * spread * 0.75
+        velArray[i * 3] = dx * 0.12
+        velArray[i * 3 + 1] = dy * 0.12
+        velArray[i * 3 + 2] = dz * 0.12
       } else {
         posArray[i * 3] = 0
         posArray[i * 3 + 1] = 0
         posArray[i * 3 + 2] = 0
+        velArray[i * 3] = vx
+        velArray[i * 3 + 1] = vy
+        velArray[i * 3 + 2] = vz
       }
 
       // Hot detonation palette: hot orange (#ff5e1a) & white-hot embers
@@ -164,9 +188,9 @@ export default function StardustSystem() {
 
       // Cooled cosmic palette: electric blue (#38bdf8), violet (#7c3aed), starlight white
       const coolRoll = rand()
-      if (coolRoll < 0.44) {
+      if (coolRoll < 0.42) {
         tempCool.copy(electricBlue)
-      } else if (coolRoll < 0.74) {
+      } else if (coolRoll < 0.68) {
         tempCool.copy(violet)
       } else {
         tempCool.copy(starlightWhite)
@@ -197,6 +221,8 @@ export default function StardustSystem() {
       uPixelRatio: { value: gl.getPixelRatio() },
       uCoolProgress: { value: initialActRef.current === 3 ? 1 : 0 },
       uFloatBlend: { value: initialActRef.current === 3 ? 1 : 0 },
+      uTextProgress: { value: 0 },
+      uPointScale: { value: 1 },
       uOpacity: { value: initialActRef.current === 3 ? 1 : 0 },
     }),
     [gl],
@@ -226,6 +252,20 @@ export default function StardustSystem() {
     matRef.current.uniforms.uTime.value = state.clock.elapsedTime
     matRef.current.uniforms.uPixelRatio.value = state.gl.getPixelRatio()
 
+    // Fit "JAY PATIL" cleanly inside both desktop and mobile frustums
+    const fovRad = THREE.MathUtils.degToRad(state.camera.fov)
+    const visibleHeight = 2 * Math.tan(fovRad * 0.5) * state.camera.position.z
+    const aspect = state.size.width / Math.max(1, state.size.height)
+    const liveViewportWidth = visibleHeight * aspect
+    const widthRatio = aspect < 1 ? 0.72 : 0.78
+    const targetWorldWidth = Math.min(liveViewportWidth * widthRatio, 5.2)
+    const textScale = targetWorldWidth / 5.0
+    matRef.current.uniforms.uPointScale.value = THREE.MathUtils.clamp(
+      liveViewportWidth / 4.6,
+      0.5,
+      1.05,
+    )
+
     if (currentAct === 2 && timelineElapsed < DETONATE_START) {
       pointsRef.current.visible = false
       matRef.current.uniforms.uOpacity.value = 0
@@ -240,7 +280,7 @@ export default function StardustSystem() {
       simElapsedRef.current = 0
     }
 
-    if (!settledRef.current) {
+    if (currentAct === 2 && !burstSettledRef.current) {
       simElapsedRef.current += dt
       const sinceDetonate = simElapsedRef.current
       const dragFactor = Math.exp(-DRAG_LAMBDA * dt)
@@ -265,18 +305,75 @@ export default function StardustSystem() {
         0.55,
         1.0,
       )
+      matRef.current.uniforms.uTextProgress.value = 0
 
       if (timelineElapsed >= SETTLE_TIME || sinceDetonate >= BURST_SPAN) {
-        settledRef.current = true
+        burstSettledRef.current = true
         matRef.current.uniforms.uCoolProgress.value = 1
         matRef.current.uniforms.uFloatBlend.value = 1
 
-        if (currentAct === 2) {
-          supernovaTimelineRef.current.phase = 'embers'
-          storeState.setSupernovaPhase('embers')
-          storeState.setAct(3)
+        supernovaTimelineRef.current.phase = 'embers'
+        storeState.setSupernovaPhase('embers')
+        storeState.setAct(3)
+      }
+      return
+    }
+
+    if (currentAct === 3) {
+      act3ElapsedRef.current += dt
+      const t3 = act3ElapsedRef.current
+      const textProgress = Math.min(1, t3 / TEXT_COALESCE_DURATION)
+
+      matRef.current.uniforms.uCoolProgress.value = 1
+      matRef.current.uniforms.uFloatBlend.value = 1
+      matRef.current.uniforms.uTextProgress.value = THREE.MathUtils.smoothstep(
+        textProgress,
+        0.15,
+        1.0,
+      )
+
+      // Organic critically-damped spring pull toward staggered "JAY PATIL" targets
+      const subSteps = Math.min(8, Math.max(1, Math.ceil(dt / 0.018)))
+      const subDt = dt / subSteps
+
+      for (let i = 0; i < PARTICLE_COUNT; i++) {
+        const i3 = i * 3
+        const seedVal = seeds[i * 4 + 3]
+        const stagger = seedVal * 0.18
+        const localT = t3 - stagger
+
+        if (localT <= 0) {
+          positions[i3] += velocities[i3] * dt
+          positions[i3 + 1] += velocities[i3 + 1] * dt
+          positions[i3 + 2] += velocities[i3 + 2] * dt
+          continue
+        }
+
+        const ramp = Math.min(1, localT / 0.15)
+        const stiffness = (95 + seedVal * 35) * ramp
+        const damping = 2 * Math.sqrt(stiffness)
+
+        const tx = textTargets[i3] * textScale
+        const ty = textTargets[i3 + 1] * textScale
+        const tz = textTargets[i3 + 2]
+
+        for (let s = 0; s < subSteps; s++) {
+          const ax = (tx - positions[i3]) * stiffness - velocities[i3] * damping
+          const ay =
+            (ty - positions[i3 + 1]) * stiffness - velocities[i3 + 1] * damping
+          const az =
+            (tz - positions[i3 + 2]) * stiffness - velocities[i3 + 2] * damping
+
+          velocities[i3] += ax * subDt
+          velocities[i3 + 1] += ay * subDt
+          velocities[i3 + 2] += az * subDt
+
+          positions[i3] += velocities[i3] * subDt
+          positions[i3 + 1] += velocities[i3 + 1] * subDt
+          positions[i3 + 2] += velocities[i3 + 2] * subDt
         }
       }
+      posAttrRef.current.needsUpdate = true
     }
   })
 
