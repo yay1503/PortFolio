@@ -395,6 +395,7 @@ const lineFragmentShader = /* glsl */ `
   uniform float uDrawProgress;
   uniform float uOpacity;
   uniform float uHoverBoost;
+  uniform float uTime;
 
   varying float vEdgeT;
   varying float vEdgeStart;
@@ -407,17 +408,78 @@ const lineFragmentShader = /* glsl */ `
     float drawn = clamp((uDrawProgress - vEdgeStart) / span, 0.0, 1.0);
     if (drawn <= 0.002 || vEdgeT > drawn) discard;
 
-    // Bright traveling tip while the constellation line draws itself
+    // Bright traveling tip while each segment draws itself sequentially
     float distFromTip = max(0.0, drawn - vEdgeT);
     float activeDraw = step(0.002, drawn) * (1.0 - smoothstep(0.96, 1.0, drawn));
     float tipGlow = exp(-distFromTip * distFromTip * 220.0) * activeDraw;
 
-    // Luminous HDR intensity for delicate selective bloom
-    float baseIntensity = mix(1.15, 2.05, uHoverBoost) + tipGlow * 1.65;
-    vec3 finalColor = mix(uColor, vec3(1.0), 0.22 * uHoverBoost + 0.55 * tipGlow) * baseIntensity;
-    float alpha = (0.64 + 0.34 * uHoverBoost + 0.35 * tipGlow) * uOpacity;
+    // Subtle synced energy ripple once segment has finished drawing
+    float flow = 0.5 + 0.5 * sin((vEdgeT - uTime * 0.55) * 6.28318);
+    float settled = smoothstep(0.92, 1.0, drawn);
+
+    float baseIntensity = mix(1.08, 1.98, uHoverBoost) + flow * 0.28 * settled + tipGlow * 1.85;
+    vec3 finalColor = mix(uColor, vec3(1.0), 0.22 * uHoverBoost + 0.62 * tipGlow) * baseIntensity;
+    float alpha = (0.62 + 0.34 * uHoverBoost + 0.35 * tipGlow) * uOpacity;
 
     gl_FragColor = vec4(finalColor, clamp(alpha, 0.0, 1.0));
+  }
+`
+
+const pulseVertexShader = /* glsl */ `
+  uniform float uTime;
+  uniform float uPixelRatio;
+  uniform float uDrawProgress;
+
+  attribute vec3 aEndPos;
+  attribute float aPhase;
+  attribute float aSpeed;
+  attribute float aEdgeEnd;
+
+  varying float vAlpha;
+
+  void main() {
+    // Only emit travelling pulses along edges that have finished drawing
+    float edgeReady = smoothstep(aEdgeEnd, min(1.0, aEdgeEnd + 0.07), uDrawProgress);
+    float t = fract(uTime * aSpeed + aPhase);
+
+    // Smoothly emerge from source star and absorb into target star
+    float arcFade = sin(t * 3.14159265);
+    vAlpha = edgeReady * pow(max(0.0, arcFade), 0.65);
+
+    vec3 worldLocal = mix(position, aEndPos, t);
+    vec4 mvPosition = modelViewMatrix * vec4(worldLocal, 1.0);
+    float depth = max(-mvPosition.z, 1.0);
+
+    float ptSize = (180.0 * uPixelRatio) / depth;
+    gl_PointSize = clamp(ptSize, 6.0, 18.0 * uPixelRatio);
+    gl_Position = projectionMatrix * mvPosition;
+  }
+`
+
+const pulseFragmentShader = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  uniform float uHoverBoost;
+
+  varying float vAlpha;
+
+  void main() {
+    float alpha = vAlpha * uOpacity;
+    if (alpha <= 0.004) discard;
+
+    vec2 dxy = gl_PointCoord - vec2(0.5);
+    float d2 = dot(dxy, dxy);
+    if (d2 > 0.25) discard;
+
+    float core = exp(-d2 * 44.0);
+    float halo = exp(-d2 * 10.0) * 0.45;
+    float shape = core + halo;
+    if (shape <= 0.01) discard;
+
+    // Bright white-hot HDR center (> 2.2) for crisp selective bloom
+    vec3 col = mix(uColor, vec3(1.0), 0.65 + 0.25 * core);
+    float hdrGain = mix(2.35, 3.25, uHoverBoost);
+    gl_FragColor = vec4(col * hdrGain, clamp(shape * alpha, 0.0, 1.0));
   }
 `
 
@@ -467,8 +529,7 @@ function buildConstellationLineGeometry(nodes, edges) {
   const edgeEnd = new Float32Array(vertexCount)
 
   const totalEdges = Math.max(1, edges.length)
-  const edgeDuration = 0.42
-  const staggerSpan = 1.0 - edgeDuration
+  const slot = 1.0 / totalEdges
 
   edges.forEach(([aIdx, bIdx], idx) => {
     const a = nodes[aIdx]
@@ -482,9 +543,9 @@ function buildConstellationLineGeometry(nodes, edges) {
     positions[base + 4] = b[1]
     positions[base + 5] = b[2]
 
-    const start =
-      totalEdges === 1 ? 0 : (idx / (totalEdges - 1)) * staggerSpan
-    const end = start + edgeDuration
+    // Strict sequential one-by-one reveal (edge k finishes before edge k+1 starts)
+    const start = idx * slot
+    const end = (idx + 1) * slot
 
     edgeT[idx * 2] = 0
     edgeT[idx * 2 + 1] = 1
@@ -503,15 +564,56 @@ function buildConstellationLineGeometry(nodes, edges) {
   return geometry
 }
 
+function buildEdgePulseGeometry(nodes, edges, clusterSeed) {
+  const pulseCount = edges.length
+  const startPositions = new Float32Array(pulseCount * 3)
+  const endPositions = new Float32Array(pulseCount * 3)
+  const phases = new Float32Array(pulseCount)
+  const speeds = new Float32Array(pulseCount)
+  const edgeEnds = new Float32Array(pulseCount)
+
+  const totalEdges = Math.max(1, edges.length)
+  const slot = 1.0 / totalEdges
+
+  edges.forEach(([aIdx, bIdx], idx) => {
+    const reverse = idx % 2 === 1
+    const a = nodes[reverse ? bIdx : aIdx]
+    const b = nodes[reverse ? aIdx : bIdx]
+
+    startPositions[idx * 3] = a[0]
+    startPositions[idx * 3 + 1] = a[1]
+    startPositions[idx * 3 + 2] = a[2]
+
+    endPositions[idx * 3] = b[0]
+    endPositions[idx * 3 + 1] = b[1]
+    endPositions[idx * 3 + 2] = b[2]
+
+    phases[idx] = ((idx * 0.37 + clusterSeed * 0.23) % 1 + 1) % 1
+    speeds[idx] = 0.42 + (idx % 3) * 0.08
+    edgeEnds[idx] = (idx + 1) * slot
+  })
+
+  const geometry = new THREE.BufferGeometry()
+  geometry.setAttribute('position', new THREE.BufferAttribute(startPositions, 3))
+  geometry.setAttribute('aEndPos', new THREE.BufferAttribute(endPositions, 3))
+  geometry.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1))
+  geometry.setAttribute('aSpeed', new THREE.BufferAttribute(speeds, 1))
+  geometry.setAttribute('aEdgeEnd', new THREE.BufferAttribute(edgeEnds, 1))
+  geometry.computeBoundingSphere()
+  return geometry
+}
+
 export default function SkillsConstellations() {
   const gl = useThree((state) => state.gl)
 
   const rootRef = useRef(null)
+  const parallaxRef = useRef(null)
   const clusterRefs = useRef([])
   const starGroupRefs = useRef({})
   const coreMatRefs = useRef({})
   const haloMatRefs = useRef({})
   const lineMatRefs = useRef([])
+  const pulseMatRefs = useRef([])
   const nebulaMatRefs = useRef([])
   const artworkMatRefs = useRef([])
   const ambientMatRefs = useRef([])
@@ -578,12 +680,27 @@ export default function SkillsConstellations() {
         layout.nodes,
         layout.edges,
       )
+      const pulseGeometry = buildEdgePulseGeometry(
+        layout.nodes,
+        layout.edges,
+        cIdx + 1,
+      )
       const artworkGeometry = artworkBuilders[cIdx % artworkBuilders.length]()
       const ambientGeometry = buildAmbientStarsGeometry(9100 + cIdx * 7919)
 
       const lineUniforms = {
         uColor: { value: themeColor.clone() },
         uDrawProgress: { value: 0 },
+        uOpacity: { value: 0 },
+        uHoverBoost: { value: 0 },
+        uTime: { value: 0 },
+      }
+
+      const pulseUniforms = {
+        uTime: { value: 0 },
+        uPixelRatio: { value: Math.min(gl.getPixelRatio(), 1.5) },
+        uDrawProgress: { value: 0 },
+        uColor: { value: themeColor.clone() },
         uOpacity: { value: 0 },
         uHoverBoost: { value: 0 },
       }
@@ -640,9 +757,11 @@ export default function SkillsConstellations() {
         titleStyle,
         labelY: layout.labelY,
         lineGeometry,
+        pulseGeometry,
         artworkGeometry,
         ambientGeometry,
         lineUniforms,
+        pulseUniforms,
         nebulaUniforms,
         ambientUniforms,
         nodes,
@@ -659,6 +778,7 @@ export default function SkillsConstellations() {
     const cMats = Object.values(coreMatRefs.current)
     const hMats = Object.values(haloMatRefs.current)
     const lMats = [...lineMatRefs.current]
+    const pMats = [...pulseMatRefs.current]
     const nMats = [...nebulaMatRefs.current]
     const aMats = [...artworkMatRefs.current]
     const sMats = [...ambientMatRefs.current]
@@ -672,12 +792,14 @@ export default function SkillsConstellations() {
       hitMat.dispose()
       constellations.forEach((c) => {
         c.lineGeometry.dispose()
+        c.pulseGeometry.dispose()
         c.artworkGeometry.dispose()
         c.ambientGeometry.dispose()
       })
       cMats.forEach((m) => m?.dispose())
       hMats.forEach((m) => m?.dispose())
       lMats.forEach((m) => m?.dispose())
+      pMats.forEach((m) => m?.dispose())
       nMats.forEach((m) => m?.dispose())
       aMats.forEach((m) => m?.dispose())
       sMats.forEach((m) => m?.dispose())
@@ -688,7 +810,7 @@ export default function SkillsConstellations() {
     const dt = Math.min(delta, 0.1)
     const time = state.clock.elapsedTime
     const pr = Math.min(state.gl.getPixelRatio(), 1.5)
-    const { act, selectedPlanet } = usePortfolioStore.getState()
+    const { act, activeSection, selectedPlanet } = usePortfolioStore.getState()
 
     if (act < 5) {
       if (rootRef.current) rootRef.current.visible = false
@@ -720,14 +842,25 @@ export default function SkillsConstellations() {
       }
     }
 
-    // Animate self-drawing constellation lines (~1.4s) when camera enters Stop 1's proximity
-    if (distFromStop1 < 0.14) {
-      drawProgressRef.current = Math.min(1, drawProgressRef.current + dt / 1.4)
+    // Sequential one-by-one line reveal (~1.85s) when Stop 1 ('skills') is active
+    if (activeSection === 'skills') {
+      drawProgressRef.current = Math.min(1, drawProgressRef.current + dt / 1.85)
     } else if (distFromStop1 > 0.21) {
       drawProgressRef.current = 0
     }
 
     if (!shouldRender) return
+
+    // Smooth mouse parallax shift & subtle 3D tilt (damped in camera-aligned space)
+    if (parallaxRef.current) {
+      const px = THREE.MathUtils.clamp(state.pointer.x, -1, 1)
+      const py = THREE.MathUtils.clamp(state.pointer.y, -1, 1)
+      const pGroup = parallaxRef.current
+      pGroup.position.x = THREE.MathUtils.damp(pGroup.position.x, px * 0.42, 4.5, dt)
+      pGroup.position.y = THREE.MathUtils.damp(pGroup.position.y, py * 0.28, 4.5, dt)
+      pGroup.rotation.y = THREE.MathUtils.damp(pGroup.rotation.y, px * 0.09, 4.5, dt)
+      pGroup.rotation.x = THREE.MathUtils.damp(pGroup.rotation.x, -py * 0.065, 4.5, dt)
+    }
 
     const activeHover = hoveredSkillRef.current
 
@@ -755,9 +888,12 @@ export default function SkillsConstellations() {
           cData.anchor.z,
           desktopMix,
         )
+        // Independent vertical sine-wave float per constellation (distinct frequencies & phases)
+        const floatFreq = 0.52 + cIdx * 0.14
+        const floatPhase = cIdx * 2.17
         clusterGroup.position.set(
           ax,
-          ay + Math.sin(time * 0.42 + cIdx * 1.9) * 0.08,
+          ay + Math.sin(time * floatFreq + floatPhase) * 0.15,
           az,
         )
       }
@@ -800,6 +936,16 @@ export default function SkillsConstellations() {
         lineMat.uniforms.uDrawProgress.value = drawProgressRef.current
         lineMat.uniforms.uOpacity.value = proximityOpacity
         lineMat.uniforms.uHoverBoost.value = hoverBoost
+        lineMat.uniforms.uTime.value = time
+      }
+
+      const pulseMat = pulseMatRefs.current[cIdx]
+      if (pulseMat) {
+        pulseMat.uniforms.uTime.value = time
+        pulseMat.uniforms.uPixelRatio.value = pr
+        pulseMat.uniforms.uDrawProgress.value = drawProgressRef.current
+        pulseMat.uniforms.uOpacity.value = proximityOpacity
+        pulseMat.uniforms.uHoverBoost.value = hoverBoost
       }
 
       const titleEl = titleDomRefs.current[cIdx]
@@ -904,6 +1050,7 @@ export default function SkillsConstellations() {
       quaternion={rootQuaternion}
       visible={false}
     >
+      <group ref={parallaxRef}>
       {resources.constellations.map((cData, cIdx) => {
         const {
           group,
@@ -911,9 +1058,11 @@ export default function SkillsConstellations() {
           titleStyle,
           labelY,
           lineGeometry,
+          pulseGeometry,
           artworkGeometry,
           ambientGeometry,
           lineUniforms,
+          pulseUniforms,
           nebulaUniforms,
           ambientUniforms,
           nodes,
@@ -1025,6 +1174,22 @@ export default function SkillsConstellations() {
               />
             </lineSegments>
 
+            {/* Travelling HDR data-packet pulses along completed edges */}
+            <points geometry={pulseGeometry} renderOrder={8}>
+              <shaderMaterial
+                ref={(el) => {
+                  pulseMatRefs.current[cIdx] = el
+                }}
+                uniforms={pulseUniforms}
+                vertexShader={pulseVertexShader}
+                fragmentShader={pulseFragmentShader}
+                transparent
+                depthWrite={false}
+                blending={THREE.AdditiveBlending}
+                toneMapped={false}
+              />
+            </points>
+
             {/* Interactive HDR skill star nodes */}
             {nodes.map((node, sIdx) => {
               const isStarHovered =
@@ -1133,6 +1298,7 @@ export default function SkillsConstellations() {
           </group>
         )
       })}
+      </group>
     </group>
   )
 }
