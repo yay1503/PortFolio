@@ -7,11 +7,11 @@ import {
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import { spaceAudio } from '../../utils/spaceAudio'
-import AboutPlanetSilhouette, {
-  ABOUT_PLANET_POS,
-} from './AboutPlanetSilhouette'
+import { PORTFOLIO_STOPS } from '../act5/flightPath'
 import HeroGalaxy from './HeroGalaxy'
 import WarpTunnel from './WarpTunnel'
+
+const ABOUT_STOP_LOOKAT = PORTFOLIO_STOPS[0].lookAtPos
 
 const DEPARTURE_END = 1.0
 const WARP_END = 3.0
@@ -232,7 +232,7 @@ export default function Act4Scene() {
 
     LOOK_AT_POS.lerpVectors(
       galaxyTargetRef.current,
-      ABOUT_PLANET_POS,
+      ABOUT_STOP_LOOKAT,
       diveEased,
     )
     camera.position.copy(DRIFT_CAM_POS)

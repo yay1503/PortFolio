@@ -14,8 +14,8 @@ import CosmicBackdrop from './components/act3/CosmicBackdrop'
 import DeepSpaceField from './components/act3/DeepSpaceField'
 import DistantGalaxy from './components/act3/DistantGalaxy'
 import ShootingStar from './components/act3/ShootingStar'
-import AboutPlanetSilhouette from './components/act4/AboutPlanetSilhouette'
 import Act4Scene from './components/act4/Act4Scene'
+import AboutPlanet from './components/act5/AboutPlanet'
 import FlightController from './components/act5/FlightController'
 import LocalSpaceField from './components/act5/LocalSpaceField'
 import StardustSystem from './components/shared/StardustSystem'
@@ -162,7 +162,7 @@ export default function App() {
         {((act === 4 && journeyPhase === 'dive') || act === 5) && (
           <>
             <LocalSpaceField />
-            <AboutPlanetSilhouette />
+            <AboutPlanet />
           </>
         )}
         {act === 5 && <FlightController />}
