@@ -14,7 +14,10 @@ import CosmicBackdrop from './components/act3/CosmicBackdrop'
 import DeepSpaceField from './components/act3/DeepSpaceField'
 import DistantGalaxy from './components/act3/DistantGalaxy'
 import ShootingStar from './components/act3/ShootingStar'
+import AboutPlanetSilhouette from './components/act4/AboutPlanetSilhouette'
 import Act4Scene from './components/act4/Act4Scene'
+import FlightController from './components/act5/FlightController'
+import LocalSpaceField from './components/act5/LocalSpaceField'
 import StardustSystem from './components/shared/StardustSystem'
 import Act1Overlay from './components/ui/Act1Overlay'
 import Act3Overlay from './components/ui/Act3Overlay'
@@ -153,9 +156,16 @@ export default function App() {
         {showAct3Remnants && <CosmicBackdrop />}
         {(act === 3 || (act === 4 && (journeyPhase === 'departure' || journeyPhase === 'warp'))) && <DistantGalaxy />}
         {act === 3 && <ShootingStar />}
-        {(act === 3 || act === 4 || act === 5) && <DeepSpaceField />}
+        {(act === 3 || act === 4) && <DeepSpaceField />}
         {(act === 2 || showAct3Remnants) && <StardustSystem />}
-        {(act === 4 || act === 5) && <Act4Scene />}
+        {act === 4 && <Act4Scene />}
+        {((act === 4 && journeyPhase === 'dive') || act === 5) && (
+          <>
+            <LocalSpaceField />
+            <AboutPlanetSilhouette />
+          </>
+        )}
+        {act === 5 && <FlightController />}
 
         <PostEffects />
       </Canvas>

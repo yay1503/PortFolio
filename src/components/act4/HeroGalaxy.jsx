@@ -732,8 +732,14 @@ export default function HeroGalaxy() {
     const unfurlLinear = THREE.MathUtils.clamp((jt - 4.0) / 2.0, 0, 1)
     const unfurl = unfurlLinear * unfurlLinear * (3 - 2 * unfurlLinear)
 
-    const fgFade = THREE.MathUtils.clamp((jt - 3.6) / 1.0, 0, 1)
-    fadeRef.current = jt >= 3.4 ? 1 : 0
+    // Smoothly fade HeroGalaxy out during the final 1.2s of Dive (7.6s -> 8.8s)
+    const diveFadeRaw = 1 - THREE.MathUtils.clamp((jt - 7.6) / 1.2, 0, 1)
+    const galaxyOut = diveFadeRaw * diveFadeRaw * (3 - 2 * diveFadeRaw)
+
+    const fgFadeIn = THREE.MathUtils.clamp((jt - 3.6) / 1.0, 0, 1)
+    const fgFadeOut = 1 - THREE.MathUtils.clamp((jt - 8.35) / 0.45, 0, 1)
+    const fgFade = fgFadeIn * fgFadeOut
+    fadeRef.current = jt >= 3.4 ? galaxyOut : 0
 
     // Smooth mouse tilt parallax (+-0.06 rad on X/Y)
     const targetTiltX = -state.pointer.y * 0.06

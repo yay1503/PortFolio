@@ -92,10 +92,12 @@ export default function Act4Scene() {
     return () => {
       flashGeo?.dispose()
       flashMat?.dispose()
-      camera.position.set(0, 0, 6)
-      camera.fov = BASE_FOV
-      camera.updateProjectionMatrix()
-      camera.lookAt(ORIGIN_LOOK_AT)
+      if (usePortfolioStore.getState().act < 5) {
+        camera.position.set(0, 0, 6)
+        camera.fov = BASE_FOV
+        camera.updateProjectionMatrix()
+        camera.lookAt(ORIGIN_LOOK_AT)
+      }
     }
   }, [camera])
 
@@ -254,7 +256,6 @@ export default function Act4Scene() {
     <group name="act-4-scene">
       <WarpTunnel />
       <HeroGalaxy />
-      <AboutPlanetSilhouette />
 
       {/* Soft white-violet arrival flash quad (0.35s decay at t = 3.0s) */}
       <mesh

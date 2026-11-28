@@ -3,11 +3,11 @@ import { usePortfolioStore } from '../../store/usePortfolioStore'
 import { spaceAudio } from '../../utils/spaceAudio'
 
 const NAV_SECTIONS = [
-  { id: 'about', label: 'About', progress: 0 },
-  { id: 'skills', label: 'Skills', progress: 0.24 },
+  { id: 'about', label: 'About', progress: 0.0 },
+  { id: 'skills', label: 'Skills', progress: 0.25 },
   { id: 'projects', label: 'Projects', progress: 0.5 },
-  { id: 'experience', label: 'Experience', progress: 0.76 },
-  { id: 'contact', label: 'Contact', progress: 0.98 },
+  { id: 'experience', label: 'Experience', progress: 0.75 },
+  { id: 'contact', label: 'Contact', progress: 1.0 },
 ]
 
 export default function TopNav() {
@@ -15,9 +15,7 @@ export default function TopNav() {
   const showTopNav = usePortfolioStore((state) => state.showTopNav)
   const isMuted = usePortfolioStore((state) => state.isMuted)
   const toggleMuted = usePortfolioStore((state) => state.toggleMuted)
-  const targetScrollProgress = usePortfolioStore(
-    (state) => state.targetScrollProgress,
-  )
+  const activeSection = usePortfolioStore((state) => state.activeSection)
   const setTargetScrollProgress = usePortfolioStore(
     (state) => state.setTargetScrollProgress,
   )
@@ -137,7 +135,7 @@ export default function TopNav() {
           className="flex w-full items-center justify-between gap-2 border-t border-slate-800/60 pt-2 md:order-2 md:w-auto md:justify-center md:gap-7 md:border-t-0 md:pt-0 lg:gap-9"
         >
           {NAV_SECTIONS.map((section) => {
-            const isActive = targetScrollProgress === section.progress
+            const isActive = activeSection === section.id
             return (
               <button
                 key={section.id}

@@ -1,0 +1,180 @@
+import { useEffect, useMemo, useRef } from 'react'
+import { useFrame, useThree } from '@react-three/fiber'
+import * as THREE from 'three'
+import {
+  scrollProgressRef,
+  usePortfolioStore,
+} from '../../store/usePortfolioStore'
+import { createFlightCurves, SECTION_IDS } from './flightPath'
+
+const UP_VECTOR = new THREE.Vector3(0, 1, 0)
+const CAM_POS_SCRATCH = new THREE.Vector3()
+const LOOK_AT_SCRATCH = new THREE.Vector3()
+const FORWARD_SCRATCH = new THREE.Vector3()
+const RIGHT_SCRATCH = new THREE.Vector3()
+const UP_SCRATCH = new THREE.Vector3()
+const SCRATCH_MATRIX = new THREE.Matrix4()
+
+export default function FlightController() {
+  const camera = useThree((state) => state.camera)
+  const targetScrollProgress = usePortfolioStore(
+    (state) => state.targetScrollProgress,
+  )
+
+  const { cameraCurve, lookCurve } = useMemo(() => createFlightCurves(), [])
+
+  const scrollTargetRef = useRef(0)
+  const scrollCurrentRef = useRef(0)
+  const lastTouchYRef = useRef(null)
+  const parallaxXRef = useRef(0)
+  const parallaxYRef = useRef(0)
+  const lastSectionIdxRef = useRef(0)
+
+  // Initialize camera smoothly at Stop 0 (About) without snapping
+  useEffect(() => {
+    scrollTargetRef.current = 0
+    scrollCurrentRef.current = 0
+    scrollProgressRef.current = 0
+    lastSectionIdxRef.current = 0
+
+    cameraCurve.getPointAt(0, CAM_POS_SCRATCH)
+    lookCurve.getPointAt(0, LOOK_AT_SCRATCH)
+    camera.position.copy(CAM_POS_SCRATCH)
+    SCRATCH_MATRIX.lookAt(camera.position, LOOK_AT_SCRATCH, UP_VECTOR)
+    camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
+  }, [camera, cameraCurve, lookCurve])
+
+  // Sync TopNav section jump clicks into target scroll ref
+  useEffect(() => {
+    if (targetScrollProgress === null) return
+    scrollTargetRef.current = THREE.MathUtils.clamp(targetScrollProgress, 0, 1)
+    usePortfolioStore.getState().setTargetScrollProgress(null)
+  }, [targetScrollProgress])
+
+  // Wheel, touch drag, and keyboard scroll controls with Modal Scroll Lock
+  useEffect(() => {
+    const handleWheel = (event) => {
+      if (usePortfolioStore.getState().selectedPlanet !== null) return
+      const clampedDelta =
+        Math.sign(event.deltaY) * Math.min(Math.abs(event.deltaY), 120)
+      const next = THREE.MathUtils.clamp(
+        scrollTargetRef.current + clampedDelta * 0.00048,
+        0,
+        1,
+      )
+      scrollTargetRef.current = next
+    }
+
+    const handleTouchStart = (event) => {
+      if (event.touches.length !== 1) return
+      lastTouchYRef.current = event.touches[0].clientY
+    }
+
+    const handleTouchMove = (event) => {
+      if (usePortfolioStore.getState().selectedPlanet !== null) return
+      if (event.touches.length !== 1 || lastTouchYRef.current === null) return
+      const currentY = event.touches[0].clientY
+      const deltaY = lastTouchYRef.current - currentY
+      lastTouchYRef.current = currentY
+      scrollTargetRef.current = THREE.MathUtils.clamp(
+        scrollTargetRef.current + deltaY * 0.0014,
+        0,
+        1,
+      )
+    }
+
+    const handleTouchEnd = () => {
+      lastTouchYRef.current = null
+    }
+
+    const handleKeyDown = (event) => {
+      if (usePortfolioStore.getState().selectedPlanet !== null) return
+      const tag = event.target?.tagName
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return
+
+      let step = 0
+      if (event.key === 'ArrowDown' || event.key === 'PageDown') step = 0.08
+      else if (event.key === 'ArrowUp' || event.key === 'PageUp') step = -0.08
+      if (step === 0) return
+
+      scrollTargetRef.current = THREE.MathUtils.clamp(
+        scrollTargetRef.current + step,
+        0,
+        1,
+      )
+    }
+
+    window.addEventListener('wheel', handleWheel, { passive: true })
+    window.addEventListener('touchstart', handleTouchStart, { passive: true })
+    window.addEventListener('touchmove', handleTouchMove, { passive: true })
+    window.addEventListener('touchend', handleTouchEnd, { passive: true })
+    window.addEventListener('touchcancel', handleTouchEnd, { passive: true })
+    window.addEventListener('keydown', handleKeyDown)
+
+    return () => {
+      window.removeEventListener('wheel', handleWheel)
+      window.removeEventListener('touchstart', handleTouchStart)
+      window.removeEventListener('touchmove', handleTouchMove)
+      window.removeEventListener('touchend', handleTouchEnd)
+      window.removeEventListener('touchcancel', handleTouchEnd)
+      window.removeEventListener('keydown', handleKeyDown)
+    }
+  }, [])
+
+  useFrame((state, delta) => {
+    const dt = Math.min(delta, 0.1)
+    const { selectedPlanet } = usePortfolioStore.getState()
+
+    // Pause camera flight updates when a project modal is open
+    if (selectedPlanet !== null) return
+
+    scrollCurrentRef.current = THREE.MathUtils.damp(
+      scrollCurrentRef.current,
+      scrollTargetRef.current,
+      3.8,
+      dt,
+    )
+    const u = THREE.MathUtils.clamp(scrollCurrentRef.current, 0, 1)
+    scrollProgressRef.current = u
+
+    // Update activeSection ONLY when the nearest stop index changes
+    const nearestIdx = Math.min(
+      SECTION_IDS.length - 1,
+      Math.max(0, Math.round(u * (SECTION_IDS.length - 1))),
+    )
+    if (nearestIdx !== lastSectionIdxRef.current) {
+      lastSectionIdxRef.current = nearestIdx
+      usePortfolioStore.getState().setActiveSection(SECTION_IDS[nearestIdx])
+    }
+
+    cameraCurve.getPointAt(u, CAM_POS_SCRATCH)
+    lookCurve.getPointAt(u, LOOK_AT_SCRATCH)
+
+    // Subtle weighty pointer parallax along camera basis
+    parallaxXRef.current = THREE.MathUtils.damp(
+      parallaxXRef.current,
+      state.pointer.x * 0.28,
+      3.2,
+      dt,
+    )
+    parallaxYRef.current = THREE.MathUtils.damp(
+      parallaxYRef.current,
+      state.pointer.y * 0.18,
+      3.2,
+      dt,
+    )
+
+    FORWARD_SCRATCH.subVectors(LOOK_AT_SCRATCH, CAM_POS_SCRATCH).normalize()
+    RIGHT_SCRATCH.crossVectors(FORWARD_SCRATCH, UP_VECTOR).normalize()
+    UP_SCRATCH.crossVectors(RIGHT_SCRATCH, FORWARD_SCRATCH).normalize()
+
+    CAM_POS_SCRATCH.addScaledVector(RIGHT_SCRATCH, parallaxXRef.current)
+    CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, parallaxYRef.current)
+
+    camera.position.copy(CAM_POS_SCRATCH)
+    SCRATCH_MATRIX.lookAt(camera.position, LOOK_AT_SCRATCH, UP_VECTOR)
+    camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
+  })
+
+  return null
+}

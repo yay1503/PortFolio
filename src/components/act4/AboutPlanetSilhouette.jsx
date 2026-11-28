@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
-import { journeyTimelineRef } from '../../store/usePortfolioStore'
+import {
+  journeyTimelineRef,
+  usePortfolioStore,
+} from '../../store/usePortfolioStore'
 
 export const ABOUT_PLANET_POS = new THREE.Vector3(10.2, 3.6, -18.2)
 const SUN_DIR = new THREE.Vector3(0.68, 0.52, -0.52).normalize()
@@ -109,6 +112,7 @@ export default function AboutPlanetSilhouette() {
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.1)
+    const act = usePortfolioStore.getState().act
     const jt = journeyTimelineRef.current.time
 
     if (!warmedRef.current) {
@@ -118,12 +122,13 @@ export default function AboutPlanetSilhouette() {
       return
     }
 
-    if (jt < 6.5) {
+    if (act < 5 && jt < 6.5) {
       if (meshRef.current) meshRef.current.visible = false
       return
     }
 
-    const fadeIn = THREE.MathUtils.clamp((jt - 6.6) / 1.4, 0, 1)
+    const fadeIn =
+      act >= 5 ? 1 : THREE.MathUtils.clamp((jt - 6.6) / 1.4, 0, 1)
     const easedFade = fadeIn * fadeIn * (3 - 2 * fadeIn)
 
     if (meshRef.current) {

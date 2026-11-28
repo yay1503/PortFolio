@@ -22,6 +22,8 @@ export const galaxyTargetRef = {
   current: new THREE.Vector3(9.5, 5.5, -15),
 }
 
+export const scrollProgressRef = { current: 0 }
+
 export const usePortfolioStore = create((set) => ({
   act: 1,
   isHolding: false,
@@ -30,22 +32,28 @@ export const usePortfolioStore = create((set) => ({
   supernovaPhase: 'idle',
   journeyPhase: 'idle',
   showTopNav: false,
+  activeSection: 'about',
   targetScrollProgress: null,
+  selectedPlanet: null,
 
   setAct: (act) => {
     if (act === 4) {
       journeyTimelineRef.current.phase = 'departure'
       journeyTimelineRef.current.time = 0
+      scrollProgressRef.current = 0
       set({
         act: 4,
         journeyPhase: 'departure',
         showTopNav: false,
+        activeSection: 'about',
         targetScrollProgress: null,
+        selectedPlanet: null,
       })
       return
     }
     if (act === 5) {
-      set({ act: 5, showTopNav: true })
+      scrollProgressRef.current = 0
+      set({ act: 5, showTopNav: true, activeSection: 'about' })
       return
     }
     set({ act })
@@ -56,11 +64,13 @@ export const usePortfolioStore = create((set) => ({
   setSupernovaPhase: (supernovaPhase) => set({ supernovaPhase }),
   setJourneyPhase: (journeyPhase) => set({ journeyPhase }),
   setShowTopNav: (showTopNav) => set({ showTopNav }),
+  setActiveSection: (activeSection) => set({ activeSection }),
   setTargetScrollProgress: (progress) =>
     set({
       targetScrollProgress:
         progress === null ? null : Math.max(0, Math.min(1, progress)),
     }),
+  setSelectedPlanet: (selectedPlanet) => set({ selectedPlanet }),
   toggleMuted: () =>
     set((state) => {
       const nextMuted = !state.isMuted
@@ -83,6 +93,7 @@ export const usePortfolioStore = create((set) => ({
     supernovaTimelineRef.current.elapsed = 0
     journeyTimelineRef.current.phase = 'idle'
     journeyTimelineRef.current.time = 0
+    scrollProgressRef.current = 0
     set({
       act: 3,
       isHolding: false,
@@ -90,7 +101,9 @@ export const usePortfolioStore = create((set) => ({
       supernovaPhase: 'idle',
       journeyPhase: 'idle',
       showTopNav: false,
+      activeSection: 'about',
       targetScrollProgress: null,
+      selectedPlanet: null,
     })
   },
 }))
