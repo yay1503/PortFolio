@@ -23,6 +23,7 @@ import StardustSystem from './components/shared/StardustSystem'
 import Act1Overlay from './components/ui/Act1Overlay'
 import Act3Overlay from './components/ui/Act3Overlay'
 import AboutOverlay from './components/ui/AboutOverlay'
+import SkillsOverlay from './components/ui/SkillsOverlay'
 import TopNav from './components/ui/TopNav'
 import {
   journeyTimelineRef,
@@ -180,7 +181,12 @@ export default function App() {
       {act === 1 && <Act1Overlay />}
       {(act === 3 || act === 4) && <Act3Overlay />}
       {(act === 4 || act === 5) && <TopNav />}
-      {act === 5 && <AboutOverlay />}
+      {act === 5 && (
+        <>
+          <AboutOverlay />
+          <SkillsOverlay />
+        </>
+      )}
     </div>
   )
 }
