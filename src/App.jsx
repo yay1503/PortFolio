@@ -18,6 +18,7 @@ import Act4Scene from './components/act4/Act4Scene'
 import AboutPlanet from './components/act5/AboutPlanet'
 import FlightController from './components/act5/FlightController'
 import LocalSpaceField from './components/act5/LocalSpaceField'
+import SkillsConstellations from './components/act5/SkillsConstellations'
 import StardustSystem from './components/shared/StardustSystem'
 import Act1Overlay from './components/ui/Act1Overlay'
 import Act3Overlay from './components/ui/Act3Overlay'
@@ -166,7 +167,12 @@ export default function App() {
             <AboutPlanet />
           </>
         )}
-        {act === 5 && <FlightController />}
+        {act === 5 && (
+          <>
+            <FlightController />
+            <SkillsConstellations />
+          </>
+        )}
 
         <PostEffects />
       </Canvas>
