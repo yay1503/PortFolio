@@ -1,6 +1,6 @@
 import { Html } from '@react-three/drei'
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { portfolioData } from '../../data/portfolioData'
 import {
@@ -11,6 +11,7 @@ import { spaceAudio } from '../../utils/spaceAudio'
 import { createFlightCurves, PORTFOLIO_STOPS } from './flightPath'
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
+const AMBIENT_STARS_PER_CLUSTER = 52
 
 // Wide loose triangle facing Stop 1 camera (~1.65x larger cluster spread)
 const CLUSTER_ANCHORS = [
@@ -31,14 +32,17 @@ const TITLE_STYLES = {
   aiml: {
     color: '#bae6fd',
     glow: '0 0 18px rgba(56, 189, 248, 0.55)',
+    nebulaSecondary: '#1d4ed8',
   },
   web: {
     color: '#e9d5ff',
     glow: '0 0 18px rgba(167, 139, 250, 0.65)',
+    nebulaSecondary: '#6d28d9',
   },
   'data-mobile': {
     color: '#fed7aa',
     glow: '0 0 18px rgba(255, 94, 26, 0.55)',
+    nebulaSecondary: '#c2410c',
   },
 }
 
@@ -92,6 +96,282 @@ const CLUSTER_LAYOUTS = [
     labelY: 3.55,
   },
 ]
+
+function createSeededRandom(seed) {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let t = Math.imul(state ^ (state >>> 15), 1 | state)
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+  }
+}
+
+function pushSegment(arr, ax, ay, az, bx, by, bz) {
+  arr.push(ax, ay, az, bx, by, bz)
+}
+
+// AI / ML background: subtle geometric neural-network node-and-layer lattice
+function buildNeuralLatticeGeometry() {
+  const verts = []
+  const layers = [
+    { x: -2.4, ys: [-1.15, 0.0, 1.15] },
+    { x: -0.8, ys: [-1.55, -0.52, 0.52, 1.55] },
+    { x: 0.8, ys: [-1.55, -0.52, 0.52, 1.55] },
+    { x: 2.4, ys: [-0.85, 0.85] },
+  ]
+
+  // Connect adjacent layers
+  for (let l = 0; l < layers.length - 1; l++) {
+    const curr = layers[l]
+    const next = layers[l + 1]
+    for (let i = 0; i < curr.ys.length; i++) {
+      for (let j = 0; j < next.ys.length; j++) {
+        pushSegment(verts, curr.x, curr.ys[i], 0, next.x, next.ys[j], 0)
+      }
+    }
+  }
+
+  // Tiny diamond marker at each neuron node
+  const r = 0.09
+  layers.forEach((layer) => {
+    layer.ys.forEach((y) => {
+      pushSegment(verts, layer.x, y + r, 0, layer.x + r, y, 0)
+      pushSegment(verts, layer.x + r, y, 0, layer.x, y - r, 0)
+      pushSegment(verts, layer.x, y - r, 0, layer.x - r, y, 0)
+      pushSegment(verts, layer.x - r, y, 0, layer.x, y + r, 0)
+    })
+  })
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
+  geo.computeBoundingSphere()
+  return geo
+}
+
+// Web & Backend background: faint tilted concentric orbital rings
+function buildOrbitalRingsGeometry() {
+  const verts = []
+  const rings = [
+    { radius: 1.45, tiltX: 1.08, tiltY: 0.25, tiltZ: -0.22, segs: 64 },
+    { radius: 2.25, tiltX: 1.24, tiltY: -0.32, tiltZ: 0.34, segs: 72 },
+    { radius: 3.05, tiltX: 1.15, tiltY: 0.14, tiltZ: -0.42, segs: 80 },
+  ]
+
+  const p0 = new THREE.Vector3()
+  const p1 = new THREE.Vector3()
+  const euler = new THREE.Euler()
+
+  rings.forEach((ring) => {
+    euler.set(ring.tiltX, ring.tiltY, ring.tiltZ)
+    for (let i = 0; i < ring.segs; i++) {
+      const a0 = (i / ring.segs) * Math.PI * 2
+      const a1 = ((i + 1) / ring.segs) * Math.PI * 2
+      p0.set(Math.cos(a0) * ring.radius, 0, Math.sin(a0) * ring.radius).applyEuler(euler)
+      p1.set(Math.cos(a1) * ring.radius, 0, Math.sin(a1) * ring.radius).applyEuler(euler)
+      pushSegment(verts, p0.x, p0.y, p0.z, p1.x, p1.y, p1.z)
+    }
+  })
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
+  geo.computeBoundingSphere()
+  return geo
+}
+
+// Databases & Mobile background: minimal wireframe stacked-disc cylinder silhouette
+function buildDatabaseCylinderGeometry() {
+  const verts = []
+  const rx = 1.65
+  const ry = 0.42
+  const discYs = [1.45, 0.5, -0.45, -1.4]
+  const segs = 56
+
+  // Stacked horizontal disc ellipses
+  discYs.forEach((cy) => {
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2
+      const a1 = ((i + 1) / segs) * Math.PI * 2
+      const x0 = Math.cos(a0) * rx
+      const y0 = cy + Math.sin(a0) * ry
+      const z0 = Math.sin(a0) * 0.25
+      const x1 = Math.cos(a1) * rx
+      const y1 = cy + Math.sin(a1) * ry
+      const z1 = Math.sin(a1) * 0.25
+      pushSegment(verts, x0, y0, z0, x1, y1, z1)
+    }
+  })
+
+  // Vertical outer walls & subtle front vertical ribs
+  const topY = discYs[0]
+  const botY = discYs[discYs.length - 1]
+  const wallAngles = [0, Math.PI, -Math.PI * 0.5, -Math.PI * 0.25, -Math.PI * 0.75]
+  wallAngles.forEach((ang) => {
+    const wx = Math.cos(ang) * rx
+    const wyOff = Math.sin(ang) * ry
+    const wz = Math.sin(ang) * 0.25
+    pushSegment(verts, wx, topY + wyOff, wz, wx, botY + wyOff, wz)
+  })
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3))
+  geo.computeBoundingSphere()
+  return geo
+}
+
+function buildAmbientStarsGeometry(seed) {
+  const rand = createSeededRandom(seed)
+  const positions = new Float32Array(AMBIENT_STARS_PER_CLUSTER * 3)
+  const sizes = new Float32Array(AMBIENT_STARS_PER_CLUSTER)
+  const alphas = new Float32Array(AMBIENT_STARS_PER_CLUSTER)
+  const phases = new Float32Array(AMBIENT_STARS_PER_CLUSTER)
+
+  for (let i = 0; i < AMBIENT_STARS_PER_CLUSTER; i++) {
+    const theta = rand() * Math.PI * 2
+    const radius = 0.65 + Math.pow(rand(), 0.7) * 3.15
+    positions[i * 3] = Math.cos(theta) * radius * 1.18
+    positions[i * 3 + 1] = Math.sin(theta) * radius * 0.92
+    positions[i * 3 + 2] = -0.3 - rand() * 1.25
+
+    sizes[i] = 0.45 + rand() * 0.75
+    alphas[i] = 0.22 + rand() * 0.36
+    phases[i] = rand() * Math.PI * 2
+  }
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1))
+  geo.setAttribute('aAlpha', new THREE.BufferAttribute(alphas, 1))
+  geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1))
+  geo.computeBoundingSphere()
+  return geo
+}
+
+const nebulaVertexShader = /* glsl */ `
+  varying vec2 vUv;
+
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+const nebulaFragmentShader = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uSeed;
+  uniform float uHoverBoost;
+  uniform vec3 uColorA;
+  uniform vec3 uColorB;
+
+  varying vec2 vUv;
+
+  // Sin-free integer/fractional hash (Dave Hoskins)
+  float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  float valueNoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    return mix(
+      mix(hash12(i), hash12(i + vec2(1.0, 0.0)), u.x),
+      mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), u.x),
+      u.y
+    );
+  }
+
+  float fbm4(vec2 p) {
+    float v = 0.0;
+    float amp = 0.5;
+    mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
+    for (int i = 0; i < 4; i++) {
+      v += amp * valueNoise(p);
+      p = rot * p * 2.04 + vec2(13.7, -9.1);
+      amp *= 0.5;
+    }
+    return v;
+  }
+
+  void main() {
+    if (uOpacity <= 0.004) discard;
+
+    vec2 p = vUv - vec2(0.5);
+    float r = length(p) * 2.0;
+    if (r >= 0.99) discard;
+
+    // Smooth radial vignette down to exact 0 at quad edges
+    float edgeFade = 1.0 - smoothstep(0.16, 0.96, r);
+    float radial = pow(max(0.0, edgeFade), 1.55);
+
+    vec2 baseUv = p * 3.1 + vec2(uSeed * 5.3, -uSeed * 3.7);
+    vec2 drift = vec2(uTime * 0.012, -uTime * 0.009);
+    vec2 warp = vec2(
+      fbm4(baseUv + drift),
+      fbm4(baseUv + vec2(4.2, -2.8) - drift * 0.8)
+    );
+
+    float n1 = fbm4(baseUv * 1.15 + (warp - 0.5) * 1.1 + drift * 0.5);
+    float n2 = fbm4(baseUv * 2.05 - warp * 0.65);
+    float cloud = smoothstep(0.24, 0.84, mix(n1, n2, 0.42));
+
+    // Faint atmospheric wash (0.14-0.19 peak) that never overpowers stars or labels
+    float peakOpacity = mix(0.15, 0.20, uHoverBoost);
+    float alpha = radial * cloud * peakOpacity * uOpacity;
+    if (alpha <= 0.001) discard;
+
+    vec3 col = mix(uColorB, uColorA, smoothstep(0.25, 0.8, n2));
+    gl_FragColor = vec4(col * alpha, alpha);
+  }
+`
+
+const ambientStarVertexShader = /* glsl */ `
+  uniform float uTime;
+  uniform float uPixelRatio;
+
+  attribute float aSize;
+  attribute float aAlpha;
+  attribute float aPhase;
+
+  varying float vAlpha;
+
+  void main() {
+    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    float depth = max(-mvPosition.z, 1.0);
+
+    float twinkle = 0.78 + 0.22 * sin(uTime * 1.6 + aPhase);
+    vAlpha = aAlpha * twinkle;
+
+    float ptSize = (aSize * 46.0 * uPixelRatio) / depth;
+    gl_PointSize = clamp(ptSize, 1.0, 3.6 * uPixelRatio);
+    gl_Position = projectionMatrix * mvPosition;
+  }
+`
+
+const ambientStarFragmentShader = /* glsl */ `
+  uniform vec3 uColor;
+  uniform float uOpacity;
+
+  varying float vAlpha;
+
+  void main() {
+    if (uOpacity <= 0.004) discard;
+
+    vec2 dxy = gl_PointCoord - vec2(0.5);
+    float d2 = dot(dxy, dxy);
+    if (d2 > 0.25) discard;
+
+    float falloff = exp(-d2 * 24.0);
+    float alpha = falloff * vAlpha * uOpacity;
+    if (alpha <= 0.004) discard;
+
+    vec3 col = mix(vec3(0.88, 0.93, 1.0), uColor, 0.3);
+    gl_FragColor = vec4(col * 0.85, clamp(alpha, 0.0, 1.0));
+  }
+`
 
 const lineVertexShader = /* glsl */ `
   attribute float aEdgeT;
@@ -224,12 +504,17 @@ function buildConstellationLineGeometry(nodes, edges) {
 }
 
 export default function SkillsConstellations() {
+  const gl = useThree((state) => state.gl)
+
   const rootRef = useRef(null)
   const clusterRefs = useRef([])
   const starGroupRefs = useRef({})
   const coreMatRefs = useRef({})
   const haloMatRefs = useRef({})
   const lineMatRefs = useRef([])
+  const nebulaMatRefs = useRef([])
+  const artworkMatRefs = useRef([])
+  const ambientMatRefs = useRef([])
   const titleDomRefs = useRef([])
   const microLabelRefs = useRef({})
 
@@ -261,16 +546,23 @@ export default function SkillsConstellations() {
     }
   }, [])
 
-  // Shared geometries, shared hit material & per-constellation line geometries + materials
+  // Shared geometries, per-cluster nebula/artwork/ambient geometries + materials
   const resources = useMemo(() => {
     const coreGeo = new THREE.SphereGeometry(0.112, 22, 22)
     const haloGeo = new THREE.SphereGeometry(0.38, 22, 22)
     const hitGeo = new THREE.SphereGeometry(0.56, 12, 12)
+    const nebulaGeo = new THREE.PlaneGeometry(9.4, 8.2)
     const hitMat = new THREE.MeshBasicMaterial({
       transparent: true,
       opacity: 0,
       depthWrite: false,
     })
+
+    const artworkBuilders = [
+      buildNeuralLatticeGeometry,
+      buildOrbitalRingsGeometry,
+      buildDatabaseCylinderGeometry,
+    ]
 
     const constellations = portfolioData.constellations.map((group, cIdx) => {
       const layout = CLUSTER_LAYOUTS[cIdx % CLUSTER_LAYOUTS.length]
@@ -279,12 +571,16 @@ export default function SkillsConstellations() {
       const titleStyle = TITLE_STYLES[group.id] ?? {
         color: '#f8fafc',
         glow: '0 0 16px rgba(248, 250, 252, 0.4)',
+        nebulaSecondary: group.color,
       }
 
       const lineGeometry = buildConstellationLineGeometry(
         layout.nodes,
         layout.edges,
       )
+      const artworkGeometry = artworkBuilders[cIdx % artworkBuilders.length]()
+      const ambientGeometry = buildAmbientStarsGeometry(9100 + cIdx * 7919)
+
       const lineUniforms = {
         uColor: { value: themeColor.clone() },
         uDrawProgress: { value: 0 },
@@ -292,10 +588,25 @@ export default function SkillsConstellations() {
         uHoverBoost: { value: 0 },
       }
 
+      const nebulaUniforms = {
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+        uSeed: { value: 1.7 + cIdx * 2.9 },
+        uHoverBoost: { value: 0 },
+        uColorA: { value: themeColor.clone() },
+        uColorB: { value: new THREE.Color(titleStyle.nebulaSecondary) },
+      }
+
+      const ambientUniforms = {
+        uTime: { value: 0 },
+        uPixelRatio: { value: Math.min(gl.getPixelRatio(), 1.5) },
+        uColor: { value: themeColor.clone() },
+        uOpacity: { value: 0 },
+      }
+
       const nodes = group.skills.map((skill, sIdx) => {
         const coords = layout.nodes[sIdx % layout.nodes.length]
         const weight = skill.weight ?? 1.25
-        // Core skills (1.7-1.8) render noticeably larger & brighter than secondary skills (1.0-1.2)
         const baseScale = 0.72 + (weight - 1.0) * 0.85
         const weightGain = 0.84 + (weight - 1.0) * 0.52
         const hdrCoreColor = themeColor
@@ -303,7 +614,6 @@ export default function SkillsConstellations() {
           .lerp(new THREE.Color('#ffffff'), 0.48)
           .multiplyScalar(1.65 * weightGain)
 
-        // Offset label cleanly beneath the star's outer bloom glow
         const labelOffsetY = -(0.34 + baseScale * 0.22)
 
         return {
@@ -330,37 +640,54 @@ export default function SkillsConstellations() {
         titleStyle,
         labelY: layout.labelY,
         lineGeometry,
+        artworkGeometry,
+        ambientGeometry,
         lineUniforms,
+        nebulaUniforms,
+        ambientUniforms,
         nodes,
       }
     })
 
-    return { coreGeo, haloGeo, hitGeo, hitMat, constellations }
-  }, [])
+    return { coreGeo, haloGeo, hitGeo, nebulaGeo, hitMat, constellations }
+  }, [gl])
 
   // Dispose every geometry and material on unmount
   useEffect(() => {
-    const { coreGeo, haloGeo, hitGeo, hitMat, constellations } = resources
+    const { coreGeo, haloGeo, hitGeo, nebulaGeo, hitMat, constellations } =
+      resources
     const cMats = Object.values(coreMatRefs.current)
     const hMats = Object.values(haloMatRefs.current)
     const lMats = [...lineMatRefs.current]
+    const nMats = [...nebulaMatRefs.current]
+    const aMats = [...artworkMatRefs.current]
+    const sMats = [...ambientMatRefs.current]
 
     return () => {
       document.body.style.cursor = 'auto'
       coreGeo.dispose()
       haloGeo.dispose()
       hitGeo.dispose()
+      nebulaGeo.dispose()
       hitMat.dispose()
-      constellations.forEach((c) => c.lineGeometry.dispose())
+      constellations.forEach((c) => {
+        c.lineGeometry.dispose()
+        c.artworkGeometry.dispose()
+        c.ambientGeometry.dispose()
+      })
       cMats.forEach((m) => m?.dispose())
       hMats.forEach((m) => m?.dispose())
       lMats.forEach((m) => m?.dispose())
+      nMats.forEach((m) => m?.dispose())
+      aMats.forEach((m) => m?.dispose())
+      sMats.forEach((m) => m?.dispose())
     }
   }, [resources])
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.1)
     const time = state.clock.elapsedTime
+    const pr = Math.min(state.gl.getPixelRatio(), 1.5)
     const { act, selectedPlanet } = usePortfolioStore.getState()
 
     if (act < 5) {
@@ -441,12 +768,38 @@ export default function SkillsConstellations() {
         8,
         dt,
       )
+      const hoverBoost = hoverBoostRefs.current[cIdx]
+
+      const nebulaMat = nebulaMatRefs.current[cIdx]
+      if (nebulaMat) {
+        nebulaMat.uniforms.uTime.value = time
+        nebulaMat.uniforms.uOpacity.value = proximityOpacity
+        nebulaMat.uniforms.uHoverBoost.value = hoverBoost
+      }
+
+      const artworkMat = artworkMatRefs.current[cIdx]
+      if (artworkMat) {
+        const artFade = THREE.MathUtils.clamp(
+          (drawProgressRef.current - 0.05) / 0.6,
+          0.35,
+          1,
+        )
+        artworkMat.opacity =
+          proximityOpacity * artFade * (0.12 + 0.04 * hoverBoost)
+      }
+
+      const ambientMat = ambientMatRefs.current[cIdx]
+      if (ambientMat) {
+        ambientMat.uniforms.uTime.value = time
+        ambientMat.uniforms.uPixelRatio.value = pr
+        ambientMat.uniforms.uOpacity.value = proximityOpacity
+      }
 
       const lineMat = lineMatRefs.current[cIdx]
       if (lineMat) {
         lineMat.uniforms.uDrawProgress.value = drawProgressRef.current
         lineMat.uniforms.uOpacity.value = proximityOpacity
-        lineMat.uniforms.uHoverBoost.value = hoverBoostRefs.current[cIdx]
+        lineMat.uniforms.uHoverBoost.value = hoverBoost
       }
 
       const titleEl = titleDomRefs.current[cIdx]
@@ -558,7 +911,11 @@ export default function SkillsConstellations() {
           titleStyle,
           labelY,
           lineGeometry,
+          artworkGeometry,
+          ambientGeometry,
           lineUniforms,
+          nebulaUniforms,
+          ambientUniforms,
           nodes,
         } = cData
 
@@ -570,6 +927,60 @@ export default function SkillsConstellations() {
             }}
             position={[anchor.x, anchor.y, anchor.z]}
           >
+            {/* 1. Soft colored procedural fBm nebula behind each cluster */}
+            <mesh
+              position={[0, 0.15, -1.6]}
+              geometry={resources.nebulaGeo}
+              renderOrder={2}
+            >
+              <shaderMaterial
+                ref={(el) => {
+                  nebulaMatRefs.current[cIdx] = el
+                }}
+                uniforms={nebulaUniforms}
+                vertexShader={nebulaVertexShader}
+                fragmentShader={nebulaFragmentShader}
+                transparent
+                depthWrite={false}
+                blending={THREE.AdditiveBlending}
+                toneMapped={false}
+              />
+            </mesh>
+
+            {/* 2. Faint thematic background line artwork slightly behind stars */}
+            <lineSegments
+              position={[0, 0.15, -0.85]}
+              geometry={artworkGeometry}
+              renderOrder={4}
+            >
+              <lineBasicMaterial
+                ref={(el) => {
+                  artworkMatRefs.current[cIdx] = el
+                }}
+                color={group.color}
+                transparent
+                opacity={0}
+                depthWrite={false}
+                blending={THREE.AdditiveBlending}
+              />
+            </lineSegments>
+
+            {/* 3. Unnamed dim ambient background stars scattered around cluster */}
+            <points geometry={ambientGeometry} renderOrder={5}>
+              <shaderMaterial
+                ref={(el) => {
+                  ambientMatRefs.current[cIdx] = el
+                }}
+                uniforms={ambientUniforms}
+                vertexShader={ambientStarVertexShader}
+                fragmentShader={ambientStarFragmentShader}
+                transparent
+                depthWrite={false}
+                blending={THREE.AdditiveBlending}
+                toneMapped={false}
+              />
+            </points>
+
             {/* Bright, high-contrast category title above the constellation cluster */}
             {labelsVisible && (
               <Html
