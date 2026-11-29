@@ -12,6 +12,10 @@ import { createFlightCurves, PORTFOLIO_STOPS } from './flightPath'
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const SUN_WORLD_SCRATCH = new THREE.Vector3()
+const COMET_POS_SCRATCH = new THREE.Vector3()
+const COMET_TANGENT_SCRATCH = new THREE.Vector3()
+const COMET_AXIS_X = new THREE.Vector3(1, 0, 0)
+const COMET_QUAT_SCRATCH = new THREE.Quaternion()
 const ASTEROID_COUNT = 220
 const CHEIRON_ROCK_COUNT = 180
 const LAVA_EMBER_COUNT = 80
@@ -19,12 +23,12 @@ const LAVA_EMBER_COUNT = 80
 // 6 elliptical orbits spaced cleanly around the central "JP" sun
 // GPT From Scratch is the flagship largest planet (radius 0.72)
 const ORBIT_CONFIGS = [
-  { rx: 2.62, rz: 2.10, speed: 0.048, startAngle: 2.65, radius: 0.72, tilt: [0.16, 0.0, 0.2], color: '#ff8a4c' }, // 1. GPT From Scratch (flagship lava + embers)
-  { rx: 3.78, rz: 3.04, speed: 0.038, startAngle: 0.55, radius: 0.52, tilt: [-0.12, 0.0, 0.14], color: '#bae6fd' }, // 2. Sentiment-Predictor (ice + polar aurora)
-  { rx: 4.92, rz: 3.96, speed: 0.031, startAngle: -0.82, radius: 0.50, tilt: [0.34, 0.0, -0.24], color: '#a78bfa' }, // 3. GENESIS (violet storm + lightning + ring)
-  { rx: 6.75, rz: 5.40, speed: 0.025, startAngle: 2.15, radius: 0.55, tilt: [0.15, 0.0, -0.18], color: '#38bdf8' }, // 4. BackendBase (dark tech + night city/network)
-  { rx: 7.88, rz: 6.30, speed: 0.020, startAngle: -2.68, radius: 0.52, tilt: [0.38, 0.0, 0.24], color: '#fb923c' }, // 5. CHEIRON (indigo-amber + instanced rock ring)
-  { rx: 8.95, rz: 7.15, speed: 0.017, startAngle: -0.22, radius: 0.52, tilt: [-0.14, 0.0, -0.18], color: '#2dd4bf' }, // 6. My_Notes (teal ocean + clouds + moon)
+  { rx: 2.62, rz: 2.10, speed: 0.048, startAngle: 2.65, radius: 0.72, tilt: [0.16, 0.0, 0.2], color: '#ff8a4c', labelY: -1.62, hoverY: 1.85 }, // 1. GPT From Scratch
+  { rx: 3.78, rz: 3.04, speed: 0.038, startAngle: 0.55, radius: 0.52, tilt: [-0.12, 0.0, 0.14], color: '#bae6fd', labelY: -1.62, hoverY: 1.85 }, // 2. Sentiment-Predictor
+  { rx: 4.92, rz: 3.96, speed: 0.031, startAngle: -0.82, radius: 0.50, tilt: [0.34, 0.0, -0.24], color: '#a78bfa', labelY: -2.38, hoverY: 2.48 }, // 3. GENESIS (ring-safe)
+  { rx: 6.75, rz: 5.40, speed: 0.025, startAngle: 2.15, radius: 0.55, tilt: [0.15, 0.0, -0.18], color: '#38bdf8', labelY: -1.62, hoverY: 1.85 }, // 4. BackendBase
+  { rx: 7.88, rz: 6.30, speed: 0.020, startAngle: -2.68, radius: 0.52, tilt: [0.38, 0.0, 0.24], color: '#fb923c', labelY: -2.42, hoverY: 2.52 }, // 5. CHEIRON (rock-ring-safe)
+  { rx: 8.95, rz: 7.15, speed: 0.017, startAngle: -0.22, radius: 0.52, tilt: [-0.14, 0.0, -0.18], color: '#2dd4bf', labelY: -1.82, hoverY: 2.0 }, // 6. My_Notes (moon-safe)
 ]
 
 function createSeededRandom(seed) {
@@ -753,6 +757,45 @@ const cloudLayerFragmentShader = /* glsl */ `
   }
 `
 
+// Ice-blue comet tapering tail shader
+const cometTailVertexShader = /* glsl */ `
+  varying vec2 vUv;
+
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+const cometTailFragmentShader = /* glsl */ `
+  uniform float uOpacity;
+  uniform float uProgress;
+
+  varying vec2 vUv;
+
+  void main() {
+    if (uOpacity <= 0.004) discard;
+
+    // vUv.x: 0.0 at comet head -> 1.0 at tail tip; vUv.y: 0.0 -> 1.0 across width
+    float along = clamp(vUv.x, 0.0, 1.0);
+    float halfWidth = mix(0.45, 0.03, pow(along, 0.65));
+    float distCenter = abs(vUv.y - 0.5);
+    float crossProfile = 1.0 - smoothstep(0.0, halfWidth, distCenter);
+
+    float lengthFade = exp(-along * 3.1) * (1.0 - smoothstep(0.68, 1.0, along));
+    float arcEnvelope = smoothstep(0.0, 0.14, uProgress) * (1.0 - smoothstep(0.84, 1.0, uProgress));
+
+    vec3 headCol = vec3(1.15, 1.75, 2.35);
+    vec3 tailCol = vec3(0.22, 0.72, 1.25);
+    vec3 col = mix(headCol, tailCol, along);
+
+    float alpha = crossProfile * lengthFade * arcEnvelope * 0.78 * uOpacity;
+    if (alpha <= 0.004) discard;
+
+    gl_FragColor = vec4(col * alpha, clamp(alpha, 0.0, 1.0));
+  }
+`
+
 const FRAGMENT_BY_ID = {
   'gpt-from-scratch': lavaFragmentShader,
   'sentiment-predictor': iceAuroraFragmentShader,
@@ -773,6 +816,7 @@ export default function ProjectWorlds() {
   )
 
   const rootRef = useRef(null)
+  const tiltGroupRef = useRef(null)
   const solarPlaneRef = useRef(null)
   const sunMeshRef = useRef(null)
   const sunMatRef = useRef(null)
@@ -780,6 +824,9 @@ export default function ProjectWorlds() {
   const nebulaMatRef = useRef(null)
   const asteroidMeshRef = useRef(null)
   const asteroidMatRef = useRef(null)
+  const cometGroupRef = useRef(null)
+  const cometHeadMatRef = useRef(null)
+  const cometTailMatRef = useRef(null)
 
   const emberMatRef = useRef(null)
   const cheironRockMeshRef = useRef(null)
@@ -798,17 +845,28 @@ export default function ProjectWorlds() {
 
   const proximityOpacityRef = useRef(0)
   const orbitTimeRef = useRef(0)
+  const orbitSpeedMulRef = useRef(1)
   const scaleRefs = useRef(portfolioData.projects.map(() => 1))
   const hoverLerpRefs = useRef(portfolioData.projects.map(() => 0))
+  const focusOpacityRefs = useRef(portfolioData.projects.map(() => 1))
+  const cometStateRef = useRef({
+    active: false,
+    elapsed: 0,
+    duration: 2.7,
+    cooldown: 4.5,
+    start: new THREE.Vector3(-12, 4.5, -2.5),
+    ctrl: new THREE.Vector3(0, 2.2, 0.8),
+    end: new THREE.Vector3(12, -3.5, -1.8),
+  })
 
-  const [hoveredIdx, setHoveredIdx] = useState(null)
+  const [hoveredPlanetId, setHoveredPlanetId] = useState(null)
   const [labelsVisible, setLabelsVisible] = useState(false)
-  const hoveredIdxRef = useRef(null)
+  const hoveredPlanetIdRef = useRef(null)
   const labelsVisibleRef = useRef(false)
 
   useEffect(() => {
-    hoveredIdxRef.current = hoveredIdx
-  }, [hoveredIdx])
+    hoveredPlanetIdRef.current = hoveredPlanetId
+  }, [hoveredPlanetId])
 
   const { stop2LookAt, rootQuaternion } = useMemo(() => {
     const { cameraCurve, lookCurve } = createFlightCurves()
@@ -836,6 +894,10 @@ export default function ProjectWorlds() {
     const ringRockGeo = new THREE.IcosahedronGeometry(0.042, 0)
     const moonGeo = new THREE.IcosahedronGeometry(0.155, 1)
     const emberGeo = buildEmberGeometry()
+    const cometHeadGeo = new THREE.SphereGeometry(0.075, 16, 16)
+    const cometTailGeo = new THREE.PlaneGeometry(3.8, 0.34)
+    cometTailGeo.translate(1.9, 0, 0)
+    const cometHeadColor = new THREE.Color(0.58, 1.55, 2.35)
 
     const hitMat = new THREE.MeshBasicMaterial({
       transparent: true,
@@ -848,6 +910,7 @@ export default function ProjectWorlds() {
     const sunUniforms = { uTime: { value: 0 }, uOpacity: { value: 0 } }
     const coronaUniforms = { uTime: { value: 0 }, uOpacity: { value: 0 } }
     const nebulaUniforms = { uTime: { value: 0 }, uOpacity: { value: 0 } }
+    const cometTailUniforms = { uOpacity: { value: 0 }, uProgress: { value: 0 } }
     const emberUniforms = {
       uTime: { value: 0 },
       uPixelRatio: { value: 1 },
@@ -905,10 +968,14 @@ export default function ProjectWorlds() {
       ringRockGeo,
       moonGeo,
       emberGeo,
+      cometHeadGeo,
+      cometTailGeo,
+      cometHeadColor,
       hitMat,
       sunUniforms,
       coronaUniforms,
       nebulaUniforms,
+      cometTailUniforms,
       emberUniforms,
       cloudUniforms,
       sharedSunPos,
@@ -1011,6 +1078,9 @@ export default function ProjectWorlds() {
       ringRockGeo,
       moonGeo,
       emberGeo,
+      cometHeadGeo,
+      cometTailGeo,
+      cometHeadColor,
       hitMat,
       worlds,
     } = resources
@@ -1018,6 +1088,8 @@ export default function ProjectWorlds() {
     const coronaMat = coronaMatRef.current
     const nebulaMat = nebulaMatRef.current
     const asteroidMat = asteroidMatRef.current
+    const cometHeadMat = cometHeadMatRef.current
+    const cometTailMat = cometTailMatRef.current
     const emberMat = emberMatRef.current
     const cheironRockMat = cheironRockMatRef.current
     const myNotesCloudMat = myNotesCloudMatRef.current
@@ -1039,11 +1111,15 @@ export default function ProjectWorlds() {
       ringRockGeo.dispose()
       moonGeo.dispose()
       emberGeo.dispose()
+      cometHeadGeo.dispose()
+      cometTailGeo.dispose()
       hitMat.dispose()
       sunMat?.dispose()
       coronaMat?.dispose()
       nebulaMat?.dispose()
       asteroidMat?.dispose()
+      cometHeadMat?.dispose()
+      cometTailMat?.dispose()
       emberMat?.dispose()
       cheironRockMat?.dispose()
       myNotesCloudMat?.dispose()
@@ -1057,11 +1133,12 @@ export default function ProjectWorlds() {
 
   useEffect(() => {
     if (!pendingPlanetId || !labelsVisible) return
-    const idx = resources.worlds.findIndex(
+    const match = resources.worlds.find(
       (w) => w.project.id === pendingPlanetId,
     )
-    if (idx !== -1) {
-      setHoveredIdx(idx)
+    if (match) {
+      hoveredPlanetIdRef.current = match.project.id
+      setHoveredPlanetId(match.project.id)
       setPendingPlanetId(null)
     }
   }, [pendingPlanetId, labelsVisible, resources.worlds, setPendingPlanetId])
@@ -1095,19 +1172,55 @@ export default function ProjectWorlds() {
       solarPlaneRef.current.scale.setScalar(responsivePlaneScale)
     }
 
+    // Subtle mouse camera tilt (±0.05 rad) when no planet modal is open
+    if (tiltGroupRef.current) {
+      const targetTiltY =
+        openPlanet === null
+          ? THREE.MathUtils.clamp(state.pointer.x, -1, 1) * 0.05
+          : 0
+      const targetTiltX =
+        openPlanet === null
+          ? -THREE.MathUtils.clamp(state.pointer.y, -1, 1) * 0.05
+          : 0
+      tiltGroupRef.current.rotation.y = THREE.MathUtils.damp(
+        tiltGroupRef.current.rotation.y,
+        targetTiltY,
+        4.5,
+        dt,
+      )
+      tiltGroupRef.current.rotation.x = THREE.MathUtils.damp(
+        tiltGroupRef.current.rotation.x,
+        targetTiltX,
+        4.5,
+        dt,
+      )
+    }
+
     const nextLabelsVisible = proximityOpacity > 0.08 && openPlanet === null
     if (nextLabelsVisible !== labelsVisibleRef.current) {
       labelsVisibleRef.current = nextLabelsVisible
       setLabelsVisible(nextLabelsVisible)
-      if (!nextLabelsVisible && hoveredIdxRef.current !== null) {
+      if (!nextLabelsVisible && hoveredPlanetIdRef.current !== null) {
         document.body.style.cursor = 'auto'
-        setHoveredIdx(null)
+        hoveredPlanetIdRef.current = null
+        setHoveredPlanetId(null)
       }
     }
 
     if (!shouldRender) return
 
-    orbitTimeRef.current += dt
+    const activeHoverId = hoveredPlanetIdRef.current
+    const anyPlanetHovered = activeHoverId !== null
+
+    // Smoothly pause orbital motion across the solar system while hovering a planet
+    const targetSpeedMul = anyPlanetHovered || openPlanet !== null ? 0 : 1
+    orbitSpeedMulRef.current = THREE.MathUtils.damp(
+      orbitSpeedMulRef.current,
+      targetSpeedMul,
+      8.0,
+      dt,
+    )
+    orbitTimeRef.current += dt * orbitSpeedMulRef.current
     const orbitTime = orbitTimeRef.current
 
     if (sunMeshRef.current) {
@@ -1129,35 +1242,108 @@ export default function ProjectWorlds() {
       nebulaMatRef.current.uniforms.uOpacity.value = proximityOpacity
     }
 
+    // Occasional ice-blue comet arcing across the solar system every 10-14 seconds
+    const comet = cometStateRef.current
+    if (proximityOpacity > 0.45) {
+      if (!comet.active) {
+        comet.cooldown -= dt
+        if (comet.cooldown <= 0) {
+          comet.active = true
+          comet.elapsed = 0
+          comet.duration = 2.5 + Math.random() * 0.6
+          const fromLeft = Math.random() < 0.5
+          const sx = fromLeft ? -12.5 : 12.5
+          const sy = 2.8 + Math.random() * 2.8
+          const sz = -2.2 - Math.random() * 1.5
+          comet.start.set(sx, sy, sz)
+          comet.ctrl.set(
+            (Math.random() - 0.5) * 3.0,
+            0.5 + Math.random() * 2.5,
+            1.2,
+          )
+          comet.end.set(-sx, -2.5 - Math.random() * 2.2, -1.5)
+        }
+      } else {
+        comet.elapsed += dt
+        const ct = Math.min(1, comet.elapsed / comet.duration)
+        const inv = 1 - ct
+        // Quadratic Bezier point & tangent
+        COMET_POS_SCRATCH.set(
+          inv * inv * comet.start.x + 2 * inv * ct * comet.ctrl.x + ct * ct * comet.end.x,
+          inv * inv * comet.start.y + 2 * inv * ct * comet.ctrl.y + ct * ct * comet.end.y,
+          inv * inv * comet.start.z + 2 * inv * ct * comet.ctrl.z + ct * ct * comet.end.z,
+        )
+        COMET_TANGENT_SCRATCH.set(
+          2 * inv * (comet.ctrl.x - comet.start.x) + 2 * ct * (comet.end.x - comet.ctrl.x),
+          2 * inv * (comet.ctrl.y - comet.start.y) + 2 * ct * (comet.end.y - comet.ctrl.y),
+          2 * inv * (comet.ctrl.z - comet.start.z) + 2 * ct * (comet.end.z - comet.ctrl.z),
+        ).normalize()
+
+        if (cometGroupRef.current) {
+          cometGroupRef.current.visible = true
+          cometGroupRef.current.position.copy(COMET_POS_SCRATCH)
+          // Align +X tail behind the comet's direction of travel (-tangent)
+          COMET_TANGENT_SCRATCH.negate()
+          COMET_QUAT_SCRATCH.setFromUnitVectors(
+            COMET_AXIS_X,
+            COMET_TANGENT_SCRATCH,
+          )
+          cometGroupRef.current.quaternion.copy(COMET_QUAT_SCRATCH)
+        }
+        const env =
+          THREE.MathUtils.smoothstep(ct, 0, 0.12) *
+          (1 - THREE.MathUtils.smoothstep(ct, 0.85, 1))
+        if (cometHeadMatRef.current) {
+          cometHeadMatRef.current.opacity = proximityOpacity * env
+        }
+        if (cometTailMatRef.current) {
+          cometTailMatRef.current.uniforms.uOpacity.value = proximityOpacity
+          cometTailMatRef.current.uniforms.uProgress.value = ct
+        }
+        if (ct >= 1) {
+          comet.active = false
+          comet.cooldown = 10 + Math.random() * 4
+          if (cometGroupRef.current) cometGroupRef.current.visible = false
+        }
+      }
+    } else if (cometGroupRef.current) {
+      cometGroupRef.current.visible = false
+    }
+
     if (asteroidMeshRef.current) {
       asteroidMeshRef.current.rotation.y += dt * 0.022
     }
     if (asteroidMatRef.current) {
-      asteroidMatRef.current.opacity = proximityOpacity * 0.88
+      asteroidMatRef.current.opacity =
+        proximityOpacity * (anyPlanetHovered ? 0.35 : 0.88)
     }
 
-    // Bespoke planet extras animations
+    // Bespoke planet extras animations & focus dimming
     if (emberMatRef.current) {
       emberMatRef.current.uniforms.uTime.value = time
       emberMatRef.current.uniforms.uPixelRatio.value = pr
-      emberMatRef.current.uniforms.uOpacity.value = proximityOpacity
+      emberMatRef.current.uniforms.uOpacity.value =
+        proximityOpacity * focusOpacityRefs.current[0]
       emberMatRef.current.uniforms.uHover.value = hoverLerpRefs.current[0]
     }
     if (cheironRockMeshRef.current) {
-      cheironRockMeshRef.current.rotation.z += dt * 0.14
+      cheironRockMeshRef.current.rotation.z +=
+        dt * 0.14 * orbitSpeedMulRef.current
     }
     if (cheironRockMatRef.current) {
-      cheironRockMatRef.current.opacity = proximityOpacity
+      cheironRockMatRef.current.opacity =
+        proximityOpacity * focusOpacityRefs.current[4]
     }
     if (myNotesCloudMeshRef.current) {
       myNotesCloudMeshRef.current.rotation.y += dt * 0.28
     }
     if (myNotesCloudMatRef.current) {
       myNotesCloudMatRef.current.uniforms.uTime.value = time
-      myNotesCloudMatRef.current.uniforms.uOpacity.value = proximityOpacity
+      myNotesCloudMatRef.current.uniforms.uOpacity.value =
+        proximityOpacity * focusOpacityRefs.current[5]
     }
     if (myNotesMoonRef.current) {
-      const moonAngle = time * 0.55 + 0.8
+      const moonAngle = orbitTime * 0.55 + 0.8
       myNotesMoonRef.current.position.set(
         Math.cos(moonAngle) * 1.56,
         0,
@@ -1166,14 +1352,22 @@ export default function ProjectWorlds() {
       myNotesMoonRef.current.rotation.y += dt * 0.3
     }
     if (myNotesMoonMatRef.current) {
-      myNotesMoonMatRef.current.opacity = proximityOpacity
+      myNotesMoonMatRef.current.opacity =
+        proximityOpacity * focusOpacityRefs.current[5]
     }
-
-    const activeHover = hoveredIdxRef.current
 
     for (let i = 0; i < resources.worlds.length; i++) {
       const world = resources.worlds[i]
-      const isHovered = activeHover === i
+      const isHovered = activeHoverId === world.project.id
+
+      const targetFocusOpacity = anyPlanetHovered ? (isHovered ? 1.0 : 0.3) : 1.0
+      focusOpacityRefs.current[i] = THREE.MathUtils.damp(
+        focusOpacityRefs.current[i],
+        targetFocusOpacity,
+        8.5,
+        dt,
+      )
+      const planetAlpha = proximityOpacity * focusOpacityRefs.current[i]
 
       const targetScale = world.orbit.radius * (isHovered ? 1.18 : 1.0)
       scaleRefs.current[i] = THREE.MathUtils.damp(
@@ -1207,52 +1401,53 @@ export default function ProjectWorlds() {
 
       const oMat = orbitMatRefs.current[i]
       if (oMat) {
-        oMat.opacity = proximityOpacity * (isHovered ? 0.42 : 0.17)
+        oMat.opacity =
+          proximityOpacity *
+          (isHovered ? 0.45 : anyPlanetHovered ? 0.05 : 0.17)
       }
 
       const pMat = planetMatRefs.current[i]
       if (pMat) {
         pMat.uniforms.uTime.value = time
-        pMat.uniforms.uOpacity.value = proximityOpacity
+        pMat.uniforms.uOpacity.value = planetAlpha
         pMat.uniforms.uHover.value = hoverLerpRefs.current[i]
       }
 
       const rMat = ringMatRefs.current[i]
       if (rMat) {
-        rMat.uniforms.uOpacity.value = proximityOpacity
+        rMat.uniforms.uOpacity.value = planetAlpha
         rMat.uniforms.uHover.value = hoverLerpRefs.current[i]
       }
 
       const labelEl = labelDomRefs.current[i]
       if (labelEl) {
         labelEl.style.opacity = String(
-          proximityOpacity * (isHovered ? 1 : 0.88),
+          proximityOpacity * (isHovered ? 1 : anyPlanetHovered ? 0.3 : 0.94),
         )
       }
     }
   })
 
-  const handlePointerOver = (e, idx) => {
+  const handlePointerOver = (e, projectId) => {
     e.stopPropagation()
     if (proximityOpacityRef.current <= 0.25) return
     if (usePortfolioStore.getState().selectedPlanet !== null) return
 
-    if (hoveredIdxRef.current !== idx) {
+    if (hoveredPlanetIdRef.current !== projectId) {
       document.body.style.cursor = 'pointer'
       spaceAudio.playChime(580, 0.3)
-      setHoveredIdx(idx)
+      hoveredPlanetIdRef.current = projectId
+      setHoveredPlanetId(projectId)
     }
   }
 
-  const handlePointerOut = (e, idx) => {
+  const handlePointerOut = (e, projectId) => {
     e.stopPropagation()
-    setHoveredIdx((prev) => {
-      if (prev === idx) {
-        document.body.style.cursor = 'auto'
-        return null
-      }
-      return prev
-    })
+    if (hoveredPlanetIdRef.current === projectId) {
+      document.body.style.cursor = 'auto'
+      hoveredPlanetIdRef.current = null
+      setHoveredPlanetId(null)
+    }
   }
 
   const handleClick = (e, projectId) => {
@@ -1272,6 +1467,7 @@ export default function ProjectWorlds() {
       quaternion={rootQuaternion}
       visible={false}
     >
+      <group ref={tiltGroupRef}>
       {/* Faint diagonal violet / electric-blue nebula behind the solar system */}
       <mesh
         position={[0, 0.4, -10.5]}
@@ -1290,6 +1486,32 @@ export default function ProjectWorlds() {
           toneMapped={false}
         />
       </mesh>
+
+      {/* Occasional ice-blue comet with soft tapering tail */}
+      <group ref={cometGroupRef} name="ice-comet" visible={false}>
+        <mesh geometry={resources.cometHeadGeo} renderOrder={9}>
+          <meshBasicMaterial
+            ref={cometHeadMatRef}
+            color={resources.cometHeadColor}
+            transparent
+            opacity={0}
+            toneMapped={false}
+          />
+        </mesh>
+        <mesh geometry={resources.cometTailGeo} renderOrder={8}>
+          <shaderMaterial
+            ref={cometTailMatRef}
+            uniforms={resources.cometTailUniforms}
+            vertexShader={cometTailVertexShader}
+            fragmentShader={cometTailFragmentShader}
+            transparent
+            depthWrite={false}
+            blending={THREE.AdditiveBlending}
+            side={THREE.DoubleSide}
+            toneMapped={false}
+          />
+        </mesh>
+      </group>
 
       {/* Tilted 3D Solar System Plane */}
       <group ref={solarPlaneRef} rotation={[0.35, 0, -0.08]}>
@@ -1372,7 +1594,7 @@ export default function ProjectWorlds() {
             planetUniforms,
             ringUniforms,
           } = world
-          const isHovered = hoveredIdx === idx
+          const isHovered = hoveredPlanetId === project.id
 
           return (
             <group key={project.id}>
@@ -1525,15 +1747,15 @@ export default function ProjectWorlds() {
                 <mesh
                   geometry={resources.hitGeo}
                   material={resources.hitMat}
-                  onPointerOver={(e) => handlePointerOver(e, idx)}
-                  onPointerOut={(e) => handlePointerOut(e, idx)}
+                  onPointerOver={(e) => handlePointerOver(e, project.id)}
+                  onPointerOut={(e) => handlePointerOut(e, project.id)}
                   onClick={(e) => handleClick(e, project.id)}
                 />
 
-                {/* Floating planet label: subtle resting name, rich title + tagline on hover */}
+                {/* Brighter, ring-safe planet labels & rich hover card with tool pills */}
                 {labelsVisible && selectedPlanet === null && (
                   <Html
-                    position={[0, isHovered ? 1.85 : -1.55, 0]}
+                    position={[0, isHovered ? orbit.hoverY : orbit.labelY, 0]}
                     center
                     zIndexRange={isHovered ? [45, 0] : [5, 0]}
                     style={{ pointerEvents: 'none' }}
@@ -1546,16 +1768,26 @@ export default function ProjectWorlds() {
                       className="pointer-events-none select-none transition-opacity duration-200"
                     >
                       {isHovered ? (
-                        <div className="w-max max-w-[260px] -translate-y-2 rounded-xl border border-[#38bdf8]/45 bg-[#03050c]/94 px-3.5 py-2.5 text-center shadow-2xl backdrop-blur-md">
-                          <div className="text-xs font-semibold tracking-[0.03em] text-[#f8fafc] sm:text-[13px]">
+                        <div className="w-max max-w-[270px] -translate-y-2 rounded-xl border border-[#38bdf8]/45 bg-[#03050c]/95 px-4 py-3 text-center shadow-2xl backdrop-blur-md">
+                          <div className="text-[13px] font-semibold tracking-[0.02em] text-[#f8fafc]">
                             {project.title}
                           </div>
                           <p className="mt-1 text-[11px] leading-snug text-slate-300">
                             {project.tagline}
                           </p>
+                          <div className="mt-2.5 flex flex-wrap justify-center gap-1.5 border-t border-slate-800/80 pt-2">
+                            {project.tools.map((tool) => (
+                              <span
+                                key={tool}
+                                className="rounded-full border border-slate-700/75 bg-[#070e20]/90 px-2 py-0.5 text-[10px] font-medium tracking-[0.03em] text-slate-200"
+                              >
+                                {tool}
+                              </span>
+                            ))}
+                          </div>
                         </div>
                       ) : (
-                        <div className="whitespace-nowrap rounded-full bg-[#03050c]/65 px-2.5 py-0.5 text-[10.5px] font-medium tracking-[0.05em] text-slate-200/90 drop-shadow-[0_2px_8px_rgba(3,5,12,0.98)]">
+                        <div className="whitespace-nowrap rounded-full border border-slate-200/10 bg-[#03050c]/75 px-3 py-0.5 text-[11.5px] font-medium tracking-[0.04em] text-[#f8fafc] drop-shadow-[0_2px_10px_rgba(3,5,12,0.98)] sm:text-xs">
                           {project.title}
                         </div>
                       )}
@@ -1566,6 +1798,7 @@ export default function ProjectWorlds() {
             </group>
           )
         })}
+      </group>
       </group>
     </group>
   )
