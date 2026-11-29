@@ -24,6 +24,13 @@ export const galaxyTargetRef = {
 
 export const scrollProgressRef = { current: 0 }
 
+export const skillsFocusTargetRef = {
+  current: {
+    camOffset: new THREE.Vector3(),
+    lookOffset: new THREE.Vector3(),
+  },
+}
+
 export const usePortfolioStore = create((set) => ({
   act: 1,
   isHolding: false,
@@ -35,12 +42,16 @@ export const usePortfolioStore = create((set) => ({
   activeSection: 'about',
   targetScrollProgress: null,
   selectedPlanet: null,
+  pendingPlanetId: null,
+  focusedConstellation: null,
 
   setAct: (act) => {
     if (act === 4) {
       journeyTimelineRef.current.phase = 'departure'
       journeyTimelineRef.current.time = 0
       scrollProgressRef.current = 0
+      skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
+      skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
       set({
         act: 4,
         journeyPhase: 'departure',
@@ -48,12 +59,21 @@ export const usePortfolioStore = create((set) => ({
         activeSection: 'about',
         targetScrollProgress: null,
         selectedPlanet: null,
+        pendingPlanetId: null,
+        focusedConstellation: null,
       })
       return
     }
     if (act === 5) {
       scrollProgressRef.current = 0
-      set({ act: 5, showTopNav: true, activeSection: 'about' })
+      skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
+      skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
+      set({
+        act: 5,
+        showTopNav: true,
+        activeSection: 'about',
+        focusedConstellation: null,
+      })
       return
     }
     set({ act })
@@ -69,8 +89,18 @@ export const usePortfolioStore = create((set) => ({
     set({
       targetScrollProgress:
         progress === null ? null : Math.max(0, Math.min(1, progress)),
+      ...(progress !== null ? { focusedConstellation: null } : {}),
     }),
   setSelectedPlanet: (selectedPlanet) => set({ selectedPlanet }),
+  setPendingPlanetId: (pendingPlanetId) => set({ pendingPlanetId }),
+  setFocusedConstellation: (focusedConstellation) =>
+    set({ focusedConstellation }),
+  flyToProject: (projectId) =>
+    set({
+      pendingPlanetId: projectId,
+      focusedConstellation: null,
+      targetScrollProgress: 0.5,
+    }),
   toggleMuted: () =>
     set((state) => {
       const nextMuted = !state.isMuted

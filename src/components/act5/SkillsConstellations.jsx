@@ -5,6 +5,7 @@ import * as THREE from 'three'
 import { portfolioData } from '../../data/portfolioData'
 import {
   scrollProgressRef,
+  skillsFocusTargetRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import { spaceAudio } from '../../utils/spaceAudio'
@@ -12,6 +13,8 @@ import { createFlightCurves, PORTFOLIO_STOPS } from './flightPath'
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const AMBIENT_STARS_PER_CLUSTER = 52
+const SCRATCH_CAM_OFF = new THREE.Vector3()
+const SCRATCH_LOOK_OFF = new THREE.Vector3()
 
 // Wide loose triangle facing Stop 1 camera (~1.65x larger cluster spread)
 const CLUSTER_ANCHORS = [
@@ -121,7 +124,6 @@ function buildNeuralLatticeGeometry() {
     { x: 2.4, ys: [-0.85, 0.85] },
   ]
 
-  // Connect adjacent layers
   for (let l = 0; l < layers.length - 1; l++) {
     const curr = layers[l]
     const next = layers[l + 1]
@@ -132,7 +134,6 @@ function buildNeuralLatticeGeometry() {
     }
   }
 
-  // Tiny diamond marker at each neuron node
   const r = 0.09
   layers.forEach((layer) => {
     layer.ys.forEach((y) => {
@@ -187,7 +188,6 @@ function buildDatabaseCylinderGeometry() {
   const discYs = [1.45, 0.5, -0.45, -1.4]
   const segs = 56
 
-  // Stacked horizontal disc ellipses
   discYs.forEach((cy) => {
     for (let i = 0; i < segs; i++) {
       const a0 = (i / segs) * Math.PI * 2
@@ -202,7 +202,6 @@ function buildDatabaseCylinderGeometry() {
     }
   })
 
-  // Vertical outer walls & subtle front vertical ribs
   const topY = discYs[0]
   const botY = discYs[discYs.length - 1]
   const wallAngles = [0, Math.PI, -Math.PI * 0.5, -Math.PI * 0.25, -Math.PI * 0.75]
@@ -266,7 +265,6 @@ const nebulaFragmentShader = /* glsl */ `
 
   varying vec2 vUv;
 
-  // Sin-free integer/fractional hash (Dave Hoskins)
   float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
@@ -303,7 +301,6 @@ const nebulaFragmentShader = /* glsl */ `
     float r = length(p) * 2.0;
     if (r >= 0.99) discard;
 
-    // Smooth radial vignette down to exact 0 at quad edges
     float edgeFade = 1.0 - smoothstep(0.16, 0.96, r);
     float radial = pow(max(0.0, edgeFade), 1.55);
 
@@ -318,8 +315,7 @@ const nebulaFragmentShader = /* glsl */ `
     float n2 = fbm4(baseUv * 2.05 - warp * 0.65);
     float cloud = smoothstep(0.24, 0.84, mix(n1, n2, 0.42));
 
-    // Faint atmospheric wash (0.14-0.19 peak) that never overpowers stars or labels
-    float peakOpacity = mix(0.15, 0.20, uHoverBoost);
+    float peakOpacity = mix(0.15, 0.21, uHoverBoost);
     float alpha = radial * cloud * peakOpacity * uOpacity;
     if (alpha <= 0.001) discard;
 
@@ -377,15 +373,18 @@ const lineVertexShader = /* glsl */ `
   attribute float aEdgeT;
   attribute float aEdgeStart;
   attribute float aEdgeEnd;
+  attribute vec2 aNodePair;
 
   varying float vEdgeT;
   varying float vEdgeStart;
   varying float vEdgeEnd;
+  varying vec2 vNodePair;
 
   void main() {
     vEdgeT = aEdgeT;
     vEdgeStart = aEdgeStart;
     vEdgeEnd = aEdgeEnd;
+    vNodePair = aNodePair;
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
   }
 `
@@ -395,11 +394,13 @@ const lineFragmentShader = /* glsl */ `
   uniform float uDrawProgress;
   uniform float uOpacity;
   uniform float uHoverBoost;
+  uniform float uHoveredNode;
   uniform float uTime;
 
   varying float vEdgeT;
   varying float vEdgeStart;
   varying float vEdgeEnd;
+  varying vec2 vNodePair;
 
   void main() {
     if (uOpacity <= 0.004) discard;
@@ -408,18 +409,22 @@ const lineFragmentShader = /* glsl */ `
     float drawn = clamp((uDrawProgress - vEdgeStart) / span, 0.0, 1.0);
     if (drawn <= 0.002 || vEdgeT > drawn) discard;
 
-    // Bright traveling tip while each segment draws itself sequentially
     float distFromTip = max(0.0, drawn - vEdgeT);
     float activeDraw = step(0.002, drawn) * (1.0 - smoothstep(0.96, 1.0, drawn));
     float tipGlow = exp(-distFromTip * distFromTip * 220.0) * activeDraw;
 
-    // Subtle synced energy ripple once segment has finished drawing
     float flow = 0.5 + 0.5 * sin((vEdgeT - uTime * 0.55) * 6.28318);
     float settled = smoothstep(0.92, 1.0, drawn);
 
-    float baseIntensity = mix(1.08, 1.98, uHoverBoost) + flow * 0.28 * settled + tipGlow * 1.85;
-    vec3 finalColor = mix(uColor, vec3(1.0), 0.22 * uHoverBoost + 0.62 * tipGlow) * baseIntensity;
-    float alpha = (0.62 + 0.34 * uHoverBoost + 0.35 * tipGlow) * uOpacity;
+    // Highlight edges directly connected to the hovered star; dim unrelated edges
+    float hasNodeHover = step(0.0, uHoveredNode);
+    float isConnected = step(abs(vNodePair.x - uHoveredNode), 0.1) + step(abs(vNodePair.y - uHoveredNode), 0.1);
+    isConnected = clamp(isConnected, 0.0, 1.0);
+    float edgeFocus = mix(1.0, mix(0.28, 1.35, isConnected), hasNodeHover * uHoverBoost);
+
+    float baseIntensity = (mix(1.08, 2.05, uHoverBoost * isConnected) + flow * 0.28 * settled + tipGlow * 1.85) * edgeFocus;
+    vec3 finalColor = mix(uColor, vec3(1.0), 0.28 * uHoverBoost * isConnected + 0.62 * tipGlow) * baseIntensity;
+    float alpha = (0.62 + 0.36 * uHoverBoost * isConnected + 0.35 * tipGlow) * uOpacity * mix(1.0, mix(0.32, 1.0, isConnected), hasNodeHover * uHoverBoost);
 
     gl_FragColor = vec4(finalColor, clamp(alpha, 0.0, 1.0));
   }
@@ -438,11 +443,9 @@ const pulseVertexShader = /* glsl */ `
   varying float vAlpha;
 
   void main() {
-    // Only emit travelling pulses along edges that have finished drawing
     float edgeReady = smoothstep(aEdgeEnd, min(1.0, aEdgeEnd + 0.07), uDrawProgress);
     float t = fract(uTime * aSpeed + aPhase);
 
-    // Smoothly emerge from source star and absorb into target star
     float arcFade = sin(t * 3.14159265);
     vAlpha = edgeReady * pow(max(0.0, arcFade), 0.65);
 
@@ -476,7 +479,6 @@ const pulseFragmentShader = /* glsl */ `
     float shape = core + halo;
     if (shape <= 0.01) discard;
 
-    // Bright white-hot HDR center (> 2.2) for crisp selective bloom
     vec3 col = mix(uColor, vec3(1.0), 0.65 + 0.25 * core);
     float hdrGain = mix(2.35, 3.25, uHoverBoost);
     gl_FragColor = vec4(col * hdrGain, clamp(shape * alpha, 0.0, 1.0));
@@ -513,8 +515,8 @@ const haloFragmentShader = /* glsl */ `
     float coreFalloff = pow(ndotv, 4.4);
     float pulse = 0.92 + 0.08 * sin(uTime * 2.1 + uPhase);
 
-    vec3 col = mix(uColor, vec3(1.0), 0.24 + 0.32 * uHover);
-    float hdrGain = (1.35 * uWeightGain + 1.15 * uHover) * pulse;
+    vec3 col = mix(uColor, vec3(1.0), 0.24 + 0.42 * uHover);
+    float hdrGain = (1.35 * uWeightGain + 1.55 * uHover) * pulse;
     float alpha = coreFalloff * (0.72 + 0.28 * uHover) * uOpacity;
 
     gl_FragColor = vec4(col * hdrGain, clamp(alpha, 0.0, 1.0));
@@ -527,6 +529,7 @@ function buildConstellationLineGeometry(nodes, edges) {
   const edgeT = new Float32Array(vertexCount)
   const edgeStart = new Float32Array(vertexCount)
   const edgeEnd = new Float32Array(vertexCount)
+  const nodePairs = new Float32Array(vertexCount * 2)
 
   const totalEdges = Math.max(1, edges.length)
   const slot = 1.0 / totalEdges
@@ -543,7 +546,6 @@ function buildConstellationLineGeometry(nodes, edges) {
     positions[base + 4] = b[1]
     positions[base + 5] = b[2]
 
-    // Strict sequential one-by-one reveal (edge k finishes before edge k+1 starts)
     const start = idx * slot
     const end = (idx + 1) * slot
 
@@ -553,6 +555,11 @@ function buildConstellationLineGeometry(nodes, edges) {
     edgeStart[idx * 2 + 1] = start
     edgeEnd[idx * 2] = end
     edgeEnd[idx * 2 + 1] = end
+
+    nodePairs[idx * 4] = aIdx
+    nodePairs[idx * 4 + 1] = bIdx
+    nodePairs[idx * 4 + 2] = aIdx
+    nodePairs[idx * 4 + 3] = bIdx
   })
 
   const geometry = new THREE.BufferGeometry()
@@ -560,6 +567,7 @@ function buildConstellationLineGeometry(nodes, edges) {
   geometry.setAttribute('aEdgeT', new THREE.BufferAttribute(edgeT, 1))
   geometry.setAttribute('aEdgeStart', new THREE.BufferAttribute(edgeStart, 1))
   geometry.setAttribute('aEdgeEnd', new THREE.BufferAttribute(edgeEnd, 1))
+  geometry.setAttribute('aNodePair', new THREE.BufferAttribute(nodePairs, 2))
   geometry.computeBoundingSphere()
   return geometry
 }
@@ -605,6 +613,13 @@ function buildEdgePulseGeometry(nodes, edges, clusterSeed) {
 
 export default function SkillsConstellations() {
   const gl = useThree((state) => state.gl)
+  const focusedConstellation = usePortfolioStore(
+    (state) => state.focusedConstellation,
+  )
+  const setFocusedConstellation = usePortfolioStore(
+    (state) => state.setFocusedConstellation,
+  )
+  const flyToProject = usePortfolioStore((state) => state.flyToProject)
 
   const rootRef = useRef(null)
   const parallaxRef = useRef(null)
@@ -623,7 +638,10 @@ export default function SkillsConstellations() {
   const drawProgressRef = useRef(0)
   const proximityOpacityRef = useRef(0)
   const hoverBoostRefs = useRef([0, 0, 0])
+  const clusterFocusOpacityRefs = useRef([1, 1, 1])
+  const starFocusOpacityRefs = useRef({})
   const starScaleRefs = useRef({})
+  const hoverCloseTimerRef = useRef(null)
 
   const [hoveredSkill, setHoveredSkill] = useState(null)
   const [labelsVisible, setLabelsVisible] = useState(false)
@@ -633,6 +651,12 @@ export default function SkillsConstellations() {
   useEffect(() => {
     hoveredSkillRef.current = hoveredSkill
   }, [hoveredSkill])
+
+  useEffect(() => {
+    return () => {
+      if (hoverCloseTimerRef.current) clearTimeout(hoverCloseTimerRef.current)
+    }
+  }, [])
 
   // Exact Stop 1 camera target & orientation along the arc-length flight spline
   const { stop1LookAt, rootQuaternion } = useMemo(() => {
@@ -653,6 +677,7 @@ export default function SkillsConstellations() {
     const coreGeo = new THREE.SphereGeometry(0.112, 22, 22)
     const haloGeo = new THREE.SphereGeometry(0.38, 22, 22)
     const hitGeo = new THREE.SphereGeometry(0.56, 12, 12)
+    const clusterHitGeo = new THREE.CircleGeometry(3.25, 24)
     const nebulaGeo = new THREE.PlaneGeometry(9.4, 8.2)
     const hitMat = new THREE.MeshBasicMaterial({
       transparent: true,
@@ -693,6 +718,7 @@ export default function SkillsConstellations() {
         uDrawProgress: { value: 0 },
         uOpacity: { value: 0 },
         uHoverBoost: { value: 0 },
+        uHoveredNode: { value: -1 },
         uTime: { value: 0 },
       }
 
@@ -768,13 +794,28 @@ export default function SkillsConstellations() {
       }
     })
 
-    return { coreGeo, haloGeo, hitGeo, nebulaGeo, hitMat, constellations }
+    return {
+      coreGeo,
+      haloGeo,
+      hitGeo,
+      clusterHitGeo,
+      nebulaGeo,
+      hitMat,
+      constellations,
+    }
   }, [gl])
 
   // Dispose every geometry and material on unmount
   useEffect(() => {
-    const { coreGeo, haloGeo, hitGeo, nebulaGeo, hitMat, constellations } =
-      resources
+    const {
+      coreGeo,
+      haloGeo,
+      hitGeo,
+      clusterHitGeo,
+      nebulaGeo,
+      hitMat,
+      constellations,
+    } = resources
     const cMats = Object.values(coreMatRefs.current)
     const hMats = Object.values(haloMatRefs.current)
     const lMats = [...lineMatRefs.current]
@@ -788,6 +829,7 @@ export default function SkillsConstellations() {
       coreGeo.dispose()
       haloGeo.dispose()
       hitGeo.dispose()
+      clusterHitGeo.dispose()
       nebulaGeo.dispose()
       hitMat.dispose()
       constellations.forEach((c) => {
@@ -810,7 +852,12 @@ export default function SkillsConstellations() {
     const dt = Math.min(delta, 0.1)
     const time = state.clock.elapsedTime
     const pr = Math.min(state.gl.getPixelRatio(), 1.5)
-    const { act, activeSection, selectedPlanet } = usePortfolioStore.getState()
+    const {
+      act,
+      activeSection,
+      selectedPlanet,
+      focusedConstellation: focusedId,
+    } = usePortfolioStore.getState()
 
     if (act < 5) {
       if (rootRef.current) rootRef.current.visible = false
@@ -849,12 +896,56 @@ export default function SkillsConstellations() {
       drawProgressRef.current = 0
     }
 
+    // Compute camera focus zoom offset in world space when a group is clicked
+    const focusedIdx =
+      focusedId !== null
+        ? resources.constellations.findIndex((c) => c.group.id === focusedId)
+        : -1
+
+    if (focusedIdx >= 0) {
+      const desktopAnchor = CLUSTER_ANCHORS[focusedIdx]
+      const mobileAnchor = MOBILE_CLUSTER_ANCHORS[focusedIdx]
+      const scale = THREE.MathUtils.lerp(0.46, 1.0, desktopMix)
+
+      const ax =
+        THREE.MathUtils.lerp(mobileAnchor.x, desktopAnchor.x, desktopMix) *
+        scale
+      const ay =
+        THREE.MathUtils.lerp(mobileAnchor.y, desktopAnchor.y, desktopMix) *
+        scale
+      const az =
+        THREE.MathUtils.lerp(mobileAnchor.z, desktopAnchor.z, desktopMix) *
+        scale
+
+      // Shift lookAt slightly right on desktop so focused constellation frames on the left
+      // beside the compact side detail list on the right
+      const sideOffsetX = THREE.MathUtils.lerp(0, 2.05, desktopMix)
+      const sideOffsetY = THREE.MathUtils.lerp(-0.95, 0.15, desktopMix)
+      const zoomDist = THREE.MathUtils.lerp(4.2, 5.6, desktopMix)
+
+      SCRATCH_LOOK_OFF.set(ax + sideOffsetX, ay + sideOffsetY, az).applyQuaternion(
+        rootQuaternion,
+      )
+      SCRATCH_CAM_OFF.set(
+        ax + sideOffsetX * 0.85,
+        ay + sideOffsetY * 0.65,
+        az + zoomDist,
+      ).applyQuaternion(rootQuaternion)
+
+      skillsFocusTargetRef.current.lookOffset.copy(SCRATCH_LOOK_OFF)
+      skillsFocusTargetRef.current.camOffset.copy(SCRATCH_CAM_OFF)
+    } else {
+      skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
+      skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
+    }
+
     if (!shouldRender) return
 
-    // Smooth mouse parallax shift & subtle 3D tilt (damped in camera-aligned space)
+    // Smooth mouse parallax shift & subtle 3D tilt (reduced slightly while zoomed in)
     if (parallaxRef.current) {
-      const px = THREE.MathUtils.clamp(state.pointer.x, -1, 1)
-      const py = THREE.MathUtils.clamp(state.pointer.y, -1, 1)
+      const parallaxAmp = focusedIdx >= 0 ? 0.35 : 1.0
+      const px = THREE.MathUtils.clamp(state.pointer.x, -1, 1) * parallaxAmp
+      const py = THREE.MathUtils.clamp(state.pointer.y, -1, 1) * parallaxAmp
       const pGroup = parallaxRef.current
       pGroup.position.x = THREE.MathUtils.damp(pGroup.position.x, px * 0.42, 4.5, dt)
       pGroup.position.y = THREE.MathUtils.damp(pGroup.position.y, py * 0.28, 4.5, dt)
@@ -863,11 +954,13 @@ export default function SkillsConstellations() {
     }
 
     const activeHover = hoveredSkillRef.current
+    const anyStarHovered = activeHover !== null
 
     for (let cIdx = 0; cIdx < resources.constellations.length; cIdx++) {
       const cData = resources.constellations[cIdx]
       const isClusterHovered =
-        activeHover !== null && activeHover.clusterIdx === cIdx
+        anyStarHovered && activeHover.clusterIdx === cIdx
+      const isFocusedCluster = focusedIdx === -1 || focusedIdx === cIdx
 
       const clusterGroup = clusterRefs.current[cIdx]
       if (clusterGroup) {
@@ -888,7 +981,6 @@ export default function SkillsConstellations() {
           cData.anchor.z,
           desktopMix,
         )
-        // Independent vertical sine-wave float per constellation (distinct frequencies & phases)
         const floatFreq = 0.52 + cIdx * 0.14
         const floatPhase = cIdx * 2.17
         clusterGroup.position.set(
@@ -897,6 +989,20 @@ export default function SkillsConstellations() {
           az,
         )
       }
+
+      // Focus dimming: dim non-hovered constellations to ~0.25 (or non-focused groups to 0.18)
+      const targetClusterFocus = !isFocusedCluster
+        ? 0.18
+        : anyStarHovered && !isClusterHovered
+          ? 0.25
+          : 1.0
+      clusterFocusOpacityRefs.current[cIdx] = THREE.MathUtils.damp(
+        clusterFocusOpacityRefs.current[cIdx],
+        targetClusterFocus,
+        8,
+        dt,
+      )
+      const clusterAlpha = proximityOpacity * clusterFocusOpacityRefs.current[cIdx]
 
       hoverBoostRefs.current[cIdx] = THREE.MathUtils.damp(
         hoverBoostRefs.current[cIdx],
@@ -909,7 +1015,7 @@ export default function SkillsConstellations() {
       const nebulaMat = nebulaMatRefs.current[cIdx]
       if (nebulaMat) {
         nebulaMat.uniforms.uTime.value = time
-        nebulaMat.uniforms.uOpacity.value = proximityOpacity
+        nebulaMat.uniforms.uOpacity.value = clusterAlpha
         nebulaMat.uniforms.uHoverBoost.value = hoverBoost
       }
 
@@ -921,21 +1027,24 @@ export default function SkillsConstellations() {
           1,
         )
         artworkMat.opacity =
-          proximityOpacity * artFade * (0.12 + 0.04 * hoverBoost)
+          clusterAlpha * artFade * (0.12 + 0.04 * hoverBoost)
       }
 
       const ambientMat = ambientMatRefs.current[cIdx]
       if (ambientMat) {
         ambientMat.uniforms.uTime.value = time
         ambientMat.uniforms.uPixelRatio.value = pr
-        ambientMat.uniforms.uOpacity.value = proximityOpacity
+        ambientMat.uniforms.uOpacity.value = clusterAlpha
       }
 
       const lineMat = lineMatRefs.current[cIdx]
       if (lineMat) {
         lineMat.uniforms.uDrawProgress.value = drawProgressRef.current
-        lineMat.uniforms.uOpacity.value = proximityOpacity
+        lineMat.uniforms.uOpacity.value = clusterAlpha
         lineMat.uniforms.uHoverBoost.value = hoverBoost
+        lineMat.uniforms.uHoveredNode.value = isClusterHovered
+          ? activeHover.skillIdx
+          : -1
         lineMat.uniforms.uTime.value = time
       }
 
@@ -944,7 +1053,7 @@ export default function SkillsConstellations() {
         pulseMat.uniforms.uTime.value = time
         pulseMat.uniforms.uPixelRatio.value = pr
         pulseMat.uniforms.uDrawProgress.value = drawProgressRef.current
-        pulseMat.uniforms.uOpacity.value = proximityOpacity
+        pulseMat.uniforms.uOpacity.value = clusterAlpha
         pulseMat.uniforms.uHoverBoost.value = hoverBoost
       }
 
@@ -953,9 +1062,16 @@ export default function SkillsConstellations() {
         const hoveredTopStar =
           isClusterHovered &&
           (cData.nodes[activeHover.skillIdx]?.position[1] ?? 0) > 1.2
-        const titleOpacity =
-          proximityOpacity * (hoveredTopStar ? 0.15 : isClusterHovered ? 1.0 : 0.9)
-        titleEl.style.opacity = String(titleOpacity)
+        const baseTitleOpacity = !isFocusedCluster
+          ? 0.14
+          : hoveredTopStar
+            ? 0.15
+            : anyStarHovered && !isClusterHovered
+              ? 0.25
+              : isClusterHovered
+                ? 1.0
+                : 0.9
+        titleEl.style.opacity = String(proximityOpacity * baseTitleOpacity)
       }
 
       for (let sIdx = 0; sIdx < cData.nodes.length; sIdx++) {
@@ -963,9 +1079,26 @@ export default function SkillsConstellations() {
         const isStarHovered =
           isClusterHovered && activeHover.skillIdx === sIdx
 
+        // Flare hovered star larger & brighter; smoothly dim all other stars to ~0.25
+        const targetStarFocus = !isFocusedCluster
+          ? 0.18
+          : anyStarHovered && !isStarHovered
+            ? 0.25
+            : 1.0
+        const prevStarFocus = starFocusOpacityRefs.current[node.key] ?? 1.0
+        const nextStarFocus = THREE.MathUtils.damp(
+          prevStarFocus,
+          targetStarFocus,
+          8,
+          dt,
+        )
+        starFocusOpacityRefs.current[node.key] = nextStarFocus
+
         const targetScale = isStarHovered
-          ? node.baseScale * 1.46
-          : node.baseScale
+          ? node.baseScale * 1.72
+          : anyStarHovered
+            ? node.baseScale * 0.92
+            : node.baseScale
         const prevScale = starScaleRefs.current[node.key] ?? node.baseScale
         const nextScale = THREE.MathUtils.damp(prevScale, targetScale, 10, dt)
         starScaleRefs.current[node.key] = nextScale
@@ -975,14 +1108,16 @@ export default function SkillsConstellations() {
           starGroup.scale.setScalar(nextScale)
         }
 
+        const starAlpha = proximityOpacity * nextStarFocus
+
         const coreMat = coreMatRefs.current[node.key]
         if (coreMat) {
-          coreMat.opacity = proximityOpacity
+          coreMat.opacity = starAlpha
         }
 
         const haloMat = haloMatRefs.current[node.key]
         if (haloMat) {
-          haloMat.uniforms.uOpacity.value = proximityOpacity
+          haloMat.uniforms.uOpacity.value = starAlpha
           haloMat.uniforms.uHover.value = isStarHovered ? 1 : 0
           haloMat.uniforms.uTime.value = time
         }
@@ -990,7 +1125,7 @@ export default function SkillsConstellations() {
         const labelEl = microLabelRefs.current[node.key]
         if (labelEl) {
           const labelAlpha =
-            proximityOpacity *
+            starAlpha *
             THREE.MathUtils.clamp((drawProgressRef.current - 0.12) / 0.45, 0, 1) *
             (isStarHovered ? 1.0 : 0.94)
           labelEl.style.opacity = String(labelAlpha)
@@ -999,10 +1134,27 @@ export default function SkillsConstellations() {
     }
   })
 
+  const clearHoverTimer = () => {
+    if (hoverCloseTimerRef.current) {
+      clearTimeout(hoverCloseTimerRef.current)
+      hoverCloseTimerRef.current = null
+    }
+  }
+
+  const scheduleHoverClose = () => {
+    clearHoverTimer()
+    hoverCloseTimerRef.current = setTimeout(() => {
+      document.body.style.cursor = 'auto'
+      setHoveredSkill(null)
+    }, 220)
+  }
+
   const handleStarOver = (e, clusterIdx, skillIdx) => {
     e.stopPropagation()
     if (proximityOpacityRef.current <= 0.25) return
     if (usePortfolioStore.getState().selectedPlanet !== null) return
+
+    clearHoverTimer()
 
     const prev = hoveredSkillRef.current
     if (prev && prev.clusterIdx === clusterIdx && prev.skillIdx === skillIdx) {
@@ -1010,19 +1162,13 @@ export default function SkillsConstellations() {
     }
 
     document.body.style.cursor = 'pointer'
-    spaceAudio.playChime(640, 0.35)
+    spaceAudio.playChime(640, 0.3)
     setHoveredSkill({ clusterIdx, skillIdx })
   }
 
-  const handleStarOut = (e, clusterIdx, skillIdx) => {
+  const handleStarOut = (e) => {
     e.stopPropagation()
-    setHoveredSkill((prev) => {
-      if (prev && prev.clusterIdx === clusterIdx && prev.skillIdx === skillIdx) {
-        document.body.style.cursor = 'auto'
-        return null
-      }
-      return prev
-    })
+    scheduleHoverClose()
   }
 
   const handleStarClick = (e, clusterIdx, skillIdx) => {
@@ -1030,6 +1176,7 @@ export default function SkillsConstellations() {
     if (proximityOpacityRef.current <= 0.25) return
     if (usePortfolioStore.getState().selectedPlanet !== null) return
 
+    clearHoverTimer()
     setHoveredSkill((prev) => {
       const same =
         prev && prev.clusterIdx === clusterIdx && prev.skillIdx === skillIdx
@@ -1037,9 +1184,31 @@ export default function SkillsConstellations() {
         document.body.style.cursor = 'auto'
         return null
       }
-      spaceAudio.playChime(640, 0.35)
+      spaceAudio.playChime(640, 0.3)
       return { clusterIdx, skillIdx }
     })
+  }
+
+  const handleFocusGroup = (groupId) => {
+    if (proximityOpacityRef.current <= 0.25) return
+    if (usePortfolioStore.getState().selectedPlanet !== null) return
+
+    clearHoverTimer()
+    setHoveredSkill(null)
+    document.body.style.cursor = 'auto'
+    spaceAudio.playChime(528, 0.35)
+    setFocusedConstellation(
+      focusedConstellation === groupId ? null : groupId,
+    )
+  }
+
+  const handleProjectPillClick = (e, projectId) => {
+    e.stopPropagation()
+    clearHoverTimer()
+    setHoveredSkill(null)
+    document.body.style.cursor = 'auto'
+    spaceAudio.playChime(587, 0.35)
+    flyToProject(projectId)
   }
 
   return (
@@ -1051,253 +1220,308 @@ export default function SkillsConstellations() {
       visible={false}
     >
       <group ref={parallaxRef}>
-      {resources.constellations.map((cData, cIdx) => {
-        const {
-          group,
-          anchor,
-          titleStyle,
-          labelY,
-          lineGeometry,
-          pulseGeometry,
-          artworkGeometry,
-          ambientGeometry,
-          lineUniforms,
-          pulseUniforms,
-          nebulaUniforms,
-          ambientUniforms,
-          nodes,
-        } = cData
+        {resources.constellations.map((cData, cIdx) => {
+          const {
+            group,
+            anchor,
+            titleStyle,
+            labelY,
+            lineGeometry,
+            pulseGeometry,
+            artworkGeometry,
+            ambientGeometry,
+            lineUniforms,
+            pulseUniforms,
+            nebulaUniforms,
+            ambientUniforms,
+            nodes,
+          } = cData
 
-        return (
-          <group
-            key={group.id}
-            ref={(el) => {
-              clusterRefs.current[cIdx] = el
-            }}
-            position={[anchor.x, anchor.y, anchor.z]}
-          >
-            {/* 1. Soft colored procedural fBm nebula behind each cluster */}
-            <mesh
-              position={[0, 0.15, -1.6]}
-              geometry={resources.nebulaGeo}
-              renderOrder={2}
+          const isGroupFocused =
+            focusedConstellation === null ||
+            focusedConstellation === group.id
+
+          return (
+            <group
+              key={group.id}
+              ref={(el) => {
+                clusterRefs.current[cIdx] = el
+              }}
+              position={[anchor.x, anchor.y, anchor.z]}
             >
-              <shaderMaterial
-                ref={(el) => {
-                  nebulaMatRefs.current[cIdx] = el
-                }}
-                uniforms={nebulaUniforms}
-                vertexShader={nebulaVertexShader}
-                fragmentShader={nebulaFragmentShader}
-                transparent
-                depthWrite={false}
-                blending={THREE.AdditiveBlending}
-                toneMapped={false}
-              />
-            </mesh>
-
-            {/* 2. Faint thematic background line artwork slightly behind stars */}
-            <lineSegments
-              position={[0, 0.15, -0.85]}
-              geometry={artworkGeometry}
-              renderOrder={4}
-            >
-              <lineBasicMaterial
-                ref={(el) => {
-                  artworkMatRefs.current[cIdx] = el
-                }}
-                color={group.color}
-                transparent
-                opacity={0}
-                depthWrite={false}
-                blending={THREE.AdditiveBlending}
-              />
-            </lineSegments>
-
-            {/* 3. Unnamed dim ambient background stars scattered around cluster */}
-            <points geometry={ambientGeometry} renderOrder={5}>
-              <shaderMaterial
-                ref={(el) => {
-                  ambientMatRefs.current[cIdx] = el
-                }}
-                uniforms={ambientUniforms}
-                vertexShader={ambientStarVertexShader}
-                fragmentShader={ambientStarFragmentShader}
-                transparent
-                depthWrite={false}
-                blending={THREE.AdditiveBlending}
-                toneMapped={false}
-              />
-            </points>
-
-            {/* Bright, high-contrast category title above the constellation cluster */}
-            {labelsVisible && (
-              <Html
-                position={[0, labelY, 0]}
-                center
-                zIndexRange={[5, 0]}
-                style={{ pointerEvents: 'none' }}
+              {/* 1. Soft colored procedural fBm nebula behind each cluster */}
+              <mesh
+                position={[0, 0.15, -1.6]}
+                geometry={resources.nebulaGeo}
+                renderOrder={2}
               >
-                <div
+                <shaderMaterial
                   ref={(el) => {
-                    titleDomRefs.current[cIdx] = el
+                    nebulaMatRefs.current[cIdx] = el
                   }}
-                  style={{ opacity: 0 }}
-                  className="whitespace-nowrap text-center transition-opacity duration-300"
+                  uniforms={nebulaUniforms}
+                  vertexShader={nebulaVertexShader}
+                  fragmentShader={nebulaFragmentShader}
+                  transparent
+                  depthWrite={false}
+                  blending={THREE.AdditiveBlending}
+                  toneMapped={false}
+                />
+              </mesh>
+
+              {/* Clickable background disc hitbox for zooming into the constellation */}
+              <mesh
+                position={[0, 0.15, -0.6]}
+                geometry={resources.clusterHitGeo}
+                material={resources.hitMat}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  handleFocusGroup(group.id)
+                }}
+              />
+
+              {/* 2. Faint thematic background line artwork slightly behind stars */}
+              <lineSegments
+                position={[0, 0.15, -0.85]}
+                geometry={artworkGeometry}
+                renderOrder={4}
+              >
+                <lineBasicMaterial
+                  ref={(el) => {
+                    artworkMatRefs.current[cIdx] = el
+                  }}
+                  color={group.color}
+                  transparent
+                  opacity={0}
+                  depthWrite={false}
+                  blending={THREE.AdditiveBlending}
+                />
+              </lineSegments>
+
+              {/* 3. Unnamed dim ambient background stars scattered around cluster */}
+              <points geometry={ambientGeometry} renderOrder={5}>
+                <shaderMaterial
+                  ref={(el) => {
+                    ambientMatRefs.current[cIdx] = el
+                  }}
+                  uniforms={ambientUniforms}
+                  vertexShader={ambientStarVertexShader}
+                  fragmentShader={ambientStarFragmentShader}
+                  transparent
+                  depthWrite={false}
+                  blending={THREE.AdditiveBlending}
+                  toneMapped={false}
+                />
+              </points>
+
+              {/* Clickable high-contrast category title above the constellation cluster */}
+              {labelsVisible && isGroupFocused && (
+                <Html
+                  position={[0, labelY, 0]}
+                  center
+                  zIndexRange={[10, 0]}
+                  style={{ pointerEvents: 'auto' }}
                 >
-                  <span
-                    className="text-[11px] font-semibold uppercase tracking-[0.26em] sm:text-xs"
-                    style={{
-                      color: titleStyle.color,
-                      textShadow: `${titleStyle.glow}, 0 2px 10px rgba(3, 5, 12, 0.98)`,
-                    }}
-                  >
-                    {group.name}
-                  </span>
-                </div>
-              </Html>
-            )}
-
-            {/* Self-drawing glowing constellation lines */}
-            <lineSegments geometry={lineGeometry} renderOrder={7}>
-              <shaderMaterial
-                ref={(el) => {
-                  lineMatRefs.current[cIdx] = el
-                }}
-                uniforms={lineUniforms}
-                vertexShader={lineVertexShader}
-                fragmentShader={lineFragmentShader}
-                transparent
-                depthWrite={false}
-                blending={THREE.AdditiveBlending}
-                toneMapped={false}
-              />
-            </lineSegments>
-
-            {/* Travelling HDR data-packet pulses along completed edges */}
-            <points geometry={pulseGeometry} renderOrder={8}>
-              <shaderMaterial
-                ref={(el) => {
-                  pulseMatRefs.current[cIdx] = el
-                }}
-                uniforms={pulseUniforms}
-                vertexShader={pulseVertexShader}
-                fragmentShader={pulseFragmentShader}
-                transparent
-                depthWrite={false}
-                blending={THREE.AdditiveBlending}
-                toneMapped={false}
-              />
-            </points>
-
-            {/* Interactive HDR skill star nodes */}
-            {nodes.map((node, sIdx) => {
-              const isStarHovered =
-                hoveredSkill !== null &&
-                hoveredSkill.clusterIdx === cIdx &&
-                hoveredSkill.skillIdx === sIdx
-
-              return (
-                <group key={node.key} position={node.position}>
-                  <group
+                  <div
                     ref={(el) => {
-                      starGroupRefs.current[node.key] = el
+                      titleDomRefs.current[cIdx] = el
                     }}
-                    scale={node.baseScale}
+                    style={{ opacity: 0 }}
+                    className="whitespace-nowrap text-center transition-opacity duration-300"
                   >
-                    {/* Crisp HDR star core (selective bloom) */}
-                    <mesh geometry={resources.coreGeo} renderOrder={9}>
-                      <meshBasicMaterial
-                        ref={(el) => {
-                          coreMatRefs.current[node.key] = el
-                        }}
-                        color={node.hdrCoreColor}
-                        transparent
-                        opacity={0}
-                        toneMapped={false}
-                      />
-                    </mesh>
-
-                    {/* Soft additive corona halo */}
-                    <mesh geometry={resources.haloGeo} renderOrder={8}>
-                      <shaderMaterial
-                        ref={(el) => {
-                          haloMatRefs.current[node.key] = el
-                        }}
-                        uniforms={node.haloUniforms}
-                        vertexShader={haloVertexShader}
-                        fragmentShader={haloFragmentShader}
-                        transparent
-                        depthWrite={false}
-                        blending={THREE.AdditiveBlending}
-                        toneMapped={false}
-                      />
-                    </mesh>
-                  </group>
-
-                  {/* Soft invisible hover hitbox */}
-                  <mesh
-                    geometry={resources.hitGeo}
-                    material={resources.hitMat}
-                    onPointerOver={(e) => handleStarOver(e, cIdx, sIdx)}
-                    onPointerOut={(e) => handleStarOut(e, cIdx, sIdx)}
-                    onClick={(e) => handleStarClick(e, cIdx, sIdx)}
-                  />
-
-                  {/* Crisp pure-white skill label cleanly below the star's bloom glow */}
-                  {labelsVisible && !isStarHovered && (
-                    <Html
-                      position={[0, node.labelOffsetY, 0]}
-                      center
-                      zIndexRange={[5, 0]}
-                      style={{ pointerEvents: 'none' }}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleFocusGroup(group.id)
+                      }}
+                      className="cursor-pointer rounded-full px-3 py-1 text-[11px] font-semibold uppercase tracking-[0.26em] transition-transform duration-200 hover:scale-105 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] sm:text-xs"
+                      style={{
+                        color: titleStyle.color,
+                        textShadow: `${titleStyle.glow}, 0 2px 10px rgba(3, 5, 12, 0.98)`,
+                      }}
                     >
-                      <div
-                        ref={(el) => {
-                          microLabelRefs.current[node.key] = el
-                        }}
-                        style={{ opacity: 0 }}
-                        className="whitespace-nowrap rounded-full bg-[#03050c]/55 px-2 py-0.5 text-[11px] font-medium tracking-[0.04em] text-[#f8fafc] drop-shadow-[0_2px_8px_rgba(3,5,12,0.98)] sm:text-[12.5px]"
-                      >
-                        {node.skill.name}
-                      </div>
-                    </Html>
-                  )}
+                      {group.name}
+                    </button>
+                  </div>
+                </Html>
+              )}
 
-                  {/* Floating hover tooltip showing skill name and usedIn */}
-                  {labelsVisible && isStarHovered && (
-                    <Html
-                      position={[0, Math.abs(node.labelOffsetY) + 0.16, 0]}
-                      center
-                      zIndexRange={[60, 0]}
-                      style={{ pointerEvents: 'none' }}
+              {/* Self-drawing glowing constellation lines */}
+              <lineSegments geometry={lineGeometry} renderOrder={7}>
+                <shaderMaterial
+                  ref={(el) => {
+                    lineMatRefs.current[cIdx] = el
+                  }}
+                  uniforms={lineUniforms}
+                  vertexShader={lineVertexShader}
+                  fragmentShader={lineFragmentShader}
+                  transparent
+                  depthWrite={false}
+                  blending={THREE.AdditiveBlending}
+                  toneMapped={false}
+                />
+              </lineSegments>
+
+              {/* Travelling HDR data-packet pulses along completed edges */}
+              <points geometry={pulseGeometry} renderOrder={8}>
+                <shaderMaterial
+                  ref={(el) => {
+                    pulseMatRefs.current[cIdx] = el
+                  }}
+                  uniforms={pulseUniforms}
+                  vertexShader={pulseVertexShader}
+                  fragmentShader={pulseFragmentShader}
+                  transparent
+                  depthWrite={false}
+                  blending={THREE.AdditiveBlending}
+                  toneMapped={false}
+                />
+              </points>
+
+              {/* Interactive HDR skill star nodes */}
+              {nodes.map((node, sIdx) => {
+                const isStarHovered =
+                  hoveredSkill !== null &&
+                  hoveredSkill.clusterIdx === cIdx &&
+                  hoveredSkill.skillIdx === sIdx
+
+                const linkedProjects = node.skill.projects ?? []
+
+                return (
+                  <group key={node.key} position={node.position}>
+                    <group
+                      ref={(el) => {
+                        starGroupRefs.current[node.key] = el
+                      }}
+                      scale={node.baseScale}
                     >
-                      <div
-                        className="w-max max-w-[240px] -translate-y-[42%] rounded-lg border bg-[#03050c]/96 px-3.5 py-2.5 text-center shadow-2xl backdrop-blur-md"
-                        style={{ borderColor: `${group.color}70` }}
+                      {/* Crisp HDR star core (selective bloom) */}
+                      <mesh geometry={resources.coreGeo} renderOrder={9}>
+                        <meshBasicMaterial
+                          ref={(el) => {
+                            coreMatRefs.current[node.key] = el
+                          }}
+                          color={node.hdrCoreColor}
+                          transparent
+                          opacity={0}
+                          toneMapped={false}
+                        />
+                      </mesh>
+
+                      {/* Soft additive corona halo */}
+                      <mesh geometry={resources.haloGeo} renderOrder={8}>
+                        <shaderMaterial
+                          ref={(el) => {
+                            haloMatRefs.current[node.key] = el
+                          }}
+                          uniforms={node.haloUniforms}
+                          vertexShader={haloVertexShader}
+                          fragmentShader={haloFragmentShader}
+                          transparent
+                          depthWrite={false}
+                          blending={THREE.AdditiveBlending}
+                          toneMapped={false}
+                        />
+                      </mesh>
+                    </group>
+
+                    {/* Soft invisible hover hitbox */}
+                    <mesh
+                      geometry={resources.hitGeo}
+                      material={resources.hitMat}
+                      onPointerOver={(e) => handleStarOver(e, cIdx, sIdx)}
+                      onPointerOut={handleStarOut}
+                      onClick={(e) => handleStarClick(e, cIdx, sIdx)}
+                    />
+
+                    {/* Crisp pure-white skill label cleanly below the star's bloom glow */}
+                    {labelsVisible && isGroupFocused && !isStarHovered && (
+                      <Html
+                        position={[0, node.labelOffsetY, 0]}
+                        center
+                        zIndexRange={[5, 0]}
+                        style={{ pointerEvents: 'none' }}
                       >
-                        <div className="flex items-center justify-center gap-1.5">
-                          <span
-                            aria-hidden="true"
-                            className="h-1.5 w-1.5 rounded-full"
-                            style={{ backgroundColor: group.color }}
-                          />
-                          <span className="text-xs font-semibold tracking-[0.04em] text-[#f8fafc]">
-                            {node.skill.name}
-                          </span>
+                        <div
+                          ref={(el) => {
+                            microLabelRefs.current[node.key] = el
+                          }}
+                          style={{ opacity: 0 }}
+                          className="whitespace-nowrap rounded-full bg-[#03050c]/55 px-2 py-0.5 text-[11px] font-medium tracking-[0.04em] text-[#f8fafc] drop-shadow-[0_2px_8px_rgba(3,5,12,0.98)] sm:text-[12.5px]"
+                        >
+                          {node.skill.name}
                         </div>
-                        <p className="mt-1 text-[11px] leading-snug text-slate-200">
-                          {node.skill.usedIn}
-                        </p>
-                      </div>
-                    </Html>
-                  )}
-                </group>
-              )
-            })}
-          </group>
-        )
-      })}
+                      </Html>
+                    )}
+
+                    {/* Floating hover card with clickable project pills */}
+                    {labelsVisible && isStarHovered && (
+                      <Html
+                        position={[0, Math.abs(node.labelOffsetY) + 0.16, 0]}
+                        center
+                        zIndexRange={[60, 0]}
+                        style={{ pointerEvents: 'auto' }}
+                      >
+                        <div
+                          onPointerEnter={clearHoverTimer}
+                          onPointerLeave={scheduleHoverClose}
+                          className="w-max max-w-[270px] -translate-y-[44%] rounded-xl border bg-[#03050c]/96 px-4 py-3 text-left shadow-2xl backdrop-blur-md"
+                          style={{ borderColor: `${group.color}70` }}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              aria-hidden="true"
+                              className="h-2 w-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: group.color }}
+                            />
+                            <span className="text-sm font-semibold tracking-[0.02em] text-[#f8fafc]">
+                              {node.skill.name}
+                            </span>
+                          </div>
+                          <p className="mt-1.5 text-[11.5px] leading-snug text-slate-300">
+                            {node.skill.usedIn}
+                          </p>
+
+                          {linkedProjects.length > 0 && (
+                            <div className="mt-2.5 flex flex-wrap gap-1.5 border-t border-slate-800/80 pt-2">
+                              {linkedProjects.map((proj) => (
+                                <button
+                                  key={proj.id}
+                                  type="button"
+                                  onClick={(e) =>
+                                    handleProjectPillClick(e, proj.id)
+                                  }
+                                  className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-[#38bdf8]/40 bg-[#081226]/90 px-2.5 py-0.5 text-[10.5px] font-medium text-[#bae6fd] transition-colors duration-150 hover:border-[#38bdf8] hover:bg-[#38bdf8]/20 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
+                                >
+                                  <span>{proj.title}</span>
+                                  <svg
+                                    width="10"
+                                    height="10"
+                                    viewBox="0 0 24 24"
+                                    fill="none"
+                                    stroke="currentColor"
+                                    strokeWidth="2"
+                                    strokeLinecap="round"
+                                    strokeLinejoin="round"
+                                    aria-hidden="true"
+                                  >
+                                    <path d="M5 12h14" />
+                                    <path d="m12 5 7 7-7 7" />
+                                  </svg>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </Html>
+                    )}
+                  </group>
+                )
+              })}
+            </group>
+          )
+        })}
       </group>
     </group>
   )

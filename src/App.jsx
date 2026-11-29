@@ -18,11 +18,13 @@ import Act4Scene from './components/act4/Act4Scene'
 import AboutPlanet from './components/act5/AboutPlanet'
 import FlightController from './components/act5/FlightController'
 import LocalSpaceField from './components/act5/LocalSpaceField'
+import ProjectWorlds from './components/act5/ProjectWorlds'
 import SkillsConstellations from './components/act5/SkillsConstellations'
 import StardustSystem from './components/shared/StardustSystem'
 import Act1Overlay from './components/ui/Act1Overlay'
 import Act3Overlay from './components/ui/Act3Overlay'
 import AboutOverlay from './components/ui/AboutOverlay'
+import ProjectsOverlay from './components/ui/ProjectsOverlay'
 import SkillsOverlay from './components/ui/SkillsOverlay'
 import TopNav from './components/ui/TopNav'
 import {
@@ -151,6 +153,12 @@ export default function App() {
         dpr={[1, 1.5]}
         gl={{ antialias: true, powerPreference: 'high-performance' }}
         camera={{ position: [0, 0, 6], fov: 45 }}
+        onPointerMissed={() => {
+          const state = usePortfolioStore.getState()
+          if (state.focusedConstellation !== null) {
+            state.setFocusedConstellation(null)
+          }
+        }}
       >
         <color attach="background" args={['#03050c']} />
 
@@ -172,6 +180,7 @@ export default function App() {
           <>
             <FlightController />
             <SkillsConstellations />
+            <ProjectWorlds />
           </>
         )}
 
@@ -185,6 +194,7 @@ export default function App() {
         <>
           <AboutOverlay />
           <SkillsOverlay />
+          <ProjectsOverlay />
         </>
       )}
     </div>

@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
   scrollProgressRef,
+  skillsFocusTargetRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import { createFlightCurves, SECTION_IDS } from './flightPath'
@@ -14,6 +15,7 @@ const FORWARD_SCRATCH = new THREE.Vector3()
 const RIGHT_SCRATCH = new THREE.Vector3()
 const UP_SCRATCH = new THREE.Vector3()
 const SCRATCH_MATRIX = new THREE.Matrix4()
+const ZERO_VEC = new THREE.Vector3(0, 0, 0)
 
 export default function FlightController() {
   const camera = useThree((state) => state.camera)
@@ -28,6 +30,8 @@ export default function FlightController() {
   const lastTouchYRef = useRef(null)
   const parallaxXRef = useRef(0)
   const parallaxYRef = useRef(0)
+  const focusCamOffsetRef = useRef(new THREE.Vector3())
+  const focusLookOffsetRef = useRef(new THREE.Vector3())
   const lastSectionIdxRef = useRef(0)
 
   // Initialize camera smoothly at Stop 0 (About) without snapping
@@ -123,7 +127,7 @@ export default function FlightController() {
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.1)
-    const { selectedPlanet } = usePortfolioStore.getState()
+    const { selectedPlanet, focusedConstellation } = usePortfolioStore.getState()
 
     // Pause camera flight updates when a project modal is open
     if (selectedPlanet !== null) return
@@ -137,6 +141,11 @@ export default function FlightController() {
     const u = THREE.MathUtils.clamp(scrollCurrentRef.current, 0, 1)
     scrollProgressRef.current = u
 
+    // Auto-clear constellation zoom when user scrolls away from Stop 1
+    if (focusedConstellation !== null && Math.abs(u - 0.25) > 0.09) {
+      usePortfolioStore.getState().setFocusedConstellation(null)
+    }
+
     // Update activeSection ONLY when the nearest stop index changes
     const nearestIdx = Math.min(
       SECTION_IDS.length - 1,
@@ -149,6 +158,56 @@ export default function FlightController() {
 
     cameraCurve.getPointAt(u, CAM_POS_SCRATCH)
     lookCurve.getPointAt(u, LOOK_AT_SCRATCH)
+
+    // Smoothly zoom/offset camera when a Skills constellation group is focused
+    const isSkillsFocus =
+      focusedConstellation !== null && Math.abs(u - 0.25) <= 0.09
+    const targetCamOff = isSkillsFocus
+      ? skillsFocusTargetRef.current.camOffset
+      : ZERO_VEC
+    const targetLookOff = isSkillsFocus
+      ? skillsFocusTargetRef.current.lookOffset
+      : ZERO_VEC
+
+    focusCamOffsetRef.current.x = THREE.MathUtils.damp(
+      focusCamOffsetRef.current.x,
+      targetCamOff.x,
+      5.2,
+      dt,
+    )
+    focusCamOffsetRef.current.y = THREE.MathUtils.damp(
+      focusCamOffsetRef.current.y,
+      targetCamOff.y,
+      5.2,
+      dt,
+    )
+    focusCamOffsetRef.current.z = THREE.MathUtils.damp(
+      focusCamOffsetRef.current.z,
+      targetCamOff.z,
+      5.2,
+      dt,
+    )
+    focusLookOffsetRef.current.x = THREE.MathUtils.damp(
+      focusLookOffsetRef.current.x,
+      targetLookOff.x,
+      5.2,
+      dt,
+    )
+    focusLookOffsetRef.current.y = THREE.MathUtils.damp(
+      focusLookOffsetRef.current.y,
+      targetLookOff.y,
+      5.2,
+      dt,
+    )
+    focusLookOffsetRef.current.z = THREE.MathUtils.damp(
+      focusLookOffsetRef.current.z,
+      targetLookOff.z,
+      5.2,
+      dt,
+    )
+
+    CAM_POS_SCRATCH.add(focusCamOffsetRef.current)
+    LOOK_AT_SCRATCH.add(focusLookOffsetRef.current)
 
     // Subtle weighty pointer parallax along camera basis
     parallaxXRef.current = THREE.MathUtils.damp(

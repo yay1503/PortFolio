@@ -25,10 +25,38 @@ export const portfolioData = {
       name: 'AI / ML & Languages',
       color: '#38bdf8',
       skills: [
-        { name: 'Python', weight: 1.75, usedIn: 'GPT From Scratch, Sentiment-Predictor, GENESIS' },
-        { name: 'PyTorch', weight: 1.8, usedIn: 'Character-level GPT, BiLSTM Emotion Classifier, Waveform GAN' },
-        { name: 'C', weight: 1.05, usedIn: 'DSA & low-level systems fundamentals' },
-        { name: 'C++', weight: 1.4, usedIn: 'DSA, algorithms & systems programming' },
+        {
+          name: 'Python',
+          weight: 1.75,
+          usedIn: 'GPT From Scratch, Sentiment-Predictor, GENESIS',
+          projects: [
+            { id: 'gpt-from-scratch', title: 'GPT From Scratch' },
+            { id: 'sentiment-predictor', title: 'Sentiment-Predictor' },
+            { id: 'genesis', title: 'GENESIS' },
+          ],
+        },
+        {
+          name: 'PyTorch',
+          weight: 1.8,
+          usedIn: 'Character-level GPT, BiLSTM Emotion Classifier, Waveform GAN',
+          projects: [
+            { id: 'gpt-from-scratch', title: 'GPT From Scratch' },
+            { id: 'sentiment-predictor', title: 'Sentiment-Predictor' },
+            { id: 'genesis', title: 'GENESIS' },
+          ],
+        },
+        {
+          name: 'C',
+          weight: 1.05,
+          usedIn: 'DSA & low-level systems fundamentals',
+          projects: [],
+        },
+        {
+          name: 'C++',
+          weight: 1.4,
+          usedIn: 'DSA, algorithms & systems programming',
+          projects: [],
+        },
       ],
     },
     {
@@ -36,10 +64,36 @@ export const portfolioData = {
       name: 'Web & Backend',
       color: '#a78bfa',
       skills: [
-        { name: 'React', weight: 1.7, usedIn: 'Frontend builds, interactive UIs & 3D Portfolio' },
-        { name: 'Node.js', weight: 1.7, usedIn: 'BackendBase video platform API & CHEIRON' },
-        { name: 'Express', weight: 1.45, usedIn: 'Express 5 REST APIs, JWT auth & middleware' },
-        { name: 'Git', weight: 1.2, usedIn: 'Version control across 21+ repositories' },
+        {
+          name: 'React',
+          weight: 1.7,
+          usedIn: 'Frontend builds, interactive UIs & 3D Portfolio',
+          projects: [{ id: 'cheiron', title: 'CHEIRON' }],
+        },
+        {
+          name: 'Node.js',
+          weight: 1.7,
+          usedIn: 'BackendBase video platform API & CHEIRON',
+          projects: [
+            { id: 'backendbase', title: 'BackendBase' },
+            { id: 'cheiron', title: 'CHEIRON' },
+          ],
+        },
+        {
+          name: 'Express',
+          weight: 1.45,
+          usedIn: 'Express 5 REST APIs, JWT auth & middleware',
+          projects: [{ id: 'backendbase', title: 'BackendBase' }],
+        },
+        {
+          name: 'Git',
+          weight: 1.2,
+          usedIn: 'Version control across 21+ repositories',
+          projects: [
+            { id: 'gpt-from-scratch', title: 'GPT From Scratch' },
+            { id: 'backendbase', title: 'BackendBase' },
+          ],
+        },
       ],
     },
     {
@@ -47,10 +101,30 @@ export const portfolioData = {
       name: 'Databases & Mobile',
       color: '#ff5e1a',
       skills: [
-        { name: 'MySQL', weight: 1.4, usedIn: 'Relational schema design & transactional queries' },
-        { name: 'PostgreSQL', weight: 1.55, usedIn: 'Relational data modeling & backend storage' },
-        { name: 'Dart', weight: 1.05, usedIn: 'My_Notes cross-platform app' },
-        { name: 'Flutter', weight: 1.25, usedIn: 'My_Notes mobile UI & state management' },
+        {
+          name: 'MySQL',
+          weight: 1.4,
+          usedIn: 'Relational schema design & transactional queries',
+          projects: [],
+        },
+        {
+          name: 'PostgreSQL',
+          weight: 1.55,
+          usedIn: 'Relational data modeling & backend storage',
+          projects: [],
+        },
+        {
+          name: 'Dart',
+          weight: 1.05,
+          usedIn: 'My_Notes cross-platform app',
+          projects: [{ id: 'my-notes', title: 'My_Notes' }],
+        },
+        {
+          name: 'Flutter',
+          weight: 1.25,
+          usedIn: 'My_Notes mobile UI & state management',
+          projects: [{ id: 'my-notes', title: 'My_Notes' }],
+        },
       ],
     },
   ],
