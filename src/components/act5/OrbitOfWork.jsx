@@ -86,7 +86,7 @@ const nebulaFragmentShader = /* glsl */ `
     vec3 electricBlue = vec3(0.220, 0.741, 0.973); // #38bdf8
     vec3 col = mix(violet, electricBlue, smoothstep(0.25, 0.82, warp.x));
 
-    float alpha = vignette * cloud * 0.16 * uOpacity;
+    float alpha = vignette * cloud * 0.24 * uOpacity;
     if (alpha <= 0.001) discard;
 
     gl_FragColor = vec4(col * alpha, alpha);
@@ -228,19 +228,45 @@ const starburstFragmentShader = /* glsl */ `
     float r = length(p);
     if (r >= 1.0) discard;
 
-    // 4-point crisp supernova diffraction spikes + soft radial core
-    float spikeH = exp(-abs(p.y) * 14.0) * exp(-abs(p.x) * 2.8);
-    float spikeV = exp(-abs(p.x) * 14.0) * exp(-abs(p.y) * 2.8);
-    float diagA = exp(-abs(p.x + p.y) * 16.0) * exp(-r * 3.8) * 0.45;
-    float diagB = exp(-abs(p.x - p.y) * 16.0) * exp(-r * 3.8) * 0.45;
-    float core = exp(-r * r * 14.0);
+    // Sharp, delicate 4-point star flare without thick halos
+    float spikeH = exp(-abs(p.y) * 26.0) * exp(-abs(p.x) * 3.0);
+    float spikeV = exp(-abs(p.x) * 26.0) * exp(-abs(p.y) * 3.0);
+    float diagA = exp(-abs(p.x + p.y) * 30.0) * exp(-r * 5.2) * 0.28;
+    float diagB = exp(-abs(p.x - p.y) * 30.0) * exp(-r * 5.2) * 0.28;
+    float core = exp(-r * r * 26.0);
 
-    float intensity = (core + spikeH + spikeV + diagA + diagB) * (0.75 + 1.45 * uBurst);
-    vec3 col = mix(vec3(0.35, 0.92, 1.65), vec3(2.45, 2.15, 1.65), core);
-    float alpha = clamp(intensity * (1.0 - smoothstep(0.65, 1.0, r)), 0.0, 1.0) * uOpacity;
+    float intensity = (core * 0.9 + spikeH + spikeV + diagA + diagB) * (0.72 + 1.25 * uBurst);
+    vec3 col = mix(vec3(0.32, 0.96, 1.85), vec3(2.35, 2.22, 1.85), core);
+    float alpha = clamp(intensity * (1.0 - smoothstep(0.68, 1.0, r)), 0.0, 1.0) * uOpacity;
     if (alpha <= 0.004) discard;
 
-    gl_FragColor = vec4(col * (1.0 + uBurst * 0.9), alpha);
+    gl_FragColor = vec4(col * (1.0 + uBurst * 0.75), alpha);
+  }
+`
+
+const todayHaloFragmentShader = /* glsl */ `
+  uniform float uOpacity;
+  uniform float uPulse;
+
+  varying vec2 vUv;
+
+  void main() {
+    if (uOpacity <= 0.004) discard;
+
+    vec2 p = (vUv - vec2(0.5)) * 2.0;
+    float r = length(p);
+    if (r >= 1.0) discard;
+
+    float inner = exp(-r * r * 18.0);
+    float outer = exp(-r * r * 6.5) * 0.45;
+    float falloff = (inner + outer) * (1.0 - smoothstep(0.52, 1.0, r));
+    if (falloff <= 0.004) discard;
+
+    vec3 coreTint = vec3(0.85, 1.55, 2.15);
+    vec3 electricHalo = vec3(0.22, 0.74, 1.25);
+    vec3 col = mix(electricHalo, coreTint, clamp(inner * 1.1, 0.0, 1.0));
+
+    gl_FragColor = vec4(col * uPulse, clamp(falloff * uOpacity * 0.68, 0.0, 1.0));
   }
 `
 
@@ -253,14 +279,15 @@ export default function OrbitOfWork() {
   const nebulaMatRef = useRef(null)
   const starMatRef = useRef(null)
   const streakMatRef = useRef(null)
+  const tickMatRef = useRef(null)
   const todayCoreRef = useRef(null)
   const todayCoreMatRef = useRef(null)
   const todayHaloMatRef = useRef(null)
   const burstGroupRef = useRef(null)
   const burstRayMatRef = useRef(null)
   const burstCoreMatRef = useRef(null)
-  const burstRingRef = useRef(null)
-  const burstRingMatRef = useRef(null)
+  const burstTickMatRef = useRef(null)
+  const peakLabelRef = useRef(null)
   const monthDomRefs = useRef([])
 
   const proximityOpacityRef = useRef(0)
@@ -384,50 +411,113 @@ export default function OrbitOfWork() {
     )
     streakGeo.computeBoundingSphere()
 
-    // Extract the 12 month labels along the outer spiral perimeter
-    const seenMonths = []
+    // Anchor each month label directly next to the first day of that month on the spiral + subtle leader ticks
+    const seenMonthDays = []
     const monthSet = new Set()
     for (let i = 0; i < totalDays; i++) {
       const m = days[i].monthLabel?.toUpperCase()
       if (m && !monthSet.has(m)) {
         monthSet.add(m)
-        seenMonths.push(m)
+        seenMonthDays.push({ label: m, dayIdx: i })
       }
     }
-    const monthAnchors = seenMonths.slice(0, 12).map((label, mIdx, arr) => {
-      const a = (mIdx / arr.length) * Math.PI * 2
-      const rMonth = R_OUTER + 0.68
-      return {
-        label,
-        position: [Math.cos(a) * rMonth, 0.08, Math.sin(a) * rMonth],
-      }
-    })
-
-    const nebulaGeo = new THREE.PlaneGeometry(20, 17.5)
-    const todayCoreGeo = new THREE.SphereGeometry(0.18, 24, 24)
-    const todayHaloGeo = new THREE.SphereGeometry(0.46, 24, 24)
-    const burstCoreGeo = new THREE.SphereGeometry(0.105, 16, 16)
-    const burstRayGeo = new THREE.PlaneGeometry(1.15, 1.15)
-    const burstRingGeo = new THREE.RingGeometry(0.16, 0.21, 48)
 
     const busiestPos =
       dayWorldCoords[busiestIdx] ?? new THREE.Vector3(0, 0, 0)
+    const busiestAngle =
+      (totalDays > 1 ? busiestIdx / (totalDays - 1) : 0) *
+      Math.PI *
+      2 *
+      SPIRAL_TURNS
+
+    const tickVerts = []
+    const monthAnchors = seenMonthDays.slice(0, 12).map(({ label, dayIdx }) => {
+      const progress = totalDays > 1 ? dayIdx / (totalDays - 1) : 0
+      const baseAngle = progress * Math.PI * 2 * SPIRAL_TURNS
+      // Offset the tick angle clockwise when a month start sits beside the busiest peak
+      const nearPeak = dayWorldCoords[dayIdx].distanceTo(busiestPos) < 0.75
+      const tickAngle = nearPeak ? baseAngle + 0.62 : baseAngle
+      const tickOuter = nearPeak ? 0.42 : 0.34
+      const labelDist = nearPeak ? 0.64 : 0.52
+      const dirX = Math.cos(tickAngle)
+      const dirZ = Math.sin(tickAngle)
+      const pt = dayWorldCoords[dayIdx]
+
+      tickVerts.push(
+        pt.x + dirX * 0.13,
+        pt.y,
+        pt.z + dirZ * 0.13,
+        pt.x + dirX * tickOuter,
+        pt.y + 0.02,
+        pt.z + dirZ * tickOuter,
+      )
+
+      return {
+        label,
+        position: [
+          pt.x + dirX * labelDist,
+          pt.y + 0.04,
+          pt.z + dirZ * labelDist,
+        ],
+      }
+    })
+
+    const tickGeo = new THREE.BufferGeometry()
+    tickGeo.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(tickVerts, 3),
+    )
+    tickGeo.computeBoundingSphere()
+
+    // Offset PEAK callout slightly outward & counter-clockwise from center glow and NOV
+    const peakAngle = busiestAngle - 0.56
+    const peakDirX = Math.cos(peakAngle)
+    const peakDirZ = Math.sin(peakAngle)
+    const peakLabelOffset = [
+      peakDirX * 0.66,
+      0.24,
+      peakDirZ * 0.66,
+    ]
+    const burstTickGeo = new THREE.BufferGeometry()
+    burstTickGeo.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(
+        [
+          peakDirX * 0.12,
+          0.02,
+          peakDirZ * 0.12,
+          peakDirX * 0.38,
+          0.14,
+          peakDirZ * 0.38,
+        ],
+        3,
+      ),
+    )
+    burstTickGeo.computeBoundingSphere()
+
+    const nebulaGeo = new THREE.PlaneGeometry(18, 15.5)
+    const todayCoreGeo = new THREE.SphereGeometry(0.13, 24, 24)
+    const todayHaloGeo = new THREE.PlaneGeometry(1.32, 1.32)
+    const burstCoreGeo = new THREE.SphereGeometry(0.075, 16, 16)
+    const burstRayGeo = new THREE.PlaneGeometry(0.92, 0.92)
 
     return {
       totalDays,
       maxCount,
       busiestIdx,
       busiestPos,
+      peakLabelOffset,
       cumulativeCounts,
       monthAnchors,
       starGeo,
       streakGeo,
+      tickGeo,
       nebulaGeo,
       todayCoreGeo,
       todayHaloGeo,
       burstCoreGeo,
       burstRayGeo,
-      burstRingGeo,
+      burstTickGeo,
       nebulaUniforms: { uTime: { value: 0 }, uOpacity: { value: 0 } },
       starUniforms: {
         uTime: { value: 0 },
@@ -444,10 +534,12 @@ export default function OrbitOfWork() {
         uOpacity: { value: 0 },
         uBurst: { value: 0 },
       },
-      todayCoreColor: new THREE.Color(1.45, 1.85, 2.35),
-      todayHaloColor: new THREE.Color(0.38, 0.88, 1.45),
-      burstCoreColor: new THREE.Color(2.4, 1.95, 1.25),
-      burstRingColor: new THREE.Color(0.65, 1.65, 2.45),
+      todayHaloUniforms: {
+        uOpacity: { value: 0 },
+        uPulse: { value: 1 },
+      },
+      todayCoreColor: new THREE.Color(0.88, 1.62, 2.28),
+      burstCoreColor: new THREE.Color(2.25, 2.05, 1.45),
     }
   }, [gl])
 
@@ -456,39 +548,43 @@ export default function OrbitOfWork() {
     const {
       starGeo,
       streakGeo,
+      tickGeo,
       nebulaGeo,
       todayCoreGeo,
       todayHaloGeo,
       burstCoreGeo,
       burstRayGeo,
-      burstRingGeo,
+      burstTickGeo,
     } = resources
     const nebulaMat = nebulaMatRef.current
     const starMat = starMatRef.current
     const streakMat = streakMatRef.current
+    const tickMat = tickMatRef.current
     const todayCoreMat = todayCoreMatRef.current
     const todayHaloMat = todayHaloMatRef.current
     const burstRayMat = burstRayMatRef.current
     const burstCoreMat = burstCoreMatRef.current
-    const burstRingMat = burstRingMatRef.current
+    const burstTickMat = burstTickMatRef.current
 
     return () => {
       starGeo.dispose()
       streakGeo.dispose()
+      tickGeo.dispose()
       nebulaGeo.dispose()
       todayCoreGeo.dispose()
       todayHaloGeo.dispose()
       burstCoreGeo.dispose()
       burstRayGeo.dispose()
-      burstRingGeo.dispose()
+      burstTickGeo.dispose()
       nebulaMat?.dispose()
       starMat?.dispose()
       streakMat?.dispose()
+      tickMat?.dispose()
       todayCoreMat?.dispose()
       todayHaloMat?.dispose()
       burstRayMat?.dispose()
       burstCoreMat?.dispose()
-      burstRingMat?.dispose()
+      burstTickMat?.dispose()
     }
   }, [resources])
 
@@ -517,7 +613,7 @@ export default function OrbitOfWork() {
     }
 
     if (spiralTiltRef.current) {
-      const responsiveScale = THREE.MathUtils.lerp(0.42, 1.0, desktopMix)
+      const responsiveScale = THREE.MathUtils.lerp(0.38, 0.82, desktopMix)
       spiralTiltRef.current.scale.setScalar(responsiveScale)
     }
 
@@ -601,8 +697,10 @@ export default function OrbitOfWork() {
       todayCoreMatRef.current.opacity = proximityOpacity * todayIgnition
     }
     if (todayHaloMatRef.current) {
-      todayHaloMatRef.current.opacity =
-        proximityOpacity * todayIgnition * (0.28 + 0.08 * Math.sin(time * 2.6))
+      todayHaloMatRef.current.uniforms.uOpacity.value =
+        proximityOpacity * todayIgnition
+      todayHaloMatRef.current.uniforms.uPulse.value =
+        0.92 + 0.16 * Math.sin(time * 2.6)
     }
 
     // Busiest day mini-supernova burst + expanding ring when ignition wave passes
@@ -636,27 +734,24 @@ export default function OrbitOfWork() {
     if (burstCoreMatRef.current) {
       burstCoreMatRef.current.opacity = proximityOpacity * busiestIgnited
     }
-
-    // Expanding ring: bursts once on ignition, then pulses subtly every ~3.8s
-    const ambientRingCycle =
-      burst.progress >= 1 ? (time * 0.26) % 1 : burst.progress
-    const ringAlpha =
-      busiestIgnited *
-      (1 - THREE.MathUtils.smoothstep(ambientRingCycle, 0.2, 1.0)) *
-      (burst.progress < 1 ? 0.95 : 0.42)
-    if (burstRingRef.current) {
-      burstRingRef.current.scale.setScalar(0.85 + ambientRingCycle * 3.4)
+    if (burstTickMatRef.current) {
+      burstTickMatRef.current.opacity = proximityOpacity * busiestIgnited * 0.48
     }
-    if (burstRingMatRef.current) {
-      burstRingMatRef.current.opacity = proximityOpacity * ringAlpha
+    if (peakLabelRef.current) {
+      peakLabelRef.current.style.opacity = String(
+        proximityOpacity * busiestIgnited * 0.92,
+      )
     }
 
-    // Fade outer month labels smoothly into place
+    // Fade month ticks and labels smoothly into place
     const labelsFade = THREE.MathUtils.clamp(replayIdx / 90, 0, 1)
+    if (tickMatRef.current) {
+      tickMatRef.current.opacity = proximityOpacity * labelsFade * 0.34
+    }
     for (let i = 0; i < monthDomRefs.current.length; i++) {
       const el = monthDomRefs.current[i]
       if (el) {
-        el.style.opacity = String(proximityOpacity * labelsFade * 0.72)
+        el.style.opacity = String(proximityOpacity * labelsFade * 0.82)
       }
     }
   })
@@ -688,7 +783,11 @@ export default function OrbitOfWork() {
       </mesh>
 
       {/* Tilted 365-Day Logarithmic Spiral Galaxy */}
-      <group ref={spiralTiltRef} rotation={[0.56, 0.08, -0.05]}>
+      <group
+        ref={spiralTiltRef}
+        position={[0, -0.35, 0]}
+        rotation={[0.56, 0.08, -0.05]}
+      >
         <group ref={spiralSpinRef}>
           {/* 365 daily stars (quiet indigo dust + scaled active HDR stars) */}
           <points geometry={resources.starGeo} renderOrder={7}>
@@ -718,7 +817,18 @@ export default function OrbitOfWork() {
             />
           </lineSegments>
 
-          {/* Busiest Day mini-supernova starburst + expanding ring */}
+          {/* Faint radial leader ticks connecting each month label to its first spiral day */}
+          <lineSegments geometry={resources.tickGeo} renderOrder={5}>
+            <lineBasicMaterial
+              ref={tickMatRef}
+              color="#94a3b8"
+              transparent
+              opacity={0}
+              depthWrite={false}
+            />
+          </lineSegments>
+
+          {/* Busiest Day delicate 4-point star flare + offset PEAK callout */}
           <group
             ref={burstGroupRef}
             position={resources.busiestPos}
@@ -750,26 +860,34 @@ export default function OrbitOfWork() {
                 toneMapped={false}
               />
             </mesh>
-            <mesh
-              ref={burstRingRef}
-              geometry={resources.burstRingGeo}
-              rotation={[-Math.PI / 2, 0, 0]}
-              renderOrder={8}
-            >
-              <meshBasicMaterial
-                ref={burstRingMatRef}
-                color={resources.burstRingColor}
+            <lineSegments geometry={resources.burstTickGeo} renderOrder={8}>
+              <lineBasicMaterial
+                ref={burstTickMatRef}
+                color="#bae6fd"
                 transparent
                 opacity={0}
                 depthWrite={false}
-                blending={THREE.AdditiveBlending}
-                side={THREE.DoubleSide}
-                toneMapped={false}
               />
-            </mesh>
+            </lineSegments>
+            {labelsVisible && (
+              <Html
+                position={resources.peakLabelOffset}
+                center
+                zIndexRange={[10, 0]}
+                style={{ pointerEvents: 'none' }}
+              >
+                <span
+                  ref={peakLabelRef}
+                  style={{ opacity: 0 }}
+                  className="pointer-events-none select-none whitespace-nowrap text-[9.5px] font-semibold uppercase tracking-[0.2em] text-[#bae6fd] drop-shadow-[0_1px_6px_rgba(3,5,12,0.98)]"
+                >
+                  PEAK: {githubActivity.busiestDay.count}
+                </span>
+              </Html>
+            )}
           </group>
 
-          {/* Today (Center Core): warm-white / electric-blue pulsing core */}
+          {/* Today (Center Core): crisp electric-blue pulsing core */}
           <group ref={todayCoreRef} position={[0, 0, 0]}>
             <mesh geometry={resources.todayCoreGeo} renderOrder={9}>
               <meshBasicMaterial
@@ -780,25 +898,31 @@ export default function OrbitOfWork() {
                 toneMapped={false}
               />
             </mesh>
-            <mesh geometry={resources.todayHaloGeo} renderOrder={8}>
-              <meshBasicMaterial
+            <mesh
+              geometry={resources.todayHaloGeo}
+              rotation={[-0.56, 0, 0]}
+              renderOrder={8}
+            >
+              <shaderMaterial
                 ref={todayHaloMatRef}
-                color={resources.todayHaloColor}
+                uniforms={resources.todayHaloUniforms}
+                vertexShader={starburstVertexShader}
+                fragmentShader={todayHaloFragmentShader}
                 transparent
-                opacity={0}
                 depthWrite={false}
                 blending={THREE.AdditiveBlending}
+                side={THREE.DoubleSide}
                 toneMapped={false}
               />
             </mesh>
             {labelsVisible && (
               <Html
-                position={[0, -0.48, 0]}
+                position={[0, -0.44, 0]}
                 center
                 zIndexRange={[10, 0]}
                 style={{ pointerEvents: 'none' }}
               >
-                <span className="pointer-events-none select-none text-[9.5px] font-semibold uppercase tracking-[0.26em] text-[#bae6fd]/90 drop-shadow-[0_1px_6px_rgba(3,5,12,0.98)]">
+                <span className="pointer-events-none select-none text-[9.5px] font-semibold uppercase tracking-[0.26em] text-[#38bdf8] drop-shadow-[0_1px_6px_rgba(3,5,12,0.98)]">
                   TODAY
                 </span>
               </Html>
