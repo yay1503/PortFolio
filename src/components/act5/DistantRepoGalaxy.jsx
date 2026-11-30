@@ -114,6 +114,7 @@ const gasDiscFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
   uniform float uHovered;
+  uniform float uCoreHovered;
 
   varying vec2 vUv;
 
@@ -169,18 +170,19 @@ const gasDiscFragmentShader = /* glsl */ `
     float dustLane = smoothstep(0.52, 0.92, dustPhase) * smoothstep(0.32, 0.78, fbmFine) * smoothstep(0.12, 0.82, r);
     float dustAttenuation = 1.0 - dustLane * 0.72;
 
-    float coreGlow = exp(-r * r * 15.0);
+    float coreDecay = mix(15.0, 9.2, uCoreHovered);
+    float coreGlow = exp(-r * r * coreDecay);
     float radialFade = exp(-r * r * 4.2) * (1.0 - smoothstep(0.42, 0.94, r));
 
     vec3 violet = vec3(0.486, 0.227, 0.929);       // #7c3aed
     vec3 electricBlue = vec3(0.220, 0.741, 0.973); // #38bdf8
-    vec3 warmCore = vec3(1.15, 0.96, 0.84);
+    vec3 warmCore = vec3(1.15, 0.96, 0.84) * (1.0 + uCoreHovered * 0.45);
 
     vec3 armColor = mix(violet, electricBlue, smoothstep(0.25, 0.78, fbmGas) * (1.0 - r * 0.45));
     vec3 col = mix(armColor, warmCore, coreGlow * 0.88);
 
-    float gasDensity = (coreGlow * 0.95 + armMask * fbmGas * 0.72 + fbmGas * 0.14) * radialFade * dustAttenuation;
-    float alpha = clamp(gasDensity * (0.48 + uHovered * 0.16) * uOpacity, 0.0, 1.0);
+    float gasDensity = (coreGlow * (0.95 + uCoreHovered * 0.65) + armMask * fbmGas * 0.72 + fbmGas * 0.14) * radialFade * dustAttenuation;
+    float alpha = clamp(gasDensity * (0.48 + uHovered * 0.16 + uCoreHovered * 0.18) * uOpacity, 0.0, 1.0);
     if (alpha <= 0.003) discard;
 
     gl_FragColor = vec4(col * (1.0 + uHovered * 0.22), alpha);
@@ -283,12 +285,16 @@ export default function DistantRepoGalaxy() {
   const starMatRef = useRef(null)
   const clusterMatRefs = useRef([])
   const clusterGroupRefs = useRef([])
+  const coreHaloRef = useRef(null)
+  const coreHaloMatRef = useRef(null)
   const closeTimerRef = useRef(null)
   const galaxyHoveredRef = useRef(false)
+  const coreHoveredRef = useRef(false)
   const hoveredRepoIdxRef = useRef(null)
 
   const [labelsVisible, setLabelsVisible] = useState(false)
   const labelsVisibleRef = useRef(false)
+  const [coreHovered, setCoreHovered] = useState(false)
   const setHoveredDistantRepo = usePortfolioStore(
     (state) => state.setHoveredDistantRepo,
   )
@@ -385,6 +391,8 @@ export default function DistantRepoGalaxy() {
 
     const gasDiscGeo = new THREE.PlaneGeometry(5.6, 5.6)
     const galaxyHitGeo = new THREE.CircleGeometry(2.75, 36)
+    const coreHitGeo = new THREE.SphereGeometry(0.46, 16, 16)
+    const coreHaloGeo = new THREE.PlaneGeometry(1.1, 1.1)
     const clusterBeaconGeo = new THREE.PlaneGeometry(0.68, 0.68)
     const clusterHitGeo = new THREE.SphereGeometry(0.32, 12, 12)
     const invisibleHitMat = new THREE.MeshBasicMaterial({
@@ -406,15 +414,24 @@ export default function DistantRepoGalaxy() {
       starGeo,
       gasDiscGeo,
       galaxyHitGeo,
+      coreHitGeo,
+      coreHaloGeo,
       clusterBeaconGeo,
       clusterHitGeo,
       invisibleHitMat,
       clusters,
       clusterUniforms,
+      coreHaloUniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+        uHovered: { value: 0 },
+        uPhase: { value: 0 },
+      },
       gasUniforms: {
         uTime: { value: 0 },
         uOpacity: { value: 0 },
         uHovered: { value: 0 },
+        uCoreHovered: { value: 0 },
       },
       starUniforms: {
         uTime: { value: 0 },
@@ -431,12 +448,15 @@ export default function DistantRepoGalaxy() {
       starGeo,
       gasDiscGeo,
       galaxyHitGeo,
+      coreHitGeo,
+      coreHaloGeo,
       clusterBeaconGeo,
       clusterHitGeo,
       invisibleHitMat,
     } = resources
     const gasMat = gasMatRef.current
     const starMat = starMatRef.current
+    const coreHaloMat = coreHaloMatRef.current
     const clusterMats = [...clusterMatRefs.current]
 
     return () => {
@@ -444,15 +464,18 @@ export default function DistantRepoGalaxy() {
       distantGalaxyHoverRef.current.cancelClose = null
       distantGalaxyHoverRef.current.scheduleClose = null
       setHoveredDistantRepo(null)
-      document.body.style.cursor = ''
+      document.body.style.cursor = 'auto'
       starGeo.dispose()
       gasDiscGeo.dispose()
       galaxyHitGeo.dispose()
+      coreHitGeo.dispose()
+      coreHaloGeo.dispose()
       clusterBeaconGeo.dispose()
       clusterHitGeo.dispose()
       invisibleHitMat.dispose()
       gasMat?.dispose()
       starMat?.dispose()
+      coreHaloMat?.dispose()
       for (const m of clusterMats) {
         m?.dispose()
       }
@@ -471,6 +494,10 @@ export default function DistantRepoGalaxy() {
       if (labelsVisibleRef.current) {
         labelsVisibleRef.current = false
         setLabelsVisible(false)
+      }
+      if (coreHoveredRef.current) {
+        coreHoveredRef.current = false
+        setCoreHovered(false)
       }
       if (hoveredRepoIdxRef.current !== null) {
         hoveredRepoIdxRef.current = null
@@ -495,6 +522,10 @@ export default function DistantRepoGalaxy() {
     }
 
     if (!shouldRender) {
+      if (coreHoveredRef.current) {
+        coreHoveredRef.current = false
+        setCoreHovered(false)
+      }
       if (hoveredRepoIdxRef.current !== null) {
         hoveredRepoIdxRef.current = null
         setHoveredDistantRepo(null)
@@ -515,13 +546,18 @@ export default function DistantRepoGalaxy() {
       anchorRef.current.position.set(posX, posY, zOffset)
     }
 
-    // Slow majestic rotation (slows cleanly when hovering so clusters stay easy to click)
-    const isHovering = hoveredRepoIdxRef.current !== null || galaxyHoveredRef.current
+    // Slow majestic rotation (slows cleanly when hovering so clusters/core stay easy to click)
+    const isCoreHovering = coreHoveredRef.current
+    const isHovering =
+      isCoreHovering ||
+      hoveredRepoIdxRef.current !== null ||
+      galaxyHoveredRef.current
     if (spinRef.current) {
       spinRef.current.rotation.y += dt * (isHovering ? 0.014 : 0.075)
     }
 
     const hoverTarget = isHovering ? 1 : 0
+    const coreTarget = isCoreHovering ? 1 : 0
     if (gasMatRef.current) {
       gasMatRef.current.uniforms.uTime.value = time
       gasMatRef.current.uniforms.uOpacity.value = proximityOpacity
@@ -531,6 +567,37 @@ export default function DistantRepoGalaxy() {
         7,
         dt,
       )
+      gasMatRef.current.uniforms.uCoreHovered.value = THREE.MathUtils.damp(
+        gasMatRef.current.uniforms.uCoreHovered.value,
+        coreTarget,
+        8,
+        dt,
+      )
+    }
+
+    if (coreHaloMatRef.current) {
+      coreHaloMatRef.current.uniforms.uTime.value = time
+      coreHaloMatRef.current.uniforms.uOpacity.value = THREE.MathUtils.damp(
+        coreHaloMatRef.current.uniforms.uOpacity.value,
+        proximityOpacity * (isCoreHovering ? 0.92 : 0.25),
+        8,
+        dt,
+      )
+      coreHaloMatRef.current.uniforms.uHovered.value = THREE.MathUtils.damp(
+        coreHaloMatRef.current.uniforms.uHovered.value,
+        coreTarget,
+        8,
+        dt,
+      )
+    }
+    if (coreHaloRef.current) {
+      const coreScale = THREE.MathUtils.damp(
+        coreHaloRef.current.scale.x,
+        isCoreHovering ? 1.28 : 1.0,
+        8,
+        dt,
+      )
+      coreHaloRef.current.scale.setScalar(coreScale)
     }
 
     if (starMatRef.current) {
@@ -589,8 +656,48 @@ export default function DistantRepoGalaxy() {
         hoveredRepoIdxRef.current = null
         setHoveredDistantRepo(null)
       }
-      document.body.style.cursor = ''
+      document.body.style.cursor = 'auto'
     }, 550)
+  }
+
+  const handleCoreHover = (event) => {
+    const { activeSection, selectedPlanet } = usePortfolioStore.getState()
+    if (activeSection !== 'activity' || selectedPlanet !== null) return
+
+    event.stopPropagation()
+    cancelCloseTimer()
+    if (!coreHoveredRef.current) {
+      coreHoveredRef.current = true
+      setCoreHovered(true)
+      spaceAudio.playChime(720, 0.25)
+    }
+    if (hoveredRepoIdxRef.current !== null) {
+      hoveredRepoIdxRef.current = null
+      setHoveredDistantRepo(null)
+    }
+    document.body.style.cursor = 'pointer'
+  }
+
+  const handleCoreOut = (event) => {
+    event?.stopPropagation?.()
+    if (coreHoveredRef.current) {
+      coreHoveredRef.current = false
+      setCoreHovered(false)
+    }
+    document.body.style.cursor = 'auto'
+  }
+
+  const handleCoreClick = (event) => {
+    const { activeSection, selectedPlanet } = usePortfolioStore.getState()
+    if (activeSection !== 'activity' || selectedPlanet !== null) return
+
+    event.stopPropagation()
+    spaceAudio.playChime(720, 0.25)
+    window.open(
+      'https://github.com/yay1503?tab=repositories',
+      '_blank',
+      'noopener,noreferrer',
+    )
   }
 
   const selectCluster = (idx) => {
@@ -660,6 +767,8 @@ export default function DistantRepoGalaxy() {
     window.open(repo.url, '_blank', 'noopener,noreferrer')
   }
 
+  const repoCountLabel = `${Math.max(21, (githubActivity.otherRepos?.length ?? 18) + 3)}+`
+
   return (
     <group
       ref={rootRef}
@@ -704,6 +813,36 @@ export default function DistantRepoGalaxy() {
                 toneMapped={false}
               />
             </points>
+
+            {/* Central luminous core glow & interactive spherical core hitbox */}
+            <mesh
+              ref={coreHaloRef}
+              geometry={resources.coreHaloGeo}
+              rotation={[-0.88, 0, 0]}
+              renderOrder={5}
+            >
+              <shaderMaterial
+                ref={coreHaloMatRef}
+                uniforms={resources.coreHaloUniforms}
+                vertexShader={clusterBeaconVertexShader}
+                fragmentShader={clusterBeaconFragmentShader}
+                transparent
+                depthWrite={false}
+                blending={THREE.AdditiveBlending}
+                side={THREE.DoubleSide}
+                toneMapped={false}
+              />
+            </mesh>
+
+            <mesh
+              geometry={resources.coreHitGeo}
+              material={resources.invisibleHitMat}
+              onPointerOver={handleCoreHover}
+              onPointerMove={handleCoreHover}
+              onPointerOut={handleCoreOut}
+              onClick={handleCoreClick}
+              renderOrder={8}
+            />
 
             {/* Broad galaxy hit proxy for hovering anywhere on the spiral arms */}
             <mesh
@@ -763,6 +902,20 @@ export default function DistantRepoGalaxy() {
           </group>
         </group>
 
+        {/* Crisp floating core tooltip when hovering galaxy core */}
+        {labelsVisible && coreHovered && (
+          <Html
+            position={[0, 0.85, 0]}
+            center
+            zIndexRange={[35, 0]}
+            style={{ pointerEvents: 'none' }}
+          >
+            <div className="pointer-events-none select-none whitespace-nowrap rounded-lg border border-[#38bdf8]/45 bg-[#03050c]/92 px-3 py-1.5 text-[11px] font-medium tracking-[0.04em] text-[#bae6fd] shadow-[0_6px_24px_rgba(3,5,12,0.9)] backdrop-blur-md">
+              All Public Repositories ({repoCountLabel}) ↗
+            </div>
+          </Html>
+        )}
+
         {/* Subtle label anchoring the distant galaxy in the upper-right sky */}
         {labelsVisible && (
           <Html
@@ -773,12 +926,28 @@ export default function DistantRepoGalaxy() {
           >
             <button
               type="button"
-              onMouseEnter={() => selectCluster(hoveredRepoIdxRef.current ?? 0)}
+              onMouseEnter={() => {
+                if (!coreHoveredRef.current) {
+                  selectCluster(hoveredRepoIdxRef.current ?? 0)
+                }
+              }}
               onMouseLeave={scheduleClose}
-              onClick={() => selectCluster(hoveredRepoIdxRef.current ?? 0)}
-              className="cursor-pointer select-none whitespace-nowrap rounded-full border border-slate-200/15 bg-[#03050c]/75 px-2.5 py-0.5 text-[9.5px] font-medium uppercase tracking-[0.22em] text-slate-300/85 backdrop-blur-md transition-colors hover:border-[#38bdf8]/50 hover:text-[#38bdf8]"
+              onClick={() => {
+                if (coreHoveredRef.current) {
+                  handleCoreClick({ stopPropagation: () => {} })
+                } else {
+                  selectCluster(hoveredRepoIdxRef.current ?? 0)
+                }
+              }}
+              className={`cursor-pointer select-none whitespace-nowrap rounded-full border bg-[#03050c]/75 px-2.5 py-0.5 text-[9.5px] font-medium uppercase tracking-[0.22em] backdrop-blur-md transition-colors ${
+                coreHovered
+                  ? 'border-[#38bdf8]/60 text-[#bae6fd]'
+                  : 'border-slate-200/15 text-slate-300/85 hover:border-[#38bdf8]/50 hover:text-[#38bdf8]'
+              }`}
             >
-              More Repos Galaxy · {resources.clusters.length} Clusters
+              {coreHovered
+                ? 'CLICK CORE FOR ALL PUBLIC REPOS ↗'
+                : `More Repos Galaxy · ${resources.clusters.length} Clusters`}
             </button>
           </Html>
         )}
