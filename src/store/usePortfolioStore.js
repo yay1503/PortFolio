@@ -31,6 +31,13 @@ export const skillsFocusTargetRef = {
   },
 }
 
+export const activityCounterRef = {
+  current: {
+    count: 0,
+    replaying: false,
+  },
+}
+
 export const usePortfolioStore = create((set) => ({
   act: 1,
   isHolding: false,

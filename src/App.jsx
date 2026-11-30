@@ -18,12 +18,14 @@ import Act4Scene from './components/act4/Act4Scene'
 import AboutPlanet from './components/act5/AboutPlanet'
 import FlightController from './components/act5/FlightController'
 import LocalSpaceField from './components/act5/LocalSpaceField'
+import OrbitOfWork from './components/act5/OrbitOfWork'
 import ProjectWorlds from './components/act5/ProjectWorlds'
 import SkillsConstellations from './components/act5/SkillsConstellations'
 import StardustSystem from './components/shared/StardustSystem'
 import Act1Overlay from './components/ui/Act1Overlay'
 import Act3Overlay from './components/ui/Act3Overlay'
 import AboutOverlay from './components/ui/AboutOverlay'
+import ActivityOverlay from './components/ui/ActivityOverlay'
 import ProjectsOverlay from './components/ui/ProjectsOverlay'
 import SkillsOverlay from './components/ui/SkillsOverlay'
 import TopNav from './components/ui/TopNav'
@@ -181,6 +183,7 @@ export default function App() {
             <FlightController />
             <SkillsConstellations />
             <ProjectWorlds />
+            <OrbitOfWork />
           </>
         )}
 
@@ -195,6 +198,7 @@ export default function App() {
           <AboutOverlay />
           <SkillsOverlay />
           <ProjectsOverlay />
+          <ActivityOverlay />
         </>
       )}
     </div>
