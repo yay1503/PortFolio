@@ -2,18 +2,59 @@ import { useEffect, useRef, useState } from 'react'
 import githubActivity from '../../data/githubActivity.json'
 import {
   activityCounterRef,
+  activityScrubRef,
   scrollProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
+import { spaceAudio } from '../../utils/spaceAudio'
+import MobileActivitySpiral from './MobileActivitySpiral'
+
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+]
+
+function formatShortDate(isoDate) {
+  if (!isoDate) return ''
+  const parts = isoDate.split('-').map(Number)
+  if (parts.length !== 3) return isoDate
+  const [y, m, d] = parts
+  const mon = SHORT_MONTHS[(m || 1) - 1] ?? ''
+  return `${mon} ${d}, ${y}`
+}
 
 export default function ActivityOverlay() {
   const activeSection = usePortfolioStore((state) => state.activeSection)
   const selectedPlanet = usePortfolioStore((state) => state.selectedPlanet)
+  const focusedActivityMonth = usePortfolioStore(
+    (state) => state.focusedActivityMonth,
+  )
+  const setFocusedActivityMonth = usePortfolioStore(
+    (state) => state.setFocusedActivityMonth,
+  )
 
   const [entered, setEntered] = useState(false)
-  const headerRef = useRef(null)
-  const legendRef = useRef(null)
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+  )
+  const [mobileScrub, setMobileScrub] = useState(1)
+
+  const hudWrapRef = useRef(null)
   const counterValueRef = useRef(null)
+  const sliderInputRef = useRef(null)
+  const sliderFillRef = useRef(null)
+  const sliderThumbRef = useRef(null)
+  const scrubDateRef = useRef(null)
 
   const isActivityActive =
     activeSection === 'activity' && selectedPlanet === null
@@ -22,6 +63,25 @@ export default function ActivityOverlay() {
     const raf = requestAnimationFrame(() => setEntered(true))
     return () => cancelAnimationFrame(raf)
   }, [])
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)')
+    const syncViewport = () => setIsMobile(mq.matches)
+    syncViewport()
+    mq.addEventListener('change', syncViewport)
+    return () => mq.removeEventListener('change', syncViewport)
+  }, [])
+
+  useEffect(() => {
+    if (!focusedActivityMonth) return undefined
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setFocusedActivityMonth(null)
+      }
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [focusedActivityMonth, setFocusedActivityMonth])
 
   useEffect(() => {
     let rafId = 0
@@ -33,17 +93,33 @@ export default function ActivityOverlay() {
           ? 1
           : Math.max(0, Math.min(1, 1 - (dist - 0.08) / 0.055))
 
-      if (headerRef.current) {
-        headerRef.current.style.opacity = String(fade)
-      }
-      if (legendRef.current) {
-        legendRef.current.style.opacity = String(fade)
+      if (hudWrapRef.current) {
+        hudWrapRef.current.style.opacity = String(fade)
       }
 
       if (counterValueRef.current) {
         counterValueRef.current.textContent = String(
           activityCounterRef.current.count,
         )
+      }
+
+      const pct = Math.round(
+        Math.max(0, Math.min(1, activityScrubRef.current.progress)) * 100,
+      )
+      if (sliderInputRef.current && !activityScrubRef.current.active) {
+        sliderInputRef.current.value = String(pct)
+      }
+      if (sliderFillRef.current) {
+        sliderFillRef.current.style.width = `${pct}%`
+      }
+      if (sliderThumbRef.current) {
+        sliderThumbRef.current.style.left = `${pct}%`
+      }
+      if (scrubDateRef.current) {
+        const currentIso = activityCounterRef.current.currentDate
+        scrubDateRef.current.textContent = currentIso
+          ? `${formatShortDate(currentIso)} · ${pct}%`
+          : `${pct}%`
       }
 
       rafId = requestAnimationFrame(syncHud)
@@ -55,109 +131,187 @@ export default function ActivityOverlay() {
 
   const showOverlay = entered && isActivityActive
 
+  const handleScrubInput = (event) => {
+    const pct = Number(event.target.value)
+    const nextProgress = Math.max(0, Math.min(1, pct / 100))
+    activityScrubRef.current.active = true
+    activityScrubRef.current.progress = nextProgress
+    if (sliderFillRef.current) {
+      sliderFillRef.current.style.width = `${pct}%`
+    }
+    if (sliderThumbRef.current) {
+      sliderThumbRef.current.style.left = `${pct}%`
+    }
+  }
+
+  const handleResetView = () => {
+    spaceAudio.playChime(440, 0.25)
+    setFocusedActivityMonth(null)
+  }
+
+  const stopHudPropagation = (event) => {
+    event.stopPropagation()
+  }
+
   return (
     <div
       aria-hidden={!isActivityActive}
-      className={`pointer-events-none fixed inset-x-0 top-0 z-10 select-none transition-opacity duration-500 ease-out ${
+      className={`pointer-events-none fixed inset-0 z-10 select-none transition-opacity duration-500 ease-out ${
         showOverlay ? 'opacity-100' : 'opacity-0'
       }`}
     >
-      <div
-        ref={headerRef}
-        className="mx-auto flex max-w-2xl flex-col items-center px-4 pt-28 text-center md:pt-[6.75rem]"
-      >
-        <p className="text-[10px] font-medium uppercase tracking-[0.32em] text-[#38bdf8] sm:text-[11px]">
-          04 / ORBIT OF WORK
-        </p>
+      {isMobile ? (
+        isActivityActive && (
+          <MobileActivitySpiral
+            scrubProgress={mobileScrub}
+            onScrubChange={setMobileScrub}
+          />
+        )
+      ) : (
+        <div ref={hudWrapRef} className="relative h-full w-full">
+          {/* Top-left editorial header */}
+          <div className="fixed top-20 left-6 sm:top-24 sm:left-9">
+            <p className="text-[10px] font-medium uppercase tracking-[0.32em] text-[#38bdf8] sm:text-[11px]">
+              04 / ACTIVITY
+            </p>
+            <h2 className="mt-1.5 text-xl font-semibold tracking-[-0.02em] text-[#f8fafc] drop-shadow-[0_2px_14px_rgba(3,5,12,0.95)] sm:text-2xl">
+              Orbit of Work — 365 days of commits
+            </h2>
+            <p className="mt-1 text-[11px] tracking-[0.06em] text-slate-300/80">
+              Drag spiral to tilt · Hover stars for exact count · Click a month
+              to zoom
+            </p>
 
-        <div className="mt-1.5 flex items-baseline gap-2.5">
-          <span
-            ref={counterValueRef}
-            className="text-2xl font-semibold tabular-nums tracking-[-0.02em] text-[#f8fafc] drop-shadow-[0_2px_12px_rgba(3,5,12,0.95)] sm:text-3xl"
-          >
-            0
-          </span>
-          <span className="text-[11px] font-normal uppercase tracking-[0.22em] text-slate-200/90">
-            contributions in the last year
-          </span>
-        </div>
-
-        <p className="mt-1.5 text-[11px] tracking-[0.06em] text-slate-300/80">
-          365 days of GitHub activity · Outer edge: 1 year ago → Center: Today
-        </p>
-      </div>
-
-      {/* Minimal Bottom-Left Visual Key */}
-      <div
-        ref={legendRef}
-        className="fixed bottom-6 left-6 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] tracking-[0.08em] text-slate-300/85 sm:bottom-8 sm:left-9"
-      >
-        <span className="inline-flex items-center gap-1.5">
-          <svg
-            width="6"
-            height="6"
-            viewBox="0 0 6 6"
-            aria-hidden="true"
-            className="text-slate-500"
-          >
-            <circle cx="3" cy="3" r="2" fill="currentColor" />
-          </svg>
-          <span>Quiet day</span>
-        </span>
-        <span aria-hidden="true" className="text-slate-600">
-          |
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <svg
-            width="10"
-            height="10"
-            viewBox="0 0 12 12"
-            aria-hidden="true"
-            className="text-[#38bdf8]"
-          >
-            <path
-              d="M6 0.5L7.1 4.9L11.5 6L7.1 7.1L6 11.5L4.9 7.1L0.5 6L4.9 4.9L6 0.5Z"
-              fill="currentColor"
-            />
-          </svg>
-          <span>Active commit day</span>
-        </span>
-        <span aria-hidden="true" className="text-slate-600">
-          |
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <svg
-            width="14"
-            height="4"
-            viewBox="0 0 14 4"
-            aria-hidden="true"
-          >
-            <defs>
-              <linearGradient
-                id="streakKeyGrad"
-                gradientUnits="userSpaceOnUse"
-                x1="0"
-                y1="2"
-                x2="14"
-                y2="2"
+            {focusedActivityMonth !== null && (
+              <button
+                type="button"
+                onClick={handleResetView}
+                onPointerDown={stopHudPropagation}
+                className="pointer-events-auto mt-3 inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#38bdf8]/45 bg-[#03050c]/85 px-3.5 py-1.5 text-[11px] font-medium uppercase tracking-[0.18em] text-[#bae6fd] backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
               >
-                <stop offset="0%" stopColor="#7c3aed" />
-                <stop offset="100%" stopColor="#38bdf8" />
-              </linearGradient>
-            </defs>
-            <line
-              x1="0"
-              y1="2"
-              x2="14"
-              y2="2"
-              stroke="url(#streakKeyGrad)"
-              strokeWidth="1.6"
-              strokeLinecap="round"
-            />
-          </svg>
-          <span>Streak</span>
-        </span>
-      </div>
+                <span>← Reset view</span>
+                <span className="text-slate-500">·</span>
+                <span className="text-[#38bdf8]">{focusedActivityMonth}</span>
+              </button>
+            )}
+          </div>
+
+          {/* Bottom editorial HUD bar: stats card (left), time scrubber (center), GitHub link (right) */}
+          <div className="pointer-events-none fixed inset-x-0 bottom-6 grid grid-cols-[1fr_auto_1fr] items-end gap-4 px-6 sm:bottom-8 sm:px-9">
+            {/* Bottom-left compact glass stats card */}
+            <aside
+              aria-label="GitHub activity summary"
+              className="pointer-events-auto justify-self-start rounded-xl border border-slate-200/12 bg-[#03050c]/78 px-4 py-3 backdrop-blur-md"
+              onPointerDown={stopHudPropagation}
+            >
+              <div className="flex items-center gap-4 lg:gap-5">
+                <div>
+                  <p className="text-[9px] font-medium uppercase tracking-[0.2em] text-slate-400">
+                    Total
+                  </p>
+                  <p
+                    ref={counterValueRef}
+                    className="mt-0.5 text-lg font-semibold tabular-nums tracking-[-0.02em] text-[#f8fafc]"
+                  >
+                    0
+                  </p>
+                </div>
+                <div className="h-7 w-px bg-slate-200/10" aria-hidden="true" />
+                <div>
+                  <p className="text-[9px] font-medium uppercase tracking-[0.2em] text-slate-400">
+                    Busiest Day
+                  </p>
+                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#38bdf8]">
+                    {githubActivity.busiestDay.count}{' '}
+                    <span className="text-[11px] font-normal text-slate-300/80">
+                      ({formatShortDate(githubActivity.busiestDay.date)})
+                    </span>
+                  </p>
+                </div>
+                <div className="h-7 w-px bg-slate-200/10" aria-hidden="true" />
+                <div>
+                  <p className="text-[9px] font-medium uppercase tracking-[0.2em] text-slate-400">
+                    Longest Streak
+                  </p>
+                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#f8fafc]">
+                    {githubActivity.longestStreak}d
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-2.5 flex items-center gap-3 border-t border-slate-200/10 pt-2 text-[10px] tracking-[0.06em] text-slate-400">
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
+                  Quiet day
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-1.5 w-1.5 rounded-full bg-[#38bdf8]" />
+                  Active commit day
+                </span>
+                <span className="inline-flex items-center gap-1.5">
+                  <span className="h-0.5 w-3 rounded-full bg-gradient-to-r from-[#7c3aed] to-[#38bdf8]" />
+                  Streak
+                </span>
+              </div>
+            </aside>
+
+            {/* Bottom-center sleek Time Scrubber Slider */}
+            <div
+              onPointerDown={stopHudPropagation}
+              onWheel={stopHudPropagation}
+              className="pointer-events-auto w-[240px] justify-self-center rounded-xl border border-slate-200/12 bg-[#03050c]/78 px-4 py-2.5 backdrop-blur-md lg:w-[320px]"
+            >
+              <div className="mb-1.5 flex items-center justify-between text-[10px] uppercase tracking-[0.18em]">
+                <span className="text-slate-400">Year Scrubber</span>
+                <span
+                  ref={scrubDateRef}
+                  className="font-medium tabular-nums text-[#bae6fd]"
+                >
+                  100%
+                </span>
+              </div>
+              <div className="relative flex h-4 items-center">
+                <div className="h-[3px] w-full overflow-hidden rounded-full bg-slate-700/60">
+                  <div
+                    ref={sliderFillRef}
+                    className="h-full bg-gradient-to-r from-[#7c3aed] to-[#38bdf8]"
+                    style={{ width: '100%' }}
+                  />
+                </div>
+                <div
+                  ref={sliderThumbRef}
+                  aria-hidden="true"
+                  className="pointer-events-none absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border border-[#e0f2fe] bg-[#38bdf8] shadow-[0_0_10px_rgba(56,189,248,0.85)]"
+                  style={{ left: '100%' }}
+                />
+                <input
+                  ref={sliderInputRef}
+                  type="range"
+                  min="0"
+                  max="100"
+                  defaultValue="100"
+                  aria-label="Scrub 365 days of GitHub activity"
+                  onInput={handleScrubInput}
+                  onChange={handleScrubInput}
+                  className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+                />
+              </div>
+            </div>
+
+            {/* Bottom-right external GitHub profile link */}
+            <a
+              href="https://github.com/yay1503"
+              target="_blank"
+              rel="noopener noreferrer"
+              onPointerDown={stopHudPropagation}
+              className="pointer-events-auto inline-flex justify-self-end items-center gap-1.5 rounded-full border border-slate-200/15 bg-[#03050c]/78 px-4 py-2 text-[11px] font-medium uppercase tracking-[0.18em] text-slate-200 backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8]/60 hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
+            >
+              <span>View on GitHub</span>
+              <span aria-hidden="true">↗</span>
+            </a>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

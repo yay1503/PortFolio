@@ -35,6 +35,21 @@ export const activityCounterRef = {
   current: {
     count: 0,
     replaying: false,
+    currentDate: '',
+  },
+}
+
+export const activityScrubRef = {
+  current: {
+    active: false,
+    progress: 1,
+  },
+}
+
+export const activityFocusTargetRef = {
+  current: {
+    camOffset: new THREE.Vector3(),
+    lookOffset: new THREE.Vector3(),
   },
 }
 
@@ -51,6 +66,7 @@ export const usePortfolioStore = create((set) => ({
   selectedPlanet: null,
   pendingPlanetId: null,
   focusedConstellation: null,
+  focusedActivityMonth: null,
 
   setAct: (act) => {
     if (act === 4) {
@@ -59,6 +75,10 @@ export const usePortfolioStore = create((set) => ({
       scrollProgressRef.current = 0
       skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
       skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
+      activityFocusTargetRef.current.camOffset.set(0, 0, 0)
+      activityFocusTargetRef.current.lookOffset.set(0, 0, 0)
+      activityScrubRef.current.active = false
+      activityScrubRef.current.progress = 1
       set({
         act: 4,
         journeyPhase: 'departure',
@@ -68,6 +88,7 @@ export const usePortfolioStore = create((set) => ({
         selectedPlanet: null,
         pendingPlanetId: null,
         focusedConstellation: null,
+        focusedActivityMonth: null,
       })
       return
     }
@@ -75,11 +96,16 @@ export const usePortfolioStore = create((set) => ({
       scrollProgressRef.current = 0
       skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
       skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
+      activityFocusTargetRef.current.camOffset.set(0, 0, 0)
+      activityFocusTargetRef.current.lookOffset.set(0, 0, 0)
+      activityScrubRef.current.active = false
+      activityScrubRef.current.progress = 1
       set({
         act: 5,
         showTopNav: true,
         activeSection: 'about',
         focusedConstellation: null,
+        focusedActivityMonth: null,
       })
       return
     }
@@ -96,16 +122,21 @@ export const usePortfolioStore = create((set) => ({
     set({
       targetScrollProgress:
         progress === null ? null : Math.max(0, Math.min(1, progress)),
-      ...(progress !== null ? { focusedConstellation: null } : {}),
+      ...(progress !== null
+        ? { focusedConstellation: null, focusedActivityMonth: null }
+        : {}),
     }),
   setSelectedPlanet: (selectedPlanet) => set({ selectedPlanet }),
   setPendingPlanetId: (pendingPlanetId) => set({ pendingPlanetId }),
   setFocusedConstellation: (focusedConstellation) =>
     set({ focusedConstellation }),
+  setFocusedActivityMonth: (focusedActivityMonth) =>
+    set({ focusedActivityMonth }),
   flyToProject: (projectId) =>
     set({
       pendingPlanetId: projectId,
       focusedConstellation: null,
+      focusedActivityMonth: null,
       targetScrollProgress: 0.5,
     }),
   toggleMuted: () =>

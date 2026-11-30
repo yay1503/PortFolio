@@ -5,9 +5,12 @@ import * as THREE from 'three'
 import githubActivity from '../../data/githubActivity.json'
 import {
   activityCounterRef,
+  activityFocusTargetRef,
+  activityScrubRef,
   scrollProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
+import { spaceAudio } from '../../utils/spaceAudio'
 import { createFlightCurves, PORTFOLIO_STOPS } from './flightPath'
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
@@ -15,6 +18,31 @@ const SPIRAL_TURNS = 3.0
 const R_OUTER = 6.2
 const R_INNER = 0.52
 const REPLAY_DURATION = 2.2
+const SHORT_MONTHS = [
+  'Jan',
+  'Feb',
+  'Mar',
+  'Apr',
+  'May',
+  'Jun',
+  'Jul',
+  'Aug',
+  'Sep',
+  'Oct',
+  'Nov',
+  'Dec',
+]
+const LOCAL_PT_SCRATCH = new THREE.Vector3()
+const WORLD_PT_SCRATCH = new THREE.Vector3()
+const DELTA_SCRATCH = new THREE.Vector3()
+const VIEW_DIR_SCRATCH = new THREE.Vector3()
+
+function formatActivityDate(isoDate) {
+  if (!isoDate) return ''
+  const [y, m, d] = isoDate.split('-').map(Number)
+  const mon = SHORT_MONTHS[(m || 1) - 1] ?? ''
+  return `${mon} ${d}, ${y}`
+}
 
 function createSeededRandom(seed) {
   let state = seed >>> 0
@@ -97,6 +125,7 @@ const spiralStarVertexShader = /* glsl */ `
   uniform float uTime;
   uniform float uPixelRatio;
   uniform float uReplayIndex;
+  uniform float uHoveredIndex;
 
   attribute float aCount;
   attribute float aDayIndex;
@@ -107,22 +136,25 @@ const spiralStarVertexShader = /* glsl */ `
   varying float vLit;
   varying float vFlash;
   varying float vTwinkle;
+  varying float vHovered;
 
   void main() {
     float lit = smoothstep(aDayIndex - 2.5, aDayIndex + 0.5, uReplayIndex);
     float flash = exp(-pow((uReplayIndex - aDayIndex) * 0.42, 2.0)) * step(0.5, aCount);
+    float hovered = uHoveredIndex >= -0.5 ? 1.0 - step(0.5, abs(aDayIndex - uHoveredIndex)) : 0.0;
 
     vCount = aCount;
     vLit = lit;
     vFlash = flash;
+    vHovered = hovered;
     vTwinkle = 0.9 + 0.1 * sin(uTime * 2.1 + aPhase);
 
     vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
     float depth = max(-mvPosition.z, 1.0);
 
-    float popScale = 1.0 + flash * 0.85;
+    float popScale = 1.0 + flash * 0.85 + hovered * 1.15;
     float ptSize = (aSize * 98.0 * uPixelRatio * popScale) / depth;
-    gl_PointSize = clamp(ptSize, 2.0, 20.0 * uPixelRatio);
+    gl_PointSize = clamp(ptSize, 2.0, 26.0 * uPixelRatio);
     gl_Position = projectionMatrix * mvPosition;
   }
 `
@@ -135,6 +167,7 @@ const spiralStarFragmentShader = /* glsl */ `
   varying float vLit;
   varying float vFlash;
   varying float vTwinkle;
+  varying float vHovered;
 
   void main() {
     float alphaBase = vLit * uOpacity;
@@ -144,7 +177,7 @@ const spiralStarFragmentShader = /* glsl */ `
     float d2 = dot(dxy, dxy);
     if (d2 > 0.25) discard;
 
-    if (vCount < 0.5) {
+    if (vCount < 0.5 && vHovered < 0.5) {
       // Quiet days: tiny faint #1e1b4b cosmic dust
       float dustFalloff = exp(-d2 * 32.0);
       vec3 dustCol = vec3(0.118, 0.106, 0.294);
@@ -166,8 +199,9 @@ const spiralStarFragmentShader = /* glsl */ `
     vec3 col = mix(dimViolet, electricBlue, smoothstep(0.05, 0.48, norm));
     col = mix(col, hotWhite, smoothstep(0.45, 0.98, norm));
     col += vec3(0.9, 1.25, 1.6) * vFlash;
+    col = mix(col, vec3(1.85, 2.28, 2.85), vHovered * 0.8);
 
-    float gain = mix(0.95, 1.65, norm) * vTwinkle + vFlash * 0.85;
+    float gain = mix(0.95, 1.65, norm) * vTwinkle + vFlash * 0.85 + vHovered * 1.15;
     gl_FragColor = vec4(col * gain, clamp(shape * alphaBase, 0.0, 1.0));
   }
 `
@@ -290,14 +324,31 @@ export default function OrbitOfWork() {
   const peakLabelRef = useRef(null)
   const monthDomRefs = useRef([])
 
+  const focusedActivityMonth = usePortfolioStore(
+    (state) => state.focusedActivityMonth,
+  )
+
   const proximityOpacityRef = useRef(0)
   const replayIndexRef = useRef(0)
   const burstAnimRef = useRef({ triggered: false, progress: 0 })
   const [labelsVisible, setLabelsVisible] = useState(false)
   const labelsVisibleRef = useRef(false)
+  const [hoveredStar, setHoveredStar] = useState(null)
+  const hoveredIdxRef = useRef(-1)
+  const dragStateRef = useRef({
+    dragging: false,
+    lastX: 0,
+    lastY: 0,
+    targetPitch: 0.56,
+    currentPitch: 0.56,
+    targetYaw: 0,
+    currentYaw: 0,
+    velPitch: 0,
+    velYaw: 0,
+  })
 
   // Exact Stop 3 camera target & orientation along the arc-length flight spline
-  const { stop3LookAt, rootQuaternion } = useMemo(() => {
+  const { stop3CamPos, stop3LookAt, rootQuaternion } = useMemo(() => {
     const { cameraCurve, lookCurve } = createFlightCurves()
     const tStop3 = PORTFOLIO_STOPS[3].progress
     const camPos = cameraCurve.getPointAt(tStop3)
@@ -305,6 +356,7 @@ export default function OrbitOfWork() {
     const m = new THREE.Matrix4()
     m.lookAt(camPos, lookPos, UP_VECTOR)
     return {
+      stop3CamPos: camPos,
       stop3LookAt: lookPos,
       rootQuaternion: new THREE.Quaternion().setFromRotationMatrix(m),
     }
@@ -500,8 +552,11 @@ export default function OrbitOfWork() {
     const todayHaloGeo = new THREE.PlaneGeometry(1.32, 1.32)
     const burstCoreGeo = new THREE.SphereGeometry(0.075, 16, 16)
     const burstRayGeo = new THREE.PlaneGeometry(0.92, 0.92)
+    const hitDiscGeo = new THREE.CircleGeometry(7.35, 48)
 
     return {
+      days,
+      dayWorldCoords,
       totalDays,
       maxCount,
       busiestIdx,
@@ -518,11 +573,13 @@ export default function OrbitOfWork() {
       burstCoreGeo,
       burstRayGeo,
       burstTickGeo,
+      hitDiscGeo,
       nebulaUniforms: { uTime: { value: 0 }, uOpacity: { value: 0 } },
       starUniforms: {
         uTime: { value: 0 },
         uPixelRatio: { value: Math.min(gl.getPixelRatio(), 1.5) },
         uReplayIndex: { value: 0 },
+        uHoveredIndex: { value: -1 },
         uOpacity: { value: 0 },
         uMaxCount: { value: maxCount },
       },
@@ -543,6 +600,8 @@ export default function OrbitOfWork() {
     }
   }, [gl])
 
+  const hitMatRef = useRef(null)
+
   // Dispose all geometries and materials on unmount
   useEffect(() => {
     const {
@@ -555,6 +614,7 @@ export default function OrbitOfWork() {
       burstCoreGeo,
       burstRayGeo,
       burstTickGeo,
+      hitDiscGeo,
     } = resources
     const nebulaMat = nebulaMatRef.current
     const starMat = starMatRef.current
@@ -565,8 +625,10 @@ export default function OrbitOfWork() {
     const burstRayMat = burstRayMatRef.current
     const burstCoreMat = burstCoreMatRef.current
     const burstTickMat = burstTickMatRef.current
+    const hitMat = hitMatRef.current
 
     return () => {
+      document.body.style.cursor = ''
       starGeo.dispose()
       streakGeo.dispose()
       tickGeo.dispose()
@@ -576,6 +638,7 @@ export default function OrbitOfWork() {
       burstCoreGeo.dispose()
       burstRayGeo.dispose()
       burstTickGeo.dispose()
+      hitDiscGeo.dispose()
       nebulaMat?.dispose()
       starMat?.dispose()
       streakMat?.dispose()
@@ -585,6 +648,7 @@ export default function OrbitOfWork() {
       burstRayMat?.dispose()
       burstCoreMat?.dispose()
       burstTickMat?.dispose()
+      hitMat?.dispose()
     }
   }, [resources])
 
@@ -593,9 +657,18 @@ export default function OrbitOfWork() {
     const time = state.clock.elapsedTime
     const pr = Math.min(state.gl.getPixelRatio(), 1.5)
     const { act, activeSection, selectedPlanet } = usePortfolioStore.getState()
+    const isMobile = state.size.width < 768
 
-    if (act < 5) {
+    if (act < 5 || isMobile) {
       if (rootRef.current) rootRef.current.visible = false
+      if (labelsVisibleRef.current) {
+        labelsVisibleRef.current = false
+        setLabelsVisible(false)
+      }
+      if (hoveredIdxRef.current !== -1) {
+        hoveredIdxRef.current = -1
+        setHoveredStar(null)
+      }
       return
     }
 
@@ -623,22 +696,44 @@ export default function OrbitOfWork() {
       setLabelsVisible(nextLabelsVisible)
     }
 
-    // Entrance replay choreography: ignite 365 days in date order over ~2.2s
+    // Entrance replay or manual Time Scrubber control
     const maxReplay = resources.totalDays + 3
-    if (activeSection === 'activity') {
+    if (activityScrubRef.current.active) {
+      const targetIdx = activityScrubRef.current.progress * (resources.totalDays - 1)
+      replayIndexRef.current = THREE.MathUtils.damp(
+        replayIndexRef.current,
+        targetIdx,
+        14,
+        dt,
+      )
+      if (Math.abs(replayIndexRef.current - targetIdx) < 0.05) {
+        replayIndexRef.current = targetIdx
+      }
+    } else if (activeSection === 'activity') {
       if (replayIndexRef.current < maxReplay) {
         replayIndexRef.current = Math.min(
           maxReplay,
           replayIndexRef.current + (dt / REPLAY_DURATION) * maxReplay,
         )
       }
+      activityScrubRef.current.progress = Math.min(
+        1,
+        replayIndexRef.current / Math.max(1, resources.totalDays - 1),
+      )
     } else if (distFromStop3 > 0.21) {
       replayIndexRef.current = 0
+      activityScrubRef.current.active = false
+      activityScrubRef.current.progress = 0
       burstAnimRef.current.triggered = false
       burstAnimRef.current.progress = 0
+      dragStateRef.current.targetPitch = 0.56
+      dragStateRef.current.targetYaw = 0
+      dragStateRef.current.velPitch = 0
+      dragStateRef.current.velYaw = 0
       if (spiralSpinRef.current) spiralSpinRef.current.rotation.y = 0
       activityCounterRef.current.count = 0
       activityCounterRef.current.replaying = false
+      activityCounterRef.current.currentDate = ''
     }
 
     if (!shouldRender) return
@@ -651,17 +746,59 @@ export default function OrbitOfWork() {
     const runningContribs =
       replayIdx <= 0.05
         ? 0
-        : replayIdx >= resources.totalDays
+        : replayIdx >= resources.totalDays - 0.5
           ? githubActivity.totalContributions
           : resources.cumulativeCounts[clampedDay] ?? 0
 
     activityCounterRef.current.count = runningContribs
     activityCounterRef.current.replaying =
-      activeSection === 'activity' && replayIdx < resources.totalDays
+      !activityScrubRef.current.active &&
+      activeSection === 'activity' &&
+      replayIdx < resources.totalDays
+    activityCounterRef.current.currentDate =
+      resources.days[clampedDay]?.date ?? ''
 
-    // Gentle majestic rotation after ignition settles
-    if (spiralSpinRef.current && replayIdx >= resources.totalDays * 0.85) {
-      spiralSpinRef.current.rotation.y += dt * 0.028
+    // Drag tilt & turn with damped inertia + gentle ambient drift
+    const drag = dragStateRef.current
+    if (!drag.dragging) {
+      drag.targetYaw += drag.velYaw * dt
+      drag.targetPitch = THREE.MathUtils.clamp(
+        drag.targetPitch + drag.velPitch * dt,
+        0.12,
+        1.15,
+      )
+      const decay = Math.exp(-dt * 4.5)
+      drag.velYaw *= decay
+      drag.velPitch *= decay
+
+      if (
+        replayIdx >= resources.totalDays * 0.85 &&
+        hoveredIdxRef.current === -1 &&
+        !activityScrubRef.current.active &&
+        usePortfolioStore.getState().focusedActivityMonth === null
+      ) {
+        drag.targetYaw += dt * 0.022
+      }
+    }
+
+    drag.currentPitch = THREE.MathUtils.damp(
+      drag.currentPitch,
+      drag.targetPitch,
+      9,
+      dt,
+    )
+    drag.currentYaw = THREE.MathUtils.damp(
+      drag.currentYaw,
+      drag.targetYaw,
+      9,
+      dt,
+    )
+
+    if (spiralTiltRef.current) {
+      spiralTiltRef.current.rotation.x = drag.currentPitch
+    }
+    if (spiralSpinRef.current) {
+      spiralSpinRef.current.rotation.y = drag.currentYaw
     }
 
     if (nebulaMatRef.current) {
@@ -673,6 +810,7 @@ export default function OrbitOfWork() {
       starMatRef.current.uniforms.uTime.value = time
       starMatRef.current.uniforms.uPixelRatio.value = pr
       starMatRef.current.uniforms.uReplayIndex.value = replayIdx
+      starMatRef.current.uniforms.uHoveredIndex.value = hoveredIdxRef.current
       starMatRef.current.uniforms.uOpacity.value = proximityOpacity
     }
 
@@ -751,10 +889,136 @@ export default function OrbitOfWork() {
     for (let i = 0; i < monthDomRefs.current.length; i++) {
       const el = monthDomRefs.current[i]
       if (el) {
-        el.style.opacity = String(proximityOpacity * labelsFade * 0.82)
+        el.style.opacity = String(proximityOpacity * labelsFade * 0.88)
       }
     }
   })
+
+  const clearHover = () => {
+    if (hoveredIdxRef.current !== -1) {
+      hoveredIdxRef.current = -1
+      setHoveredStar(null)
+    }
+    if (!dragStateRef.current.dragging) {
+      document.body.style.cursor = ''
+    }
+  }
+
+  const handlePointerDown = (event) => {
+    const { activeSection, selectedPlanet } = usePortfolioStore.getState()
+    if (activeSection !== 'activity' || selectedPlanet !== null) return
+
+    event.stopPropagation()
+    event.target?.setPointerCapture?.(event.pointerId)
+    const drag = dragStateRef.current
+    drag.dragging = true
+    drag.lastX = event.clientX
+    drag.lastY = event.clientY
+    drag.velPitch = 0
+    drag.velYaw = 0
+    clearHover()
+    document.body.style.cursor = 'grabbing'
+  }
+
+  const handlePointerMove = (event) => {
+    const { activeSection, selectedPlanet } = usePortfolioStore.getState()
+    if (activeSection !== 'activity' || selectedPlanet !== null) return
+
+    event.stopPropagation()
+    const drag = dragStateRef.current
+
+    if (drag.dragging) {
+      const dx = event.clientX - drag.lastX
+      const dy = event.clientY - drag.lastY
+      drag.lastX = event.clientX
+      drag.lastY = event.clientY
+
+      drag.targetYaw += dx * 0.0055
+      drag.targetPitch = THREE.MathUtils.clamp(
+        drag.targetPitch + dy * 0.0045,
+        0.12,
+        1.15,
+      )
+      drag.velYaw = dx * 0.22
+      drag.velPitch = dy * 0.16
+      return
+    }
+
+    if (!spiralSpinRef.current) return
+    LOCAL_PT_SCRATCH.copy(event.point)
+    spiralSpinRef.current.worldToLocal(LOCAL_PT_SCRATCH)
+
+    const maxIdx = Math.min(
+      resources.totalDays - 1,
+      Math.floor(replayIndexRef.current),
+    )
+    let bestIdx = -1
+    let bestDistSq = 0.42 * 0.42
+
+    for (let i = 0; i <= maxIdx; i++) {
+      const pt = resources.dayWorldCoords[i]
+      const dx = pt.x - LOCAL_PT_SCRATCH.x
+      const dz = pt.z - LOCAL_PT_SCRATCH.z
+      const distSq = dx * dx + dz * dz
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq
+        bestIdx = i
+      }
+    }
+
+    if (bestIdx !== hoveredIdxRef.current) {
+      hoveredIdxRef.current = bestIdx
+      if (bestIdx === -1) {
+        setHoveredStar(null)
+        document.body.style.cursor = 'grab'
+      } else {
+        const day = resources.days[bestIdx]
+        const pt = resources.dayWorldCoords[bestIdx]
+        if ((day.count ?? 0) > 0) {
+          spaceAudio.playChime(660, 0.12)
+        }
+        setHoveredStar({
+          idx: bestIdx,
+          date: formatActivityDate(day.date),
+          count: day.count ?? 0,
+          position: [pt.x, pt.y + 0.34, pt.z],
+        })
+        document.body.style.cursor = 'pointer'
+      }
+    } else if (bestIdx === -1) {
+      document.body.style.cursor = 'grab'
+    }
+  }
+
+  const endDrag = (event) => {
+    const drag = dragStateRef.current
+    if (!drag.dragging) return
+    drag.dragging = false
+    event?.target?.releasePointerCapture?.(event.pointerId)
+    document.body.style.cursor = 'grab'
+  }
+
+  const handleMonthClick = (event, monthAnchor) => {
+    event.stopPropagation()
+    if (!spiralSpinRef.current) return
+
+    WORLD_PT_SCRATCH.set(...monthAnchor.position)
+    spiralSpinRef.current.localToWorld(WORLD_PT_SCRATCH)
+
+    DELTA_SCRATCH.subVectors(WORLD_PT_SCRATCH, stop3LookAt)
+    VIEW_DIR_SCRATCH.subVectors(stop3CamPos, stop3LookAt).normalize()
+
+    activityFocusTargetRef.current.lookOffset
+      .copy(DELTA_SCRATCH)
+      .multiplyScalar(0.75)
+    activityFocusTargetRef.current.camOffset
+      .copy(DELTA_SCRATCH)
+      .multiplyScalar(0.68)
+      .addScaledVector(VIEW_DIR_SCRATCH, -5.0)
+
+    spaceAudio.playChime(587, 0.3)
+    usePortfolioStore.getState().setFocusedActivityMonth(monthAnchor.label)
+  }
 
   return (
     <group
@@ -929,27 +1193,73 @@ export default function OrbitOfWork() {
             )}
           </group>
 
-          {/* Month labels along the outer spiral turn */}
+          {/* Invisible raycast hit disc for star hover picking and drag-to-tilt */}
+          <mesh
+            geometry={resources.hitDiscGeo}
+            rotation={[-Math.PI / 2, 0, 0]}
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={endDrag}
+            onPointerCancel={endDrag}
+            onLostPointerCapture={endDrag}
+            onPointerOut={clearHover}
+            renderOrder={1}
+          >
+            <meshBasicMaterial
+              ref={hitMatRef}
+              transparent
+              opacity={0}
+              depthWrite={false}
+              side={THREE.DoubleSide}
+            />
+          </mesh>
+
+          {/* Hovered star tooltip anchored directly above the active star */}
+          {labelsVisible && hoveredStar !== null && (
+            <Html
+              position={hoveredStar.position}
+              center
+              zIndexRange={[30, 0]}
+              style={{ pointerEvents: 'none' }}
+            >
+              <div className="pointer-events-none select-none whitespace-nowrap rounded-lg border border-[#38bdf8]/40 bg-[#03050c]/92 px-3 py-1.5 text-[11px] font-medium tracking-[0.04em] text-slate-100 shadow-[0_6px_24px_rgba(3,5,12,0.85)] backdrop-blur-md">
+                {hoveredStar.date} · {hoveredStar.count}{' '}
+                {hoveredStar.count === 1 ? 'contribution' : 'contributions'}
+              </div>
+            </Html>
+          )}
+
+          {/* Month labels along the spiral — clickable to zoom/pan to that month */}
           {labelsVisible &&
-            resources.monthAnchors.map((m, idx) => (
-              <Html
-                key={m.label}
-                position={m.position}
-                center
-                zIndexRange={[5, 0]}
-                style={{ pointerEvents: 'none' }}
-              >
-                <span
-                  ref={(el) => {
-                    monthDomRefs.current[idx] = el
-                  }}
-                  style={{ opacity: 0 }}
-                  className="pointer-events-none select-none text-[10px] font-medium uppercase tracking-[0.22em] text-slate-300/85 drop-shadow-[0_1px_6px_rgba(3,5,12,0.98)]"
+            resources.monthAnchors.map((m, idx) => {
+              const isFocused = focusedActivityMonth === m.label
+              return (
+                <Html
+                  key={m.label}
+                  position={m.position}
+                  center
+                  zIndexRange={[15, 0]}
+                  style={{ pointerEvents: 'auto' }}
                 >
-                  {m.label}
-                </span>
-              </Html>
-            ))}
+                  <button
+                    type="button"
+                    ref={(el) => {
+                      monthDomRefs.current[idx] = el
+                    }}
+                    onClick={(event) => handleMonthClick(event, m)}
+                    style={{ opacity: 0 }}
+                    aria-label={`Focus ${m.label} contributions`}
+                    className={`cursor-pointer select-none rounded px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.22em] drop-shadow-[0_1px_6px_rgba(3,5,12,0.98)] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] ${
+                      isFocused
+                        ? 'bg-[#38bdf8]/15 text-[#38bdf8]'
+                        : 'text-slate-300/85 hover:text-[#38bdf8]'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                </Html>
+              )
+            })}
         </group>
       </group>
     </group>

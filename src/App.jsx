@@ -160,6 +160,9 @@ export default function App() {
           if (state.focusedConstellation !== null) {
             state.setFocusedConstellation(null)
           }
+          if (state.focusedActivityMonth !== null) {
+            state.setFocusedActivityMonth(null)
+          }
         }}
       >
         <color attach="background" args={['#03050c']} />

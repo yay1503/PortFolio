@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
+  activityFocusTargetRef,
   scrollProgressRef,
   skillsFocusTargetRef,
   usePortfolioStore,
@@ -127,7 +128,11 @@ export default function FlightController() {
 
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.1)
-    const { selectedPlanet, focusedConstellation } = usePortfolioStore.getState()
+    const {
+      selectedPlanet,
+      focusedConstellation,
+      focusedActivityMonth,
+    } = usePortfolioStore.getState()
 
     // Pause camera flight updates when a project modal is open
     if (selectedPlanet !== null) return
@@ -146,6 +151,11 @@ export default function FlightController() {
       usePortfolioStore.getState().setFocusedConstellation(null)
     }
 
+    // Auto-clear Orbit of Work month zoom when user scrolls away from Stop 3
+    if (focusedActivityMonth !== null && Math.abs(u - 0.75) > 0.09) {
+      usePortfolioStore.getState().setFocusedActivityMonth(null)
+    }
+
     // Update activeSection ONLY when the nearest stop index changes
     const nearestIdx = Math.min(
       SECTION_IDS.length - 1,
@@ -159,15 +169,21 @@ export default function FlightController() {
     cameraCurve.getPointAt(u, CAM_POS_SCRATCH)
     lookCurve.getPointAt(u, LOOK_AT_SCRATCH)
 
-    // Smoothly zoom/offset camera when a Skills constellation group is focused
+    // Smoothly zoom/offset camera when a Skills constellation or Activity month is focused
     const isSkillsFocus =
       focusedConstellation !== null && Math.abs(u - 0.25) <= 0.09
+    const isActivityFocus =
+      focusedActivityMonth !== null && Math.abs(u - 0.75) <= 0.09
     const targetCamOff = isSkillsFocus
       ? skillsFocusTargetRef.current.camOffset
-      : ZERO_VEC
+      : isActivityFocus
+        ? activityFocusTargetRef.current.camOffset
+        : ZERO_VEC
     const targetLookOff = isSkillsFocus
       ? skillsFocusTargetRef.current.lookOffset
-      : ZERO_VEC
+      : isActivityFocus
+        ? activityFocusTargetRef.current.lookOffset
+        : ZERO_VEC
 
     focusCamOffsetRef.current.x = THREE.MathUtils.damp(
       focusCamOffsetRef.current.x,
