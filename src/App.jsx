@@ -19,6 +19,7 @@ import AboutPlanet from './components/act5/AboutPlanet'
 import FlightController from './components/act5/FlightController'
 import LocalSpaceField from './components/act5/LocalSpaceField'
 import OrbitOfWork from './components/act5/OrbitOfWork'
+import DistantRepoGalaxy from './components/act5/DistantRepoGalaxy'
 import ProjectWorlds from './components/act5/ProjectWorlds'
 import SkillsConstellations from './components/act5/SkillsConstellations'
 import StardustSystem from './components/shared/StardustSystem'
@@ -187,6 +188,7 @@ export default function App() {
             <SkillsConstellations />
             <ProjectWorlds />
             <OrbitOfWork />
+            <DistantRepoGalaxy />
           </>
         )}
 

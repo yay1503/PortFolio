@@ -3,6 +3,7 @@ import githubActivity from '../../data/githubActivity.json'
 import {
   activityCounterRef,
   activityScrubRef,
+  distantGalaxyHoverRef,
   scrollProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
@@ -41,6 +42,12 @@ export default function ActivityOverlay() {
   )
   const setFocusedActivityMonth = usePortfolioStore(
     (state) => state.setFocusedActivityMonth,
+  )
+  const hoveredDistantRepo = usePortfolioStore(
+    (state) => state.hoveredDistantRepo,
+  )
+  const setHoveredDistantRepo = usePortfolioStore(
+    (state) => state.setHoveredDistantRepo,
   )
 
   const [entered, setEntered] = useState(false)
@@ -195,6 +202,78 @@ export default function ActivityOverlay() {
               </button>
             )}
           </div>
+
+          {/* Stable upper-right floating preview card when hovering Distant Repo Galaxy */}
+          {hoveredDistantRepo !== null && (
+            <aside
+              aria-label="Repository preview"
+              onMouseEnter={() => distantGalaxyHoverRef.current.cancelClose?.()}
+              onMouseLeave={() => distantGalaxyHoverRef.current.scheduleClose?.()}
+              onPointerDown={stopHudPropagation}
+              className="pointer-events-auto fixed top-[30.75rem] right-6 z-20 w-[300px] rounded-xl border border-[#38bdf8]/35 bg-[#03050c]/92 p-3.5 text-left shadow-[0_12px_36px_rgba(3,5,12,0.9)] backdrop-blur-md sm:right-9"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[9.5px] font-medium uppercase tracking-[0.22em] text-[#38bdf8]">
+                  Distant Repo Cluster
+                </span>
+                <span className="rounded-full border border-slate-200/15 bg-slate-800/60 px-2 py-0.5 text-[9.5px] font-medium text-slate-200">
+                  {hoveredDistantRepo.repo.language}
+                </span>
+              </div>
+
+              <h3 className="mt-1.5 text-sm font-semibold tracking-[-0.01em] text-[#f8fafc]">
+                {hoveredDistantRepo.repo.name}
+              </h3>
+
+              <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-slate-300/85">
+                {hoveredDistantRepo.repo.description}
+              </p>
+
+              <div className="mt-2.5 flex flex-wrap gap-1">
+                {hoveredDistantRepo.clusters.map((repo) => (
+                  <button
+                    key={repo.name}
+                    type="button"
+                    onClick={() => {
+                      distantGalaxyHoverRef.current.cancelClose?.()
+                      spaceAudio.playChime(660, 0.3)
+                      setHoveredDistantRepo({
+                        ...hoveredDistantRepo,
+                        activeIdx: repo.idx,
+                        repo,
+                      })
+                    }}
+                    className={`cursor-pointer rounded px-1.5 py-0.5 text-[9.5px] transition-colors ${
+                      repo.idx === hoveredDistantRepo.activeIdx
+                        ? 'bg-[#38bdf8]/20 text-[#bae6fd]'
+                        : 'bg-slate-800/60 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    {repo.name}
+                  </button>
+                ))}
+              </div>
+
+              <div className="mt-3 flex items-center justify-between border-t border-slate-200/10 pt-2.5 text-[11px] font-medium">
+                <a
+                  href={hoveredDistantRepo.repo.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#38bdf8] transition-colors hover:text-white"
+                >
+                  Open on GitHub ↗
+                </a>
+                <a
+                  href="https://github.com/yay1503?tab=repositories"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[10.5px] text-slate-300/80 transition-colors hover:text-[#38bdf8]"
+                >
+                  Browse all {hoveredDistantRepo.repoCountLabel} repos ↗
+                </a>
+              </div>
+            </aside>
+          )}
 
           {/* Bottom editorial HUD bar: stats card (left), time scrubber (center), GitHub link (right) */}
           <div className="pointer-events-none fixed inset-x-0 bottom-6 grid grid-cols-[1fr_auto_1fr] items-end gap-4 px-6 sm:bottom-8 sm:px-9">

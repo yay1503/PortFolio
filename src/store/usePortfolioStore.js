@@ -53,6 +53,13 @@ export const activityFocusTargetRef = {
   },
 }
 
+export const distantGalaxyHoverRef = {
+  current: {
+    cancelClose: null,
+    scheduleClose: null,
+  },
+}
+
 export const usePortfolioStore = create((set) => ({
   act: 1,
   isHolding: false,
@@ -67,6 +74,7 @@ export const usePortfolioStore = create((set) => ({
   pendingPlanetId: null,
   focusedConstellation: null,
   focusedActivityMonth: null,
+  hoveredDistantRepo: null,
 
   setAct: (act) => {
     if (act === 4) {
@@ -89,6 +97,7 @@ export const usePortfolioStore = create((set) => ({
         pendingPlanetId: null,
         focusedConstellation: null,
         focusedActivityMonth: null,
+        hoveredDistantRepo: null,
       })
       return
     }
@@ -106,6 +115,7 @@ export const usePortfolioStore = create((set) => ({
         activeSection: 'about',
         focusedConstellation: null,
         focusedActivityMonth: null,
+        hoveredDistantRepo: null,
       })
       return
     }
@@ -123,7 +133,11 @@ export const usePortfolioStore = create((set) => ({
       targetScrollProgress:
         progress === null ? null : Math.max(0, Math.min(1, progress)),
       ...(progress !== null
-        ? { focusedConstellation: null, focusedActivityMonth: null }
+        ? {
+            focusedConstellation: null,
+            focusedActivityMonth: null,
+            hoveredDistantRepo: null,
+          }
         : {}),
     }),
   setSelectedPlanet: (selectedPlanet) => set({ selectedPlanet }),
@@ -132,6 +146,7 @@ export const usePortfolioStore = create((set) => ({
     set({ focusedConstellation }),
   setFocusedActivityMonth: (focusedActivityMonth) =>
     set({ focusedActivityMonth }),
+  setHoveredDistantRepo: (hoveredDistantRepo) => set({ hoveredDistantRepo }),
   flyToProject: (projectId) =>
     set({
       pendingPlanetId: projectId,
