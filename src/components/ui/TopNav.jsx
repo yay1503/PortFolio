@@ -6,7 +6,7 @@ const NAV_SECTIONS = [
   { id: 'about', label: 'About', progress: 0.0 },
   { id: 'skills', label: 'Skills', progress: 0.25 },
   { id: 'projects', label: 'Projects', progress: 0.5 },
-  { id: 'experience', label: 'Experience', progress: 0.75 },
+  { id: 'activity', label: 'Activity', progress: 0.75 },
   { id: 'contact', label: 'Contact', progress: 1.0 },
 ]
 

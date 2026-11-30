@@ -23,8 +23,8 @@ export const PORTFOLIO_STOPS = [
     lookAtPos: new THREE.Vector3(4.0, 2.0, -80.0),
   },
   {
-    id: 'experience',
-    label: 'Experience',
+    id: 'activity',
+    label: 'Activity',
     progress: 0.75,
     cameraPos: new THREE.Vector3(26.0, -1.5, -94.0),
     lookAtPos: new THREE.Vector3(32.0, 0.5, -110.0),
