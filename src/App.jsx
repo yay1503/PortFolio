@@ -16,6 +16,7 @@ import DistantGalaxy from './components/act3/DistantGalaxy'
 import ShootingStar from './components/act3/ShootingStar'
 import Act4Scene from './components/act4/Act4Scene'
 import AboutPlanet from './components/act5/AboutPlanet'
+import ExperiencePath from './components/act5/ExperiencePath'
 import FlightController from './components/act5/FlightController'
 import LocalSpaceField from './components/act5/LocalSpaceField'
 import ProjectWorlds from './components/act5/ProjectWorlds'
@@ -24,6 +25,7 @@ import StardustSystem from './components/shared/StardustSystem'
 import Act1Overlay from './components/ui/Act1Overlay'
 import Act3Overlay from './components/ui/Act3Overlay'
 import AboutOverlay from './components/ui/AboutOverlay'
+import ExperienceOverlay from './components/ui/ExperienceOverlay'
 import ProjectsOverlay from './components/ui/ProjectsOverlay'
 import SkillsOverlay from './components/ui/SkillsOverlay'
 import TopNav from './components/ui/TopNav'
@@ -181,6 +183,7 @@ export default function App() {
             <FlightController />
             <SkillsConstellations />
             <ProjectWorlds />
+            <ExperiencePath />
           </>
         )}
 
@@ -195,6 +198,7 @@ export default function App() {
           <AboutOverlay />
           <SkillsOverlay />
           <ProjectsOverlay />
+          <ExperienceOverlay />
         </>
       )}
     </div>
