@@ -8,6 +8,16 @@ const ROOT_DIR = path.resolve(__dirname, '..')
 const OUTPUT_PATH = path.join(ROOT_DIR, 'src', 'data', 'githubActivity.json')
 
 const GITHUB_USERNAME = 'yay1503'
+const ENV_PATH = path.join(ROOT_DIR, '.env')
+
+try {
+  if (typeof process.loadEnvFile === 'function') {
+    process.loadEnvFile(ENV_PATH)
+  }
+} catch {
+  // .env is optional; builds without a token fall back to local data
+}
+
 const MONTH_NAMES = [
   'Jan',
   'Feb',
@@ -223,10 +233,17 @@ function generateDeterministicFallback() {
 }
 
 async function fetchLiveGitHubActivity(token) {
+  const to = new Date()
+  const from = new Date(to)
+  from.setUTCFullYear(from.getUTCFullYear() - 1)
+
   const query = /* GraphQL */ `
-    query ($login: String!) {
-      user(login: $login) {
-        contributionsCollection {
+    query ($from: DateTime!, $to: DateTime!) {
+      viewer {
+        login
+        contributionsCollection(from: $from, to: $to) {
+          totalCommitContributions
+          restrictedContributionsCount
           contributionCalendar {
             totalContributions
             weeks {
@@ -246,7 +263,7 @@ async function fetchLiveGitHubActivity(token) {
           }
         }
         repositories(
-          first: 60
+          first: 30
           privacy: PUBLIC
           ownerAffiliations: OWNER
           isFork: false
@@ -273,7 +290,13 @@ async function fetchLiveGitHubActivity(token) {
       'Content-Type': 'application/json',
       'User-Agent': 'yay1503-portfolio-build',
     },
-    body: JSON.stringify({ query, variables: { login: GITHUB_USERNAME } }),
+    body: JSON.stringify({
+      query,
+      variables: {
+        from: from.toISOString(),
+        to: to.toISOString(),
+      },
+    }),
   })
 
   if (!res.ok) {
@@ -285,12 +308,13 @@ async function fetchLiveGitHubActivity(token) {
     throw new Error(json.errors.map((e) => e.message).join('; '))
   }
 
-  const user = json.data?.user
-  if (!user?.contributionsCollection?.contributionCalendar) {
+  const profile = json.data?.viewer
+  const collection = profile?.contributionsCollection
+  if (!collection?.contributionCalendar) {
     throw new Error('Missing contributionsCollection in GitHub response')
   }
 
-  const rawDays = user.contributionsCollection.contributionCalendar.weeks
+  const rawDays = collection.contributionCalendar.weeks
     .flatMap((week) => week.contributionDays)
     .map((day) => ({
       date: day.date,
@@ -301,15 +325,19 @@ async function fetchLiveGitHubActivity(token) {
 
   const days = rawDays.length > 365 ? rawDays.slice(-365) : rawDays
   const stats = computeStats(days)
-  const totalContributions =
-    user.contributionsCollection.contributionCalendar.totalContributions ??
-    stats.totalContributions
+  const calendarTotal = collection.contributionCalendar.totalContributions
+  const totalCommitContributions = collection.totalCommitContributions ?? 0
+  const restrictedContributionsCount =
+    collection.restrictedContributionsCount ?? 0
+  const totalContributions = calendarTotal ?? stats.totalContributions
 
   const pinnedNames = new Set(
-    (user.pinnedItems?.nodes ?? []).map((repo) => repo?.name).filter(Boolean),
+    (profile.pinnedItems?.nodes ?? [])
+      .map((repo) => repo?.name)
+      .filter(Boolean),
   )
 
-  const otherRepos = (user.repositories?.nodes ?? [])
+  const otherRepos = (profile.repositories?.nodes ?? [])
     .filter((repo) => repo && !pinnedNames.has(repo.name))
     .map((repo) => ({
       name: repo.name,
@@ -320,9 +348,11 @@ async function fetchLiveGitHubActivity(token) {
     }))
 
   return {
-    username: GITHUB_USERNAME,
+    username: profile.login || GITHUB_USERNAME,
     source: 'live',
     totalContributions,
+    totalCommitContributions,
+    restrictedContributionsCount,
     longestStreak: stats.longestStreak,
     busiestDay: stats.busiestDay,
     days,
@@ -331,7 +361,9 @@ async function fetchLiveGitHubActivity(token) {
 }
 
 async function main() {
-  loadLocalEnv()
+  if (typeof process.loadEnvFile !== 'function') {
+    loadLocalEnv()
+  }
   const token = process.env.GITHUB_TOKEN?.trim()
 
   let payload
@@ -339,18 +371,18 @@ async function main() {
     try {
       payload = await fetchLiveGitHubActivity(token)
       console.log(
-        `[fetch-github-activity] Fetched live GitHub data for ${GITHUB_USERNAME} (${payload.totalContributions} contributions, ${payload.otherRepos.length} non-pinned repos).`,
+        `[fetch-github-activity] LIVE GitHub data fetched for ${payload.username}: ${payload.totalContributions} totalContributions (${payload.totalCommitContributions} commits, ${payload.restrictedContributionsCount} private/restricted, ${payload.otherRepos.length} non-pinned repos).`,
       )
     } catch (err) {
       console.warn(
-        `[fetch-github-activity] Live fetch failed (${err.message}); falling back to deterministic dataset.`,
+        `[fetch-github-activity] Live fetch failed (${err.message}); falling back to local mock dataset.`,
       )
       payload = generateDeterministicFallback()
     }
   } else {
     payload = generateDeterministicFallback()
     console.log(
-      `[fetch-github-activity] GITHUB_TOKEN not set; generated deterministic dataset (${payload.totalContributions} contributions, ${payload.otherRepos.length} extra repos).`,
+      `[fetch-github-activity] GITHUB_TOKEN not set; fell back to local mock dataset (${payload.totalContributions} contributions, ${payload.otherRepos.length} extra repos).`,
     )
   }
 
