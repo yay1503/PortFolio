@@ -27,6 +27,7 @@ import Act1Overlay from './components/ui/Act1Overlay'
 import Act3Overlay from './components/ui/Act3Overlay'
 import AboutOverlay from './components/ui/AboutOverlay'
 import ActivityOverlay from './components/ui/ActivityOverlay'
+import ProjectPanel from './components/ui/ProjectPanel'
 import ProjectsOverlay from './components/ui/ProjectsOverlay'
 import SkillsOverlay from './components/ui/SkillsOverlay'
 import TopNav from './components/ui/TopNav'
@@ -204,6 +205,7 @@ export default function App() {
           <SkillsOverlay />
           <ProjectsOverlay />
           <ActivityOverlay />
+          <ProjectPanel />
         </>
       )}
     </div>

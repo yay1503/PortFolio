@@ -863,6 +863,7 @@ export default function ProjectWorlds() {
   const [labelsVisible, setLabelsVisible] = useState(false)
   const hoveredPlanetIdRef = useRef(null)
   const labelsVisibleRef = useRef(false)
+  const hoverOutTimerRef = useRef(null)
 
   useEffect(() => {
     hoveredPlanetIdRef.current = hoveredPlanetId
@@ -885,7 +886,7 @@ export default function ProjectWorlds() {
   const resources = useMemo(() => {
     const sphereGeo = new THREE.SphereGeometry(1, 56, 56)
     const cloudSphereGeo = new THREE.SphereGeometry(1.04, 48, 48)
-    const hitGeo = new THREE.SphereGeometry(1.55, 16, 16)
+    const hitGeo = new THREE.SphereGeometry(1.75, 16, 16)
     const ringGeo = new THREE.RingGeometry(1.38, 2.26, 72)
     const sunGeo = new THREE.SphereGeometry(1.02, 48, 48)
     const coronaGeo = new THREE.SphereGeometry(1.86, 40, 40)
@@ -1099,6 +1100,7 @@ export default function ProjectWorlds() {
     const oMats = [...orbitMatRefs.current]
 
     return () => {
+      if (hoverOutTimerRef.current) clearTimeout(hoverOutTimerRef.current)
       document.body.style.cursor = 'auto'
       sphereGeo.dispose()
       cloudSphereGeo.dispose()
@@ -1428,13 +1430,21 @@ export default function ProjectWorlds() {
     }
   })
 
+  const cancelHoverOutTimer = () => {
+    if (hoverOutTimerRef.current) {
+      clearTimeout(hoverOutTimerRef.current)
+      hoverOutTimerRef.current = null
+    }
+  }
+
   const handlePointerOver = (e, projectId) => {
     e.stopPropagation()
     if (proximityOpacityRef.current <= 0.25) return
     if (usePortfolioStore.getState().selectedPlanet !== null) return
 
+    cancelHoverOutTimer()
+    document.body.style.cursor = 'pointer'
     if (hoveredPlanetIdRef.current !== projectId) {
-      document.body.style.cursor = 'pointer'
       spaceAudio.playChime(580, 0.3)
       hoveredPlanetIdRef.current = projectId
       setHoveredPlanetId(projectId)
@@ -1443,20 +1453,27 @@ export default function ProjectWorlds() {
 
   const handlePointerOut = (e, projectId) => {
     e.stopPropagation()
-    if (hoveredPlanetIdRef.current === projectId) {
-      document.body.style.cursor = 'auto'
-      hoveredPlanetIdRef.current = null
-      setHoveredPlanetId(null)
-    }
+    cancelHoverOutTimer()
+    hoverOutTimerRef.current = setTimeout(() => {
+      if (hoveredPlanetIdRef.current === projectId) {
+        document.body.style.cursor = 'auto'
+        hoveredPlanetIdRef.current = null
+        setHoveredPlanetId(null)
+      }
+    }, 180)
   }
 
-  const handleClick = (e, projectId) => {
+  const handleClick = (e, project) => {
     e.stopPropagation()
     if (proximityOpacityRef.current <= 0.25) return
     if (usePortfolioStore.getState().selectedPlanet !== null) return
 
+    cancelHoverOutTimer()
+    document.body.style.cursor = 'auto'
+    hoveredPlanetIdRef.current = null
+    setHoveredPlanetId(null)
     spaceAudio.playChime(528, 0.45)
-    setSelectedPlanet(projectId)
+    setSelectedPlanet(project)
   }
 
   return (
@@ -1747,28 +1764,34 @@ export default function ProjectWorlds() {
                 <mesh
                   geometry={resources.hitGeo}
                   material={resources.hitMat}
+                  renderOrder={9}
                   onPointerOver={(e) => handlePointerOver(e, project.id)}
                   onPointerOut={(e) => handlePointerOut(e, project.id)}
-                  onClick={(e) => handleClick(e, project.id)}
+                  onClick={(e) => handleClick(e, project)}
                 />
 
-                {/* Brighter, ring-safe planet labels & rich hover card with tool pills */}
+                {/* Brighter, ring-safe clickable planet labels & hover card with direct Repo link */}
                 {labelsVisible && selectedPlanet === null && (
                   <Html
                     position={[0, isHovered ? orbit.hoverY : orbit.labelY, 0]}
                     center
-                    zIndexRange={isHovered ? [45, 0] : [5, 0]}
-                    style={{ pointerEvents: 'none' }}
+                    zIndexRange={isHovered ? [45, 0] : [15, 0]}
+                    style={{ pointerEvents: 'auto' }}
                   >
                     <div
                       ref={(el) => {
                         labelDomRefs.current[idx] = el
                       }}
                       style={{ opacity: 0 }}
-                      className="pointer-events-none select-none transition-opacity duration-200"
+                      onMouseEnter={(e) => handlePointerOver(e, project.id)}
+                      onMouseLeave={(e) => handlePointerOut(e, project.id)}
+                      className="pointer-events-auto select-none transition-opacity duration-200"
                     >
                       {isHovered ? (
-                        <div className="w-max max-w-[270px] -translate-y-2 rounded-xl border border-[#38bdf8]/45 bg-[#03050c]/95 px-4 py-3 text-center shadow-2xl backdrop-blur-md">
+                        <div
+                          onClick={(e) => handleClick(e, project)}
+                          className="w-max max-w-[270px] -translate-y-2 cursor-pointer rounded-xl border border-[#38bdf8]/45 bg-[#03050c]/95 px-4 py-3 text-center shadow-2xl backdrop-blur-md"
+                        >
                           <div className="text-[13px] font-semibold tracking-[0.02em] text-[#f8fafc]">
                             {project.title}
                           </div>
@@ -1785,11 +1808,33 @@ export default function ProjectWorlds() {
                               </span>
                             ))}
                           </div>
+                          <div className="mt-2.5 flex items-center justify-between border-t border-slate-800/80 pt-2 text-[10.5px] font-medium">
+                            <button
+                              type="button"
+                              onClick={(e) => handleClick(e, project)}
+                              className="cursor-pointer text-slate-300 transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
+                            >
+                              Land on world →
+                            </button>
+                            <a
+                              href={project.github}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              onClick={(e) => e.stopPropagation()}
+                              className="text-[#38bdf8] transition-colors hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
+                            >
+                              Repo ↗
+                            </a>
+                          </div>
                         </div>
                       ) : (
-                        <div className="whitespace-nowrap rounded-full border border-slate-200/10 bg-[#03050c]/75 px-3 py-0.5 text-[11.5px] font-medium tracking-[0.04em] text-[#f8fafc] drop-shadow-[0_2px_10px_rgba(3,5,12,0.98)] sm:text-xs">
+                        <button
+                          type="button"
+                          onClick={(e) => handleClick(e, project)}
+                          className="cursor-pointer whitespace-nowrap rounded-full border border-slate-200/15 bg-[#03050c]/78 px-3 py-0.5 text-[11.5px] font-medium tracking-[0.04em] text-[#f8fafc] drop-shadow-[0_2px_10px_rgba(3,5,12,0.98)] transition-colors hover:border-[#38bdf8]/60 hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] sm:text-xs"
+                        >
                           {project.title}
-                        </div>
+                        </button>
                       )}
                     </div>
                   </Html>

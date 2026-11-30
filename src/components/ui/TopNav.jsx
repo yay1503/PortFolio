@@ -42,10 +42,10 @@ export default function TopNav() {
   return (
     <header
       aria-label="Primary portfolio navigation"
-      className={`fixed inset-x-0 top-0 z-20 select-none bg-gradient-to-b from-[#03050c]/95 via-[#03050c]/75 to-transparent pb-5 transition-all duration-[800ms] ease-out ${
+      className={`pointer-events-none fixed inset-x-0 top-0 z-20 select-none bg-gradient-to-b from-[#03050c]/95 via-[#03050c]/75 to-transparent pb-5 transition-all duration-[800ms] ease-out ${
         isVisible
-          ? 'pointer-events-auto translate-y-0 opacity-100'
-          : 'pointer-events-none -translate-y-1.5 opacity-0'
+          ? 'translate-y-0 opacity-100'
+          : '-translate-y-1.5 opacity-0'
       }`}
     >
       <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-y-2 px-5 pt-4 pb-2 sm:px-9 sm:pt-6 sm:pb-3">
@@ -54,13 +54,19 @@ export default function TopNav() {
           type="button"
           onClick={() => handleSelectSection(0)}
           disabled={!isVisible}
-          className="py-1 text-left text-xs font-medium uppercase tracking-[0.28em] text-slate-100 transition-colors duration-200 hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] sm:text-[13px]"
+          className={`py-1 text-left text-xs font-medium uppercase tracking-[0.28em] text-slate-100 transition-colors duration-200 hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] sm:text-[13px] ${
+            isVisible ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
         >
           {portfolioData.hero.name}
         </button>
 
         {/* Right utility controls (ordered first on small viewports, right-most on md+) */}
-        <div className="flex items-center gap-3 md:order-3">
+        <div
+          className={`flex items-center gap-3 md:order-3 ${
+            isVisible ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
+        >
           <button
             type="button"
             onClick={handleToggleAudio}
@@ -132,7 +138,9 @@ export default function TopNav() {
         {/* Center: Section jump links */}
         <nav
           aria-label="Section jump links"
-          className="flex w-full items-center justify-between gap-2 border-t border-slate-800/60 pt-2 md:order-2 md:w-auto md:justify-center md:gap-7 md:border-t-0 md:pt-0 lg:gap-9"
+          className={`flex w-full items-center justify-between gap-2 border-t border-slate-800/60 pt-2 md:order-2 md:w-auto md:justify-center md:gap-7 md:border-t-0 md:pt-0 lg:gap-9 ${
+            isVisible ? 'pointer-events-auto' : 'pointer-events-none'
+          }`}
         >
           {NAV_SECTIONS.map((section) => {
             const isActive = activeSection === section.id

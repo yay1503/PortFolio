@@ -137,6 +137,9 @@ export default function ActivityOverlay() {
   }, [])
 
   const showOverlay = entered && isActivityActive
+  const hudInteractiveClass = showOverlay
+    ? 'pointer-events-auto'
+    : 'pointer-events-none'
 
   const handleScrubInput = (event) => {
     const pct = Number(event.target.value)
@@ -280,7 +283,7 @@ export default function ActivityOverlay() {
             {/* Bottom-left compact glass stats card */}
             <aside
               aria-label="GitHub activity summary"
-              className="pointer-events-auto justify-self-start rounded-xl border border-slate-200/12 bg-[#03050c]/78 px-4 py-3 backdrop-blur-md"
+              className={`${hudInteractiveClass} justify-self-start rounded-xl border border-slate-200/12 bg-[#03050c]/78 px-4 py-3 backdrop-blur-md`}
               onPointerDown={stopHudPropagation}
             >
               <div className="flex items-center gap-4 lg:gap-5">
@@ -338,7 +341,7 @@ export default function ActivityOverlay() {
             <div
               onPointerDown={stopHudPropagation}
               onWheel={stopHudPropagation}
-              className="pointer-events-auto w-[240px] justify-self-center rounded-xl border border-slate-200/12 bg-[#03050c]/78 px-4 py-2.5 backdrop-blur-md lg:w-[320px]"
+              className={`${hudInteractiveClass} w-[240px] justify-self-center rounded-xl border border-slate-200/12 bg-[#03050c]/78 px-4 py-2.5 backdrop-blur-md lg:w-[320px]`}
             >
               <div className="mb-1.5 flex items-center justify-between text-[10px] uppercase tracking-[0.18em]">
                 <span className="text-slate-400">Year Scrubber</span>
@@ -383,7 +386,7 @@ export default function ActivityOverlay() {
               target="_blank"
               rel="noopener noreferrer"
               onPointerDown={stopHudPropagation}
-              className="pointer-events-auto inline-flex justify-self-end items-center gap-1.5 rounded-full border border-slate-200/15 bg-[#03050c]/78 px-4 py-2 text-[11px] font-medium uppercase tracking-[0.18em] text-slate-200 backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8]/60 hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
+              className={`${hudInteractiveClass} inline-flex justify-self-end items-center gap-1.5 rounded-full border border-slate-200/15 bg-[#03050c]/78 px-4 py-2 text-[11px] font-medium uppercase tracking-[0.18em] text-slate-200 backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8]/60 hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]`}
             >
               <span>View on GitHub</span>
               <span aria-hidden="true">↗</span>
