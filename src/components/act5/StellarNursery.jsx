@@ -5,6 +5,7 @@ import { portfolioData } from '../../data/portfolioData'
 import {
   educationFocusTargetRef,
   educationMissionRef,
+  educationScreenAnchorsRef,
   scrollProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
@@ -12,6 +13,14 @@ import { spaceAudio } from '../../utils/spaceAudio'
 import { STOP_BY_ID } from '../../config/flightStops'
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
+const ANCHOR_SCRATCH = new THREE.Vector3()
+const STAGE_ANCHOR_COORDS = [
+  ['nebula', -5.15, -1.18, 0],
+  ['protostar', -0.4, -1.42, 0],
+  ['star', 4.65, -1.68, 0],
+  ['launchTag', -5.22, 1.32, 0],
+  ['hereTag', 4.65, 2.72, 0],
+]
 const INTRO_DURATION = 3.8
 const STAGE_IDS = ['school', 'junior-college', 'iit-jodhpur']
 const CGPA_RING_RADIUS = 1.48
@@ -1417,6 +1426,33 @@ export default function StellarNursery() {
 
     if (!shouldRender) return
 
+    // Project 3D object bases & top stage tags into viewport coordinates for crisp SVG leader lines
+    if (stageGroupRef.current) {
+      stageGroupRef.current.updateWorldMatrix(true, false)
+      const w = state.size.width
+      const h = state.size.height
+      for (let i = 0; i < STAGE_ANCHOR_COORDS.length; i++) {
+        const [key, lx, ly, lz] = STAGE_ANCHOR_COORDS[i]
+        ANCHOR_SCRATCH.set(lx, ly, lz)
+          .applyMatrix4(stageGroupRef.current.matrixWorld)
+          .project(state.camera)
+        const sx = (ANCHOR_SCRATCH.x * 0.5 + 0.5) * w
+        const sy = (-ANCHOR_SCRATCH.y * 0.5 + 0.5) * h
+        const visible =
+          ANCHOR_SCRATCH.z < 1 &&
+          sx >= 16 &&
+          sx <= w - 16 &&
+          sy >= 68 &&
+          sy <= h - 40
+        const target = educationScreenAnchorsRef.current[key]
+        if (target) {
+          target.x = sx
+          target.y = sy
+          target.visible = visible && proximityOpacity > 0.15
+        }
+      }
+    }
+
     const dpr = Math.min(state.viewport.dpr || 1, 1.5)
     const isIntroRunning =
       educationMissionRef.current.introActive &&
@@ -1426,10 +1462,10 @@ export default function StellarNursery() {
     // Reveal thresholds match the 3.8s intro timeline (or 1.0 immediately once settled/interrupted)
     const targetReveals = isIntroRunning
       ? [
-          Math.max(0.2, THREE.MathUtils.smoothstep(itNow, 0.52, 0.95)),
-          Math.max(0.12, THREE.MathUtils.smoothstep(itNow, 1.32, 1.75)),
-          Math.max(0.12, THREE.MathUtils.smoothstep(itNow, 2.12, 2.55)),
-        ]
+        Math.max(0.2, THREE.MathUtils.smoothstep(itNow, 0.52, 0.95)),
+        Math.max(0.12, THREE.MathUtils.smoothstep(itNow, 1.32, 1.75)),
+        Math.max(0.12, THREE.MathUtils.smoothstep(itNow, 2.12, 2.55)),
+      ]
       : [1, 1, 1]
 
     const activeSpotlight = isIntroRunning

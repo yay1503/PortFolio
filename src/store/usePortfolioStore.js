@@ -80,6 +80,16 @@ export const educationMissionRef = {
   },
 }
 
+export const educationScreenAnchorsRef = {
+  current: {
+    nebula: { x: 465, y: 455, visible: false },
+    protostar: { x: 700, y: 460, visible: false },
+    star: { x: 975, y: 475, visible: false },
+    launchTag: { x: 450, y: 270, visible: false },
+    hereTag: { x: 975, y: 185, visible: false },
+  },
+}
+
 const STAGE_IDS = ['school', 'junior-college', 'iit-jodhpur']
 
 export const usePortfolioStore = create((set) => ({
