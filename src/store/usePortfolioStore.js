@@ -65,8 +65,11 @@ export const educationMissionRef = {
   current: {
     docked: false,
     cgpa: 0,
+    cgpaProgress: 0,
   },
 }
+
+const STAGE_IDS = ['school', 'junior-college', 'iit-jodhpur']
 
 export const usePortfolioStore = create((set) => ({
   act: 1,
@@ -84,6 +87,8 @@ export const usePortfolioStore = create((set) => ({
   focusedActivityMonth: null,
   hoveredDistantRepo: null,
   hoveredEducationIdx: null,
+  hoveredStage: null,
+  hoveredSatelliteIdx: null,
 
   setAct: (act) => {
     if (act === 4) {
@@ -98,6 +103,7 @@ export const usePortfolioStore = create((set) => ({
       activityScrubRef.current.progress = 1
       educationMissionRef.current.docked = false
       educationMissionRef.current.cgpa = 0
+      educationMissionRef.current.cgpaProgress = 0
       set({
         act: 4,
         journeyPhase: 'departure',
@@ -109,6 +115,9 @@ export const usePortfolioStore = create((set) => ({
         focusedConstellation: null,
         focusedActivityMonth: null,
         hoveredDistantRepo: null,
+        hoveredEducationIdx: null,
+        hoveredStage: null,
+        hoveredSatelliteIdx: null,
       })
       return
     }
@@ -122,6 +131,7 @@ export const usePortfolioStore = create((set) => ({
       activityScrubRef.current.progress = 1
       educationMissionRef.current.docked = false
       educationMissionRef.current.cgpa = 0
+      educationMissionRef.current.cgpaProgress = 0
       set({
         act: 5,
         showTopNav: true,
@@ -129,6 +139,9 @@ export const usePortfolioStore = create((set) => ({
         focusedConstellation: null,
         focusedActivityMonth: null,
         hoveredDistantRepo: null,
+        hoveredEducationIdx: null,
+        hoveredStage: null,
+        hoveredSatelliteIdx: null,
       })
       return
     }
@@ -153,12 +166,14 @@ export const usePortfolioStore = create((set) => ({
         progress === null ? null : Math.max(0, Math.min(1, progress)),
       ...(progress !== null
         ? {
-            selectedPlanet: null,
-            focusedConstellation: null,
-            focusedActivityMonth: null,
-            hoveredDistantRepo: null,
-            hoveredEducationIdx: null,
-          }
+          selectedPlanet: null,
+          focusedConstellation: null,
+          focusedActivityMonth: null,
+          hoveredDistantRepo: null,
+          hoveredEducationIdx: null,
+          hoveredStage: null,
+          hoveredSatelliteIdx: null,
+        }
         : {}),
     })
   },
@@ -169,7 +184,22 @@ export const usePortfolioStore = create((set) => ({
   setFocusedActivityMonth: (focusedActivityMonth) =>
     set({ focusedActivityMonth }),
   setHoveredDistantRepo: (hoveredDistantRepo) => set({ hoveredDistantRepo }),
-  setHoveredEducationIdx: (hoveredEducationIdx) => set({ hoveredEducationIdx }),
+  setHoveredEducationIdx: (hoveredEducationIdx) =>
+    set({
+      hoveredEducationIdx,
+      hoveredStage:
+        hoveredEducationIdx === null
+          ? null
+          : STAGE_IDS[hoveredEducationIdx] ?? null,
+    }),
+  setHoveredStage: (hoveredStage) => {
+    const idx = hoveredStage === null ? null : STAGE_IDS.indexOf(hoveredStage)
+    set({
+      hoveredStage,
+      hoveredEducationIdx: idx !== null && idx >= 0 ? idx : null,
+    })
+  },
+  setHoveredSatelliteIdx: (hoveredSatelliteIdx) => set({ hoveredSatelliteIdx }),
   flyToProject: (projectId) => {
     skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
     skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
@@ -182,6 +212,8 @@ export const usePortfolioStore = create((set) => ({
       focusedActivityMonth: null,
       hoveredDistantRepo: null,
       hoveredEducationIdx: null,
+      hoveredStage: null,
+      hoveredSatelliteIdx: null,
       targetScrollProgress: STOP_BY_ID.projects.t,
     })
   },

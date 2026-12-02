@@ -12,6 +12,16 @@ import { STOP_BY_ID } from '../../config/flightStops'
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const REVEAL_DURATION = 1.25
+const STAGE_IDS = ['school', 'junior-college', 'iit-jodhpur']
+const CGPA_RING_RADIUS = 1.48
+const TARGET_CGPA_PROGRESS = Math.max(
+  0,
+  Math.min(
+    1,
+    (portfolioData.education[2]?.cgpa ?? 8.85) /
+    (portfolioData.education[2]?.cgpaScale ?? 10),
+  ),
+)
 const SATELLITE_STYLES = [
   { radius: 1.62, speed: 0.72, tilt: [0.38, 0.22, 0.26], phase: 0.35, color: new THREE.Color(1.55, 1.32, 0.72) },
   { radius: 1.88, speed: -0.52, tilt: [-0.52, 0.14, -0.34], phase: 2.45, color: new THREE.Color(0.58, 1.42, 1.88) },
@@ -204,6 +214,8 @@ const dustStarPointsFragmentShader = /* glsl */ `
 const gasStreamFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
+  uniform float uRipplePos;
+  uniform float uRippleStrength;
 
   varying vec2 vUv;
 
@@ -230,14 +242,19 @@ const gasStreamFragmentShader = /* glsl */ `
     vec3 col = mix(slateBlue, midCol, smoothstep(0.16, 0.48, t));
     col = mix(col, gold, smoothstep(0.56, 0.86, t));
 
+    // Bright light ripple travelling from Protostar (0.48) toward Blazing Star (0.82) on hover
+    float rippleEnv = exp(-pow((t - uRipplePos) * 18.0, 2.0)) * smoothstep(0.45, 0.53, t) * (1.0 - smoothstep(0.79, 0.86, t));
+    float rippleWave = rippleEnv * uRippleStrength;
+
     // Keep left third strictly non-blooming near Dark Nebula; gentle shimmer near center/right
     float boost = mix(0.52, 0.98, smoothstep(0.28, 0.88, t));
     col *= boost * (0.45 + 0.75 * filament);
+    col += mix(teal, vec3(1.95, 1.55, 0.68), smoothstep(0.55, 0.82, t)) * rippleWave * 1.45;
     if (t < 0.36) {
       col = min(col, vec3(0.68));
     }
 
-    float alpha = clamp(endFade * radial * (0.14 + 0.56 * filament) * uOpacity, 0.0, 1.0);
+    float alpha = clamp(endFade * radial * (0.14 + 0.56 * filament + rippleWave * 0.65) * uOpacity, 0.0, 1.0);
     if (alpha <= 0.004) discard;
 
     gl_FragColor = vec4(col, alpha);
@@ -260,11 +277,11 @@ const darkNebulaLayerFragmentShader = /* glsl */ `
 
     vec2 p = vUv * 2.0 - 1.0;
 
-    // Domain-warped organic cloud billowing (three soft coalescing dust knots)
+    // Domain-warped organic cloud billowing (parting/thinning softly on hover)
     vec2 drift = vec2(uTime * 0.018, -uTime * 0.014);
     float warpA = fbm2(p * 2.3 + vec2(uLayerSeed * 4.3, 1.7) + drift);
     float warpB = fbm2(p * 3.8 + vec2(warpA * 1.4, uLayerSeed * 2.1) - drift * 0.7);
-    vec2 q = p + vec2(warpA - 0.5, warpB - 0.5) * 0.46;
+    vec2 q = p + vec2(warpA - 0.5, warpB - 0.5) * (0.46 + uHover * 0.14);
 
     // Asymmetric natural Bok-globule / molecular pillar lobes
     float dMain = length((q - vec2(0.0, 0.02)) * vec2(1.42, 0.98));
@@ -274,7 +291,7 @@ const darkNebulaLayerFragmentShader = /* glsl */ `
 
     float billow = fbm2(q * 3.4 + vec2(uLayerSeed * 5.2, -uLayerSeed * 3.1) + drift * 0.5);
     float radialFade = smoothstep(0.95, 0.22, length(p));
-    float density = smoothstep(0.86, 0.18, cloudDist + (0.5 - billow) * 0.48) * radialFade;
+    float density = smoothstep(0.86, 0.18, cloudDist + (0.5 - billow) * 0.48 + uHover * 0.12) * radialFade;
     if (density <= 0.008) discard;
 
     // Faint sliver-blue rim light ONLY along tenuous outer right-facing crests
@@ -286,14 +303,15 @@ const darkNebulaLayerFragmentShader = /* glsl */ `
     vec3 deepSlate = vec3(0.088, 0.128, 0.215);
     vec3 faintSilverBlue = vec3(0.36, 0.48, 0.66);
 
-    // Cloud interior texture driven by fBm wisps (not inverse density, so edges feather seamlessly)
-    vec3 col = mix(charcoal, deepSlate, smoothstep(0.28, 0.78, billow) * 0.78);
-    col += faintSilverBlue * brokenRim * (0.34 + uHover * 0.24);
+    // Cloud interior texture driven by fBm wisps; outer dust layers thin smoothly on hover
+    vec3 col = mix(charcoal, deepSlate, smoothstep(0.28, 0.78, billow) * (0.78 + uHover * 0.14));
+    col += faintSilverBlue * brokenRim * (0.34 + uHover * 0.30);
 
     // Strictly cap every channel < 0.85 so Bloom never triggers on the Dark Nebula
     col = min(col, vec3(0.82));
 
-    float alpha = clamp(pow(density, 1.15) * 0.82 * uOpacity, 0.0, 1.0);
+    float thinFactor = 1.0 - uHover * 0.40;
+    float alpha = clamp(pow(density, 1.15) * 0.82 * thinFactor * uOpacity, 0.0, 1.0);
     gl_FragColor = vec4(col, alpha);
   }
 `
@@ -301,6 +319,7 @@ const darkNebulaLayerFragmentShader = /* glsl */ `
 // Dim pinpoint star seeds nestled inside the Dark Nebula (luminance < 0.85)
 const darkSeedsVertexShader = /* glsl */ `
   uniform float uTime;
+  uniform float uHover;
   uniform float uPixelRatio;
 
   attribute float aSize;
@@ -317,7 +336,7 @@ const darkSeedsVertexShader = /* glsl */ `
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
     float distAtten = 20.0 / max(1.0, -mvPos.z);
-    gl_PointSize = clamp(aSize * distAtten * uPixelRatio, 1.5, 11.0);
+    gl_PointSize = clamp(aSize * (1.0 + uHover * 0.55) * distAtten * uPixelRatio, 1.5, 13.0);
   }
 `
 
@@ -333,11 +352,11 @@ const darkSeedsFragmentShader = /* glsl */ `
     float d = length(p) * 2.0;
     if (d >= 1.0) discard;
 
-    float spark = exp(-d * d * 9.5);
-    vec3 seedCol = vec3(0.54, 0.66, 0.82) * (0.72 + 0.22 * vTwinkle + uHover * 0.14);
+    float spark = exp(-d * d * (9.5 - uHover * 2.8));
+    vec3 seedCol = vec3(0.54, 0.66, 0.82) * (0.72 + 0.22 * vTwinkle + uHover * 0.38);
     seedCol = min(seedCol, vec3(0.84));
 
-    float alpha = clamp(spark * (0.68 + 0.32 * vTwinkle) * uOpacity, 0.0, 1.0);
+    float alpha = clamp(spark * (0.68 + 0.32 * vTwinkle + uHover * 0.24) * uOpacity, 0.0, 1.0);
     if (alpha <= 0.004) discard;
 
     gl_FragColor = vec4(seedCol, alpha);
@@ -627,12 +646,13 @@ const starOuterHazeFragmentShader = /* glsl */ `
   }
 `
 
-// Looping solar flare arcs pulsing along prominence tubes
+// Looping solar flare arcs pulsing along prominence tubes + immediate burst on hover
 const solarFlareFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
   uniform float uHover;
   uniform float uPhase;
+  uniform float uBurst;
 
   varying vec2 vUv;
 
@@ -641,18 +661,50 @@ const solarFlareFragmentShader = /* glsl */ `
 
     float t = clamp(vUv.x, 0.0, 1.0);
     float cycle = fract((uTime + uPhase) / 6.8);
-    // Occasional flare pulse: rises over 0..0.38, rests/fades smoothly
-    float activeEnv = smoothstep(0.02, 0.18, cycle) * (1.0 - smoothstep(0.32, 0.68, cycle));
-    float plasmaPulse = exp(-pow((t - cycle * 1.45) * 4.2, 2.0)) * 0.65 + 0.45;
+    // Occasional flare pulse + immediate eruption envelope when Blazing Star is hovered
+    float ambientEnv = smoothstep(0.02, 0.18, cycle) * (1.0 - smoothstep(0.32, 0.68, cycle));
+    float activeEnv = max(ambientEnv, smoothstep(0.0, 0.22, uBurst));
+
+    float burstProgress = clamp(1.0 - uBurst, 0.0, 1.0);
+    float waveFront = mix(cycle * 1.45, burstProgress * 1.25, step(0.01, uBurst));
+    float plasmaPulse = exp(-pow((t - waveFront) * 4.0, 2.0)) * 0.72 + 0.42;
     float anchorFade = smoothstep(0.0, 0.16, t) * (1.0 - smoothstep(0.84, 1.0, t));
     float tubeCore = pow(max(0.0, sin(vUv.y * 3.14159265)), 0.85);
 
-    vec3 flareCol = mix(vec3(1.65, 0.48, 0.12), vec3(2.25, 1.72, 0.72), plasmaPulse);
-    float strength = activeEnv * anchorFade * tubeCore * (0.65 + 0.6 * plasmaPulse + uHover * 0.35);
+    vec3 flareCol = mix(vec3(1.65, 0.48, 0.12), vec3(2.35, 1.82, 0.82), plasmaPulse);
+    float strength = activeEnv * anchorFade * tubeCore * (0.65 + 0.6 * plasmaPulse + uHover * 0.35 + uBurst * 0.55);
     float alpha = clamp(strength * uOpacity, 0.0, 1.0);
     if (alpha <= 0.004) discard;
 
-    gl_FragColor = vec4(flareCol * 1.15, alpha);
+    gl_FragColor = vec4(flareCol * 1.18, alpha);
+  }
+`
+
+// Crisp tilted 3D CGPA Orbital Ring around the Blazing Star (sweeps clockwise from top 0 -> 88.5%)
+const cgpaRingFragmentShader = /* glsl */ `
+  uniform float uOpacity;
+  uniform float uHover;
+  uniform float uProgress;
+
+  varying vec3 vLocalPos;
+
+  void main() {
+    if (uOpacity <= 0.004) discard;
+
+    // 0.0 at top (+Y) sweeping clockwise [0.0 .. 1.0)
+    float cw = fract((1.5707963 - atan(vLocalPos.y, vLocalPos.x)) / 6.2831853);
+    float swept = 1.0 - smoothstep(uProgress - 0.006, uProgress + 0.004, cw);
+    float edgeLead = exp(-pow((cw - uProgress) * 42.0, 2.0)) * step(0.01, uProgress);
+
+    vec3 baseTrack = vec3(0.42, 0.46, 0.54);
+    vec3 sweepGold = mix(vec3(1.15, 0.65, 0.12), vec3(1.85, 1.48, 0.62), smoothstep(0.0, 0.885, cw));
+    vec3 col = mix(baseTrack, sweepGold, swept) + vec3(1.95, 1.55, 0.72) * edgeLead * 0.55;
+    col *= 1.0 + uHover * 0.22;
+
+    float alpha = clamp((0.22 + 0.72 * swept) * uOpacity, 0.0, 1.0);
+    if (alpha <= 0.004) discard;
+
+    gl_FragColor = vec4(col, alpha);
   }
 `
 
@@ -685,8 +737,9 @@ export default function StellarNursery() {
   const hoveredEducationIdx = usePortfolioStore(
     (state) => state.hoveredEducationIdx,
   )
-  const setHoveredEducationIdx = usePortfolioStore(
-    (state) => state.setHoveredEducationIdx,
+  const setHoveredStage = usePortfolioStore((state) => state.setHoveredStage)
+  const setHoveredSatelliteIdx = usePortfolioStore(
+    (state) => state.setHoveredSatelliteIdx,
   )
 
   const rootRef = useRef(null)
@@ -709,10 +762,12 @@ export default function StellarNursery() {
   const protostarCocoonMatRef = useRef(null)
   const protostarDiscRef = useRef(null)
   const protostarDiscMatRef = useRef(null)
+  const jetTopMeshRef = useRef(null)
   const jetTopMatRef = useRef(null)
+  const jetBottomMeshRef = useRef(null)
   const jetBottomMatRef = useRef(null)
 
-  // Object 3: Blazing Star
+  // Object 3: Blazing Star & 3D CGPA ring
   const starGroupRef = useRef(null)
   const starSphereRef = useRef(null)
   const starMatRef = useRef(null)
@@ -720,15 +775,25 @@ export default function StellarNursery() {
   const starWideGlowMatRef = useRef(null)
   const starOuterHazeMatRef = useRef(null)
   const flareMatRefs = useRef([])
+  const cgpaRingMatRef = useRef(null)
+  const cgpaPlanetGroupRef = useRef(null)
+  const cgpaPlanetMatRef = useRef(null)
+  const cgpaPlanetHaloMatRef = useRef(null)
   const orbitTrackMatRefs = useRef([])
   const satelliteOrbitRefs = useRef([])
   const satelliteMatRefs = useRef([])
 
   const revealTimeRef = useRef(0)
+  const cgpaTravelTimeRef = useRef(0)
   const settledRef = useRef(false)
   const revealValuesRef = useRef([0, 0, 0])
   const hoverValuesRef = useRef([0, 0, 0])
+  const satHoverValuesRef = useRef([0, 0, 0])
+  const satAnglesRef = useRef(SATELLITE_STYLES.map((s) => s.phase))
+  const streamRippleRef = useRef({ active: false, progress: 0, strength: 0 })
+  const flareBurstRef = useRef(0)
   const hoveredIdxRef = useRef(null)
+  const hoveredSatIdxRef = useRef(null)
   const hoverOutTimerRef = useRef(null)
 
   useEffect(() => {
@@ -896,11 +961,19 @@ export default function StellarNursery() {
     }))
 
     const satelliteGeo = new THREE.SphereGeometry(0.068, 16, 16)
+    const satHitGeo = new THREE.SphereGeometry(0.24, 12, 12)
+    const cgpaRingGeo = new THREE.RingGeometry(
+      CGPA_RING_RADIUS - 0.022,
+      CGPA_RING_RADIUS + 0.022,
+      96,
+    )
+    const cgpaPlanetGeo = new THREE.SphereGeometry(0.088, 20, 20)
+    const cgpaPlanetHaloGeo = new THREE.SphereGeometry(0.165, 16, 16)
     const orbitTrackGeos = satellites.map(
       (s) => new THREE.RingGeometry(s.radius - 0.008, s.radius + 0.008, 72),
     )
 
-    const hitGeo = new THREE.SphereGeometry(1.45, 16, 16)
+    const hitGeo = new THREE.SphereGeometry(1.12, 16, 16)
     const invisibleHitMat = new THREE.MeshBasicMaterial({
       transparent: true,
       opacity: 0,
@@ -925,6 +998,10 @@ export default function StellarNursery() {
       flareConfigs,
       satellites,
       satelliteGeo,
+      satHitGeo,
+      cgpaRingGeo,
+      cgpaPlanetGeo,
+      cgpaPlanetHaloGeo,
       orbitTrackGeos,
       hitGeo,
       invisibleHitMat,
@@ -935,7 +1012,12 @@ export default function StellarNursery() {
         uOpacity: { value: 0 },
         uPixelRatio: { value: 1 },
       },
-      streamUniforms: { uTime: { value: 0 }, uOpacity: { value: 0 } },
+      streamUniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+        uRipplePos: { value: 0.48 },
+        uRippleStrength: { value: 0 },
+      },
       nebulaSeedUniforms: {
         uTime: { value: 0 },
         uOpacity: { value: 0 },
@@ -993,11 +1075,17 @@ export default function StellarNursery() {
         uOpacity: { value: 0 },
         uHover: { value: 0 },
       },
+      cgpaRingUniforms: {
+        uOpacity: { value: 0 },
+        uHover: { value: 0 },
+        uProgress: { value: 0 },
+      },
       flareUniformsList: flareConfigs.map((f) => ({
         uTime: { value: 0 },
         uOpacity: { value: 0 },
         uHover: { value: 0 },
         uPhase: { value: f.phase },
+        uBurst: { value: 0 },
       })),
       orbitTrackUniformsList: satellites.map((s) => ({
         uOpacity: { value: 0 },
@@ -1027,6 +1115,9 @@ export default function StellarNursery() {
     const starInnerHaloMat = starInnerHaloMatRef.current
     const starWideGlowMat = starWideGlowMatRef.current
     const starOuterHazeMat = starOuterHazeMatRef.current
+    const cgpaRingMat = cgpaRingMatRef.current
+    const cgpaPlanetMat = cgpaPlanetMatRef.current
+    const cgpaPlanetHaloMat = cgpaPlanetHaloMatRef.current
 
     return () => {
       if (hoverOutTimerRef.current) clearTimeout(hoverOutTimerRef.current)
@@ -1045,6 +1136,10 @@ export default function StellarNursery() {
       resources.starWideGlowGeo.dispose()
       resources.starOuterHazeGeo.dispose()
       resources.satelliteGeo.dispose()
+      resources.satHitGeo.dispose()
+      resources.cgpaRingGeo.dispose()
+      resources.cgpaPlanetGeo.dispose()
+      resources.cgpaPlanetHaloGeo.dispose()
       resources.hitGeo.dispose()
       resources.invisibleHitMat.dispose()
       for (const f of resources.flareConfigs) f.geo.dispose()
@@ -1063,6 +1158,9 @@ export default function StellarNursery() {
       starInnerHaloMat?.dispose()
       starWideGlowMat?.dispose()
       starOuterHazeMat?.dispose()
+      cgpaRingMat?.dispose()
+      cgpaPlanetMat?.dispose()
+      cgpaPlanetHaloMat?.dispose()
       for (const m of nMats) m?.dispose()
       for (const m of fMats) m?.dispose()
       for (const m of oMats) m?.dispose()
@@ -1099,7 +1197,7 @@ export default function StellarNursery() {
       )
     }
 
-    // Trigger sequential entrance + CGPA gauge sync cleanly at Stop 4
+    // Trigger sequential entrance + CGPA orbital travel sync cleanly at Stop 4
     if (activeSection === 'education') {
       if (revealTimeRef.current < REVEAL_DURATION) {
         revealTimeRef.current = Math.min(
@@ -1107,19 +1205,30 @@ export default function StellarNursery() {
           revealTimeRef.current + dt,
         )
       }
-      if (!settledRef.current && revealTimeRef.current >= REVEAL_DURATION * 0.85) {
+      if (!settledRef.current && revealTimeRef.current >= REVEAL_DURATION * 0.45) {
         settledRef.current = true
         educationMissionRef.current.docked = true
       }
+      if (settledRef.current && cgpaTravelTimeRef.current < 1.35) {
+        cgpaTravelTimeRef.current = Math.min(1.35, cgpaTravelTimeRef.current + dt)
+      }
     } else if (distFromStop4 > 0.17) {
       revealTimeRef.current = 0
+      cgpaTravelTimeRef.current = 0
       settledRef.current = false
       revealValuesRef.current = [0, 0, 0]
+      streamRippleRef.current.active = false
+      streamRippleRef.current.progress = 0
+      streamRippleRef.current.strength = 0
+      flareBurstRef.current = 0
       educationMissionRef.current.docked = false
       educationMissionRef.current.cgpa = 0
-      if (hoveredIdxRef.current !== null) {
+      educationMissionRef.current.cgpaProgress = 0
+      if (hoveredIdxRef.current !== null || hoveredSatIdxRef.current !== null) {
         hoveredIdxRef.current = null
-        setHoveredEducationIdx(null)
+        hoveredSatIdxRef.current = null
+        setHoveredStage(null)
+        setHoveredSatelliteIdx(null)
         document.body.style.cursor = 'auto'
       }
     }
@@ -1160,7 +1269,50 @@ export default function StellarNursery() {
       )
     }
 
-    // Backdrop & connecting gas stream uniforms
+    // Lockstep 3D golden planet CGPA travel & UI readout sync (0 -> 88.5%)
+    const cgpaEaseNorm = THREE.MathUtils.clamp(cgpaTravelTimeRef.current / 1.35, 0, 1)
+    const cgpaEased = 1 - Math.pow(1 - cgpaEaseNorm, 3)
+    const liveCgpaProgress = settledRef.current
+      ? TARGET_CGPA_PROGRESS * cgpaEased
+      : 0
+    educationMissionRef.current.cgpaProgress = liveCgpaProgress
+    educationMissionRef.current.cgpa = liveCgpaProgress * 10
+
+    // Backdrop & connecting gas stream uniforms (including light ripple on Protostar hover)
+    if (hoveredIdxRef.current === 1) {
+      if (!streamRippleRef.current.active) {
+        streamRippleRef.current.active = true
+        streamRippleRef.current.progress = 0
+      } else {
+        streamRippleRef.current.progress += dt / 1.15
+        if (streamRippleRef.current.progress > 1.2) {
+          streamRippleRef.current.progress = 0
+        }
+      }
+      streamRippleRef.current.strength = THREE.MathUtils.damp(
+        streamRippleRef.current.strength,
+        1,
+        10,
+        dt,
+      )
+    } else if (streamRippleRef.current.active) {
+      streamRippleRef.current.progress += dt / 1.15
+      streamRippleRef.current.strength = THREE.MathUtils.damp(
+        streamRippleRef.current.strength,
+        0,
+        6,
+        dt,
+      )
+      if (
+        streamRippleRef.current.progress >= 1.1 ||
+        streamRippleRef.current.strength < 0.01
+      ) {
+        streamRippleRef.current.active = false
+        streamRippleRef.current.progress = 0
+        streamRippleRef.current.strength = 0
+      }
+    }
+
     if (backdropMatRef.current) {
       backdropMatRef.current.uniforms.uTime.value = time
       backdropMatRef.current.uniforms.uOpacity.value = proximityOpacity
@@ -1174,6 +1326,10 @@ export default function StellarNursery() {
       streamMatRef.current.uniforms.uTime.value = time
       streamMatRef.current.uniforms.uOpacity.value =
         proximityOpacity * THREE.MathUtils.smoothstep(revNorm, 0.05, 0.55)
+      streamMatRef.current.uniforms.uRipplePos.value =
+        0.48 + Math.min(1, streamRippleRef.current.progress) * 0.36
+      streamMatRef.current.uniforms.uRippleStrength.value =
+        streamRippleRef.current.strength
     }
 
     // 1. Dark Nebula (Left, Smallest, NO Bloom)
@@ -1200,7 +1356,7 @@ export default function StellarNursery() {
       nebulaSeedMatRef.current.uniforms.uPixelRatio.value = dpr
     }
 
-    // 2. Protostar (Center, Medium): double-beat cardiac pulse
+    // 2. Protostar (Center, Medium): double-beat cardiac pulse & reactive hover jets/spin
     const protoAlpha = proximityOpacity * revealValuesRef.current[1]
     const protoHover = hoverValuesRef.current[1]
     const beatCycle = (time * 0.85) % 1.0
@@ -1210,7 +1366,7 @@ export default function StellarNursery() {
 
     if (protostarGroupRef.current) {
       protostarGroupRef.current.scale.setScalar(
-        (0.80 + 0.20 * revealValuesRef.current[1]) * (1 + protoHover * 0.1),
+        (0.80 + 0.20 * revealValuesRef.current[1]) * (1 + protoHover * 0.09),
       )
       protostarGroupRef.current.position.y = 0.14 + Math.cos(time * 0.52) * 0.03
     }
@@ -1223,7 +1379,14 @@ export default function StellarNursery() {
       protostarCocoonRef.current.rotation.y += dt * 0.14
     }
     if (protostarDiscRef.current) {
-      protostarDiscRef.current.rotation.z += dt * 0.42
+      protostarDiscRef.current.rotation.z += dt * (0.42 + protoHover * 1.65)
+    }
+    const jetLenScale = 1.0 + protoHover * 0.52
+    if (jetTopMeshRef.current) {
+      jetTopMeshRef.current.scale.set(1 + protoHover * 0.12, jetLenScale, 1 + protoHover * 0.12)
+    }
+    if (jetBottomMeshRef.current) {
+      jetBottomMeshRef.current.scale.set(1 + protoHover * 0.12, jetLenScale, 1 + protoHover * 0.12)
     }
 
     if (protostarCoreMatRef.current) {
@@ -1256,12 +1419,16 @@ export default function StellarNursery() {
       jetBottomMatRef.current.uniforms.uHeartbeat.value = heartbeat
     }
 
-    // 3. Blazing Star (Right, Largest & Brightest Hero)
+    // 3. Blazing Star (Right, Largest & Brightest Hero) + 3D Orbital CGPA Ring & Satellites
     const starAlpha = proximityOpacity * revealValuesRef.current[2]
     const starHover = hoverValuesRef.current[2]
+    if (flareBurstRef.current > 0) {
+      flareBurstRef.current = Math.max(0, flareBurstRef.current - dt / 1.9)
+    }
+
     if (starGroupRef.current) {
       starGroupRef.current.scale.setScalar(
-        1.22 * (0.76 + 0.24 * revealValuesRef.current[2]) * (1 + starHover * 0.1),
+        1.22 * (0.76 + 0.24 * revealValuesRef.current[2]) * (1 + starHover * 0.06),
       )
     }
     if (starSphereRef.current) {
@@ -1287,31 +1454,77 @@ export default function StellarNursery() {
       starOuterHazeMatRef.current.uniforms.uOpacity.value = starAlpha
       starOuterHazeMatRef.current.uniforms.uHover.value = starHover
     }
+    if (cgpaRingMatRef.current) {
+      cgpaRingMatRef.current.uniforms.uOpacity.value = starAlpha
+      cgpaRingMatRef.current.uniforms.uHover.value = starHover
+      cgpaRingMatRef.current.uniforms.uProgress.value = liveCgpaProgress
+    }
+    if (cgpaPlanetGroupRef.current) {
+      const cwAngle = Math.PI / 2 - liveCgpaProgress * Math.PI * 2
+      cgpaPlanetGroupRef.current.position.set(
+        Math.cos(cwAngle) * CGPA_RING_RADIUS,
+        Math.sin(cwAngle) * CGPA_RING_RADIUS,
+        0,
+      )
+      cgpaPlanetGroupRef.current.scale.setScalar(
+        (0.55 + 0.45 * cgpaEaseNorm) * (1 + starHover * 0.22),
+      )
+    }
+    if (cgpaPlanetMatRef.current) {
+      cgpaPlanetMatRef.current.opacity = starAlpha
+    }
+    if (cgpaPlanetHaloMatRef.current) {
+      cgpaPlanetHaloMatRef.current.opacity = starAlpha * (0.42 + starHover * 0.25)
+    }
+
     for (let i = 0; i < flareMatRefs.current.length; i++) {
       const fMat = flareMatRefs.current[i]
       if (fMat) {
         fMat.uniforms.uTime.value = time
         fMat.uniforms.uOpacity.value = starAlpha
         fMat.uniforms.uHover.value = starHover
+        fMat.uniforms.uBurst.value = flareBurstRef.current
       }
     }
+
     for (let i = 0; i < resources.satellites.length; i++) {
       const satCfg = resources.satellites[i]
+      const isSatHovered = hoveredSatIdxRef.current === i ? 1 : 0
+      satHoverValuesRef.current[i] = THREE.MathUtils.damp(
+        satHoverValuesRef.current[i],
+        isSatHovered,
+        10,
+        dt,
+      )
+      const satHover = satHoverValuesRef.current[i]
+
+      // Gently pause hovered satellite's orbit without jumping
+      satAnglesRef.current[i] += dt * satCfg.speed * (1 - satHover * 0.94)
+      const theta = satAnglesRef.current[i]
+
       const satMesh = satelliteOrbitRefs.current[i]
       if (satMesh) {
-        const theta = satCfg.phase + time * satCfg.speed
         satMesh.position.set(
           Math.cos(theta) * satCfg.radius,
           0,
           Math.sin(theta) * satCfg.radius,
         )
+        satMesh.scale.setScalar(1 + satHover * 0.72)
       }
       const sMat = satelliteMatRefs.current[i]
-      if (sMat) sMat.opacity = starAlpha
+      if (sMat) {
+        sMat.opacity = starAlpha
+        const glowScale = 1 + satHover * 0.85
+        sMat.color.setRGB(
+          satCfg.color.r * glowScale,
+          satCfg.color.g * glowScale,
+          satCfg.color.b * glowScale,
+        )
+      }
       const oMat = orbitTrackMatRefs.current[i]
       if (oMat) {
         oMat.uniforms.uOpacity.value = starAlpha
-        oMat.uniforms.uHover.value = starHover
+        oMat.uniforms.uHover.value = Math.max(starHover * 0.5, satHover)
       }
     }
   })
@@ -1328,9 +1541,21 @@ export default function StellarNursery() {
     if (revealValuesRef.current[idx] < 0.2) return
     cancelHoverTimer()
     document.body.style.cursor = 'pointer'
+    if (hoveredSatIdxRef.current !== null) {
+      hoveredSatIdxRef.current = null
+      setHoveredSatelliteIdx(null)
+    }
+    if (idx === 1) {
+      streamRippleRef.current.active = true
+      streamRippleRef.current.progress = 0
+      streamRippleRef.current.strength = 1
+    }
+    if (idx === 2) {
+      flareBurstRef.current = 1.0
+    }
     if (hoveredIdxRef.current !== idx) {
       hoveredIdxRef.current = idx
-      setHoveredEducationIdx(idx)
+      setHoveredStage(STAGE_IDS[idx])
       spaceAudio.playChime(620, 0.28)
     }
   }
@@ -1339,9 +1564,37 @@ export default function StellarNursery() {
     event.stopPropagation()
     cancelHoverTimer()
     hoverOutTimerRef.current = setTimeout(() => {
-      if (hoveredIdxRef.current === idx) {
+      if (hoveredIdxRef.current === idx && hoveredSatIdxRef.current === null) {
         hoveredIdxRef.current = null
-        setHoveredEducationIdx(null)
+        setHoveredStage(null)
+        document.body.style.cursor = 'auto'
+      }
+    }, 180)
+  }
+
+  const handleSatelliteOver = (event, sIdx) => {
+    event.stopPropagation()
+    if (revealValuesRef.current[2] < 0.2) return
+    cancelHoverTimer()
+    document.body.style.cursor = 'pointer'
+    hoveredIdxRef.current = 2
+    setHoveredStage('iit-jodhpur')
+    if (hoveredSatIdxRef.current !== sIdx) {
+      hoveredSatIdxRef.current = sIdx
+      setHoveredSatelliteIdx(sIdx)
+      spaceAudio.playChime(680, 0.25)
+    }
+  }
+
+  const handleSatelliteOut = (event, sIdx) => {
+    event.stopPropagation()
+    cancelHoverTimer()
+    hoverOutTimerRef.current = setTimeout(() => {
+      if (hoveredSatIdxRef.current === sIdx) {
+        hoveredSatIdxRef.current = null
+        setHoveredSatelliteIdx(null)
+        hoveredIdxRef.current = null
+        setHoveredStage(null)
         document.body.style.cursor = 'auto'
       }
     }, 180)
@@ -1509,6 +1762,7 @@ export default function StellarNursery() {
 
           {/* North bipolar light jet */}
           <mesh
+            ref={jetTopMeshRef}
             geometry={resources.jetConeGeo}
             position={[0, 0.22, 0]}
             renderOrder={5}
@@ -1528,6 +1782,7 @@ export default function StellarNursery() {
 
           {/* South bipolar light jet */}
           <mesh
+            ref={jetBottomMeshRef}
             geometry={resources.jetConeGeo}
             position={[0, -0.22, 0]}
             rotation={[Math.PI, 0, 0]}
@@ -1549,7 +1804,7 @@ export default function StellarNursery() {
           <mesh
             geometry={resources.hitGeo}
             material={resources.invisibleHitMat}
-            scale={1.08}
+            scale={1.15}
             renderOrder={10}
             onPointerOver={(e) => handleStageOver(e, 1)}
             onPointerOut={(e) => handleStageOut(e, 1)}
@@ -1639,6 +1894,48 @@ export default function StellarNursery() {
             </mesh>
           ))}
 
+          {/* 3D Orbital CGPA Ring around IIT Jodhpur (88.5% sweep + glowing golden planet) */}
+          <group name="cgpa-orbital-ring" rotation={[0.42, -0.18, 0.22]}>
+            <mesh geometry={resources.cgpaRingGeo} renderOrder={8}>
+              <shaderMaterial
+                ref={cgpaRingMatRef}
+                uniforms={resources.cgpaRingUniforms}
+                vertexShader={accretionDiscVertexShader}
+                fragmentShader={cgpaRingFragmentShader}
+                transparent
+                depthWrite={false}
+                side={THREE.DoubleSide}
+                toneMapped={false}
+              />
+            </mesh>
+
+            <group
+              ref={cgpaPlanetGroupRef}
+              position={[0, CGPA_RING_RADIUS, 0]}
+            >
+              <mesh geometry={resources.cgpaPlanetHaloGeo} renderOrder={9}>
+                <meshBasicMaterial
+                  ref={cgpaPlanetHaloMatRef}
+                  color="#f59e0b"
+                  transparent
+                  opacity={0}
+                  depthWrite={false}
+                  blending={THREE.AdditiveBlending}
+                  toneMapped={false}
+                />
+              </mesh>
+              <mesh geometry={resources.cgpaPlanetGeo} renderOrder={10}>
+                <meshBasicMaterial
+                  ref={cgpaPlanetMatRef}
+                  color="#fde68a"
+                  transparent
+                  opacity={0}
+                  toneMapped={false}
+                />
+              </mesh>
+            </group>
+          </group>
+
           {/* 3 luminous orbiting satellites (mapped to IIT Jodhpur highlights) */}
           {resources.satellites.map((sat, idx) => (
             <group key={`sat-${sat.highlight}`} rotation={sat.tilt}>
@@ -1659,35 +1956,41 @@ export default function StellarNursery() {
                   side={THREE.DoubleSide}
                 />
               </mesh>
-              <mesh
+              <group
                 ref={(el) => {
                   satelliteOrbitRefs.current[idx] = el
                 }}
-                geometry={resources.satelliteGeo}
                 position={[
                   Math.cos(sat.phase) * sat.radius,
                   0,
                   Math.sin(sat.phase) * sat.radius,
                 ]}
-                renderOrder={9}
               >
-                <meshBasicMaterial
-                  ref={(el) => {
-                    satelliteMatRefs.current[idx] = el
-                  }}
-                  color={sat.color}
-                  transparent
-                  opacity={0}
-                  toneMapped={false}
+                <mesh geometry={resources.satelliteGeo} renderOrder={9}>
+                  <meshBasicMaterial
+                    ref={(el) => {
+                      satelliteMatRefs.current[idx] = el
+                    }}
+                    color={sat.color}
+                    transparent
+                    opacity={0}
+                    toneMapped={false}
+                  />
+                </mesh>
+                <mesh
+                  geometry={resources.satHitGeo}
+                  material={resources.invisibleHitMat}
+                  renderOrder={11}
+                  onPointerOver={(e) => handleSatelliteOver(e, idx)}
+                  onPointerOut={(e) => handleSatelliteOut(e, idx)}
                 />
-              </mesh>
+              </group>
             </group>
           ))}
 
           <mesh
             geometry={resources.hitGeo}
             material={resources.invisibleHitMat}
-            scale={1.15}
             renderOrder={10}
             onPointerOver={(e) => handleStageOver(e, 2)}
             onPointerOut={(e) => handleStageOut(e, 2)}

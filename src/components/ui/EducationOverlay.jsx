@@ -105,6 +105,9 @@ export default function EducationOverlay() {
   const setHoveredEducationIdx = usePortfolioStore(
     (state) => state.setHoveredEducationIdx,
   )
+  const hoveredSatelliteIdx = usePortfolioStore(
+    (state) => state.hoveredSatelliteIdx,
+  )
 
   const [entered, setEntered] = useState(false)
   const [isMobile, setIsMobile] = useState(() =>
@@ -153,17 +156,26 @@ export default function EducationOverlay() {
         wrapRef.current.style.opacity = String(fade)
       }
 
-      const { docked } = educationMissionRef.current
-      if (!docked) {
-        cgpaAnimRef.current = 0
-      } else if (cgpaAnimRef.current < 1) {
-        cgpaAnimRef.current = Math.min(1, cgpaAnimRef.current + dt / 1.15)
-      }
-
-      const eased = 1 - Math.pow(1 - cgpaAnimRef.current, 3)
+      const { docked, cgpaProgress, cgpa } = educationMissionRef.current
       const targetRatio = Math.max(0, Math.min(1, TARGET_CGPA / CGPA_SCALE))
-      const liveRatio = targetRatio * eased
-      const liveCgpa = TARGET_CGPA * eased
+      let liveRatio = 0
+      let liveCgpa = 0
+
+      if (docked) {
+        if (cgpaProgress > 0 || cgpa > 0) {
+          liveRatio = Math.max(0, Math.min(targetRatio, cgpaProgress))
+          liveCgpa = Math.max(0, Math.min(TARGET_CGPA, cgpa))
+        } else {
+          if (cgpaAnimRef.current < 1) {
+            cgpaAnimRef.current = Math.min(1, cgpaAnimRef.current + dt / 1.15)
+          }
+          const eased = 1 - Math.pow(1 - cgpaAnimRef.current, 3)
+          liveRatio = targetRatio * eased
+          liveCgpa = TARGET_CGPA * eased
+        }
+      } else {
+        cgpaAnimRef.current = 0
+      }
 
       if (desktopArcRef.current) {
         desktopArcRef.current.setAttribute(
@@ -211,9 +223,8 @@ export default function EducationOverlay() {
   return (
     <div
       aria-hidden={!isEducationActive}
-      className={`pointer-events-none fixed inset-0 z-10 select-none transition-opacity duration-500 ease-out ${
-        showOverlay ? 'opacity-100' : 'opacity-0'
-      }`}
+      className={`pointer-events-none fixed inset-0 z-10 select-none transition-opacity duration-500 ease-out ${showOverlay ? 'opacity-100' : 'opacity-0'
+        }`}
     >
       {isMobile ? (
         isEducationActive && (
@@ -259,11 +270,10 @@ export default function EducationOverlay() {
                           spaceAudio.playChime(620, 0.22)
                           setMobileExpandedId(isOpen ? null : edu.id)
                         }}
-                        className={`w-full rounded-xl border bg-[#03050c]/82 p-4 text-left backdrop-blur-md transition-colors ${
-                          isStar
+                        className={`w-full rounded-xl border bg-[#03050c]/82 p-4 text-left backdrop-blur-md transition-colors ${isStar
                             ? 'border-[#f59e0b]/45'
                             : 'border-slate-200/12'
-                        }`}
+                          }`}
                       >
                         <div className="flex items-center justify-between gap-2">
                           <span
@@ -344,11 +354,10 @@ export default function EducationOverlay() {
               <article
                 onMouseEnter={() => handleCardEnter(0)}
                 onMouseLeave={() => handleCardLeave(0)}
-                className={`${cardPtr} rounded-2xl border bg-[#03050c]/78 p-4 backdrop-blur-md transition-all duration-300 ${
-                  hoveredEducationIdx === 0
+                className={`${cardPtr} rounded-2xl border bg-[#03050c]/78 p-4 backdrop-blur-md transition-all duration-300 ${hoveredEducationIdx === 0
                     ? 'border-[#94a3b8]/60 bg-[#050a18]/90 shadow-[0_14px_40px_rgba(3,5,12,0.9)]'
                     : 'border-slate-200/12'
-                }`}
+                  }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[9.5px] font-medium uppercase tracking-[0.26em] text-[#94a3b8]">
@@ -370,11 +379,10 @@ export default function EducationOverlay() {
                 </p>
 
                 <div
-                  className={`grid transition-all duration-300 ease-out ${
-                    hoveredEducationIdx === 0
+                  className={`grid transition-all duration-300 ease-out ${hoveredEducationIdx === 0
                       ? 'mt-2.5 grid-rows-[1fr] opacity-100'
                       : 'grid-rows-[0fr] opacity-0'
-                  }`}
+                    }`}
                 >
                   <ul className="overflow-hidden space-y-1 border-t border-slate-200/10 pt-2 text-[11px] text-slate-300/90">
                     {(SCHOOL.details ?? []).map((item) => (
@@ -395,11 +403,10 @@ export default function EducationOverlay() {
               <article
                 onMouseEnter={() => handleCardEnter(1)}
                 onMouseLeave={() => handleCardLeave(1)}
-                className={`${cardPtr} mb-3 rounded-2xl border bg-[#03050c]/78 p-4 backdrop-blur-md transition-all duration-300 ${
-                  hoveredEducationIdx === 1
+                className={`${cardPtr} mb-3 rounded-2xl border bg-[#03050c]/78 p-4 backdrop-blur-md transition-all duration-300 ${hoveredEducationIdx === 1
                     ? 'border-[#2dd4bf]/60 bg-[#050a18]/90 shadow-[0_14px_40px_rgba(3,5,12,0.9)]'
                     : 'border-slate-200/12'
-                }`}
+                  }`}
               >
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[9.5px] font-medium uppercase tracking-[0.26em] text-[#2dd4bf]">
@@ -421,11 +428,10 @@ export default function EducationOverlay() {
                 </p>
 
                 <div
-                  className={`grid transition-all duration-300 ease-out ${
-                    hoveredEducationIdx === 1
+                  className={`grid transition-all duration-300 ease-out ${hoveredEducationIdx === 1
                       ? 'mt-2.5 grid-rows-[1fr] opacity-100'
                       : 'grid-rows-[0fr] opacity-0'
-                  }`}
+                    }`}
                 >
                   <ul className="overflow-hidden space-y-1 border-t border-slate-200/10 pt-2 text-[11px] text-slate-300/90">
                     {(COLLEGE.details ?? []).map((item) => (
@@ -446,11 +452,10 @@ export default function EducationOverlay() {
               <article
                 onMouseEnter={() => handleCardEnter(2)}
                 onMouseLeave={() => handleCardLeave(2)}
-                className={`${cardPtr} rounded-2xl border bg-[#040814]/86 p-5 backdrop-blur-md transition-all duration-300 ${
-                  hoveredEducationIdx === 2
+                className={`${cardPtr} rounded-2xl border bg-[#040814]/86 p-5 backdrop-blur-md transition-all duration-300 ${hoveredEducationIdx === 2
                     ? 'border-[#f59e0b]/70 bg-[#060b1a]/94 shadow-[0_18px_50px_rgba(245,158,11,0.16)]'
                     : 'border-[#f59e0b]/35 shadow-[0_14px_40px_rgba(3,5,12,0.88)]'
-                }`}
+                  }`}
               >
                 <div className="flex items-center justify-between gap-4">
                   <div className="min-w-0 flex-1">
@@ -467,14 +472,23 @@ export default function EducationOverlay() {
                     </p>
 
                     <ul className="mt-3 space-y-1.5 text-[11px] leading-snug text-slate-300/90">
-                      {(IITJ.highlights ?? []).map((item) => (
-                        <li key={item} className="flex gap-1.5">
-                          <span aria-hidden="true" className="text-[#f59e0b]">
-                            ·
-                          </span>
-                          <span>{item}</span>
-                        </li>
-                      ))}
+                      {(IITJ.highlights ?? []).map((item, hIdx) => {
+                        const isBulletHighlighted = hoveredSatelliteIdx === hIdx
+                        return (
+                          <li
+                            key={item}
+                            className={`flex gap-1.5 rounded-md px-1.5 py-0.5 transition-all duration-200 ${isBulletHighlighted
+                                ? 'bg-[#f59e0b]/18 text-[#fef3c7] ring-1 ring-[#f59e0b]/55 shadow-[0_0_16px_rgba(245,158,11,0.25)]'
+                                : ''
+                              }`}
+                          >
+                            <span aria-hidden="true" className="text-[#f59e0b]">
+                              ·
+                            </span>
+                            <span>{item}</span>
+                          </li>
+                        )
+                      })}
                     </ul>
                   </div>
 
