@@ -60,6 +60,13 @@ export const distantGalaxyHoverRef = {
   },
 }
 
+export const educationMissionRef = {
+  current: {
+    docked: false,
+    cgpa: 0,
+  },
+}
+
 export const usePortfolioStore = create((set) => ({
   act: 1,
   isHolding: false,
@@ -87,6 +94,8 @@ export const usePortfolioStore = create((set) => ({
       activityFocusTargetRef.current.lookOffset.set(0, 0, 0)
       activityScrubRef.current.active = false
       activityScrubRef.current.progress = 1
+      educationMissionRef.current.docked = false
+      educationMissionRef.current.cgpa = 0
       set({
         act: 4,
         journeyPhase: 'departure',
@@ -109,6 +118,8 @@ export const usePortfolioStore = create((set) => ({
       activityFocusTargetRef.current.lookOffset.set(0, 0, 0)
       activityScrubRef.current.active = false
       activityScrubRef.current.progress = 1
+      educationMissionRef.current.docked = false
+      educationMissionRef.current.cgpa = 0
       set({
         act: 5,
         showTopNav: true,
