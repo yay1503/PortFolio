@@ -5,20 +5,118 @@ import {
   scrollProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
+import { spaceAudio } from '../../utils/spaceAudio'
 
-const TARGET_CGPA =
-  portfolioData.education.find((e) => e.id === 'iit-jodhpur')?.cgpa ?? 8.85
-const CGPA_SCALE =
-  portfolioData.education.find((e) => e.id === 'iit-jodhpur')?.cgpaScale ?? 10
+const SCHOOL = portfolioData.education[0]
+const COLLEGE = portfolioData.education[1]
+const IITJ = portfolioData.education[2]
+const TARGET_CGPA = IITJ?.cgpa ?? 8.85
+const CGPA_SCALE = IITJ?.cgpaScale ?? 10
+const ORBIT_RADIUS = 44
+const ORBIT_CIRCUMFERENCE = 2 * Math.PI * ORBIT_RADIUS
+
+function OrbitalCgpaGauge({
+  arcRef,
+  planetRef,
+  valueRef,
+  gradId,
+  initialFull = false,
+}) {
+  const targetRatio = Math.max(0, Math.min(1, TARGET_CGPA / CGPA_SCALE))
+  const initRatio = initialFull ? targetRatio : 0
+  const initDash = ORBIT_CIRCUMFERENCE * (1 - initRatio)
+  const initAngle = -Math.PI / 2 + initRatio * Math.PI * 2
+  const initPx = 56 + Math.cos(initAngle) * ORBIT_RADIUS
+  const initPy = 56 + Math.sin(initAngle) * ORBIT_RADIUS
+
+  return (
+    <div
+      className="relative flex h-[112px] w-[112px] shrink-0 items-center justify-center"
+      aria-label={`CGPA ${TARGET_CGPA} out of ${CGPA_SCALE}`}
+    >
+      <svg viewBox="0 0 112 112" className="h-full w-full overflow-visible">
+        <defs>
+          <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
+            <stop offset="0%" stopColor="#f59e0b" />
+            <stop offset="100%" stopColor="#fde68a" />
+          </linearGradient>
+          <radialGradient id={`${gradId}-glow`} cx="50%" cy="50%" r="50%">
+            <stop offset="0%" stopColor="#fef3c7" />
+            <stop offset="55%" stopColor="#f59e0b" />
+            <stop offset="100%" stopColor="#f59e0b" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+
+        {/* Faint orbital track */}
+        <circle
+          cx="56"
+          cy="56"
+          r={ORBIT_RADIUS}
+          fill="none"
+          stroke="rgba(248, 250, 252, 0.14)"
+          strokeWidth="1.5"
+          strokeDasharray="3 4"
+        />
+
+        {/* Golden progress arc swept as planet travels to 88.5% */}
+        <circle
+          ref={arcRef}
+          cx="56"
+          cy="56"
+          r={ORBIT_RADIUS}
+          fill="none"
+          stroke={`url(#${gradId})`}
+          strokeWidth="2.5"
+          strokeLinecap="round"
+          strokeDasharray={ORBIT_CIRCUMFERENCE}
+          strokeDashoffset={initDash}
+          transform="rotate(-90 56 56)"
+        />
+
+        {/* Orbiting glowing golden planet */}
+        <g ref={planetRef} transform={`translate(${initPx}, ${initPy})`}>
+          <circle cx="0" cy="0" r="10" fill={`url(#${gradId}-glow)`} opacity="0.65" />
+          <circle cx="0" cy="0" r="4.5" fill="#fde68a" stroke="#f59e0b" strokeWidth="1" />
+        </g>
+      </svg>
+
+      {/* Center CGPA readout */}
+      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
+        <span
+          ref={valueRef}
+          className="text-xl font-semibold tabular-nums tracking-[-0.02em] text-[#fde68a] drop-shadow-[0_0_12px_rgba(245,158,11,0.45)]"
+        >
+          {initialFull ? TARGET_CGPA.toFixed(2) : '0.00'}
+        </span>
+        <span className="text-[9.5px] font-medium uppercase tracking-[0.2em] text-slate-400">
+          / {CGPA_SCALE}
+        </span>
+      </div>
+    </div>
+  )
+}
 
 export default function EducationOverlay() {
   const activeSection = usePortfolioStore((state) => state.activeSection)
   const selectedPlanet = usePortfolioStore((state) => state.selectedPlanet)
+  const hoveredEducationIdx = usePortfolioStore(
+    (state) => state.hoveredEducationIdx,
+  )
+  const setHoveredEducationIdx = usePortfolioStore(
+    (state) => state.setHoveredEducationIdx,
+  )
 
   const [entered, setEntered] = useState(false)
-  const headerRef = useRef(null)
-  const cgpaWrapRef = useRef(null)
-  const cgpaValueRef = useRef(null)
+  const [isMobile, setIsMobile] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 768 : false,
+  )
+  const [mobileExpandedId, setMobileExpandedId] = useState('iit-jodhpur')
+
+  const wrapRef = useRef(null)
+  const cgpaAnimRef = useRef(0)
+  const desktopArcRef = useRef(null)
+  const desktopPlanetRef = useRef(null)
+  const desktopValueRef = useRef(null)
 
   const isEducationActive =
     activeSection === 'education' && selectedPlanet === null
@@ -29,28 +127,61 @@ export default function EducationOverlay() {
   }, [])
 
   useEffect(() => {
-    let rafId = 0
+    const mq = window.matchMedia('(max-width: 767px)')
+    const syncViewport = () => setIsMobile(mq.matches)
+    syncViewport()
+    mq.addEventListener('change', syncViewport)
+    return () => mq.removeEventListener('change', syncViewport)
+  }, [])
 
-    const syncHud = () => {
+  // Sync scroll proximity opacity + orbital CGPA gauge count-up at 60fps once docked
+  useEffect(() => {
+    let rafId = 0
+    let lastTs = performance.now()
+
+    const syncHud = (now) => {
+      const dt = Math.min((now - lastTs) / 1000, 0.1)
+      lastTs = now
+
       const dist = Math.abs(scrollProgressRef.current - 0.8)
       const fade =
         dist <= 0.06
           ? 1
           : Math.max(0, Math.min(1, 1 - (dist - 0.06) / 0.05))
 
-      if (headerRef.current) {
-        headerRef.current.style.opacity = String(fade)
+      if (wrapRef.current) {
+        wrapRef.current.style.opacity = String(fade)
       }
 
-      const { docked, cgpa } = educationMissionRef.current
-      if (cgpaWrapRef.current) {
-        cgpaWrapRef.current.style.opacity = docked ? String(fade) : '0'
-        cgpaWrapRef.current.style.transform = docked
-          ? 'translate3d(0, 0, 0)'
-          : 'translate3d(0, 6px, 0)'
+      const { docked } = educationMissionRef.current
+      if (!docked) {
+        cgpaAnimRef.current = 0
+      } else if (cgpaAnimRef.current < 1) {
+        cgpaAnimRef.current = Math.min(1, cgpaAnimRef.current + dt / 1.15)
       }
-      if (cgpaValueRef.current) {
-        cgpaValueRef.current.textContent = cgpa.toFixed(2)
+
+      const eased = 1 - Math.pow(1 - cgpaAnimRef.current, 3)
+      const targetRatio = Math.max(0, Math.min(1, TARGET_CGPA / CGPA_SCALE))
+      const liveRatio = targetRatio * eased
+      const liveCgpa = TARGET_CGPA * eased
+
+      if (desktopArcRef.current) {
+        desktopArcRef.current.setAttribute(
+          'stroke-dashoffset',
+          String(ORBIT_CIRCUMFERENCE * (1 - liveRatio)),
+        )
+      }
+      if (desktopPlanetRef.current) {
+        const angle = -Math.PI / 2 + liveRatio * Math.PI * 2
+        const px = 56 + Math.cos(angle) * ORBIT_RADIUS
+        const py = 56 + Math.sin(angle) * ORBIT_RADIUS
+        desktopPlanetRef.current.setAttribute(
+          'transform',
+          `translate(${px.toFixed(2)}, ${py.toFixed(2)})`,
+        )
+      }
+      if (desktopValueRef.current) {
+        desktopValueRef.current.textContent = liveCgpa.toFixed(2)
       }
 
       rafId = requestAnimationFrame(syncHud)
@@ -60,43 +191,311 @@ export default function EducationOverlay() {
     return () => cancelAnimationFrame(rafId)
   }, [])
 
-  const showHeader = entered && isEducationActive
+  const showOverlay = entered && isEducationActive
+  const cardPtr = showOverlay ? 'pointer-events-auto' : 'pointer-events-none'
+
+  const handleCardEnter = (idx) => {
+    if (!showOverlay) return
+    if (hoveredEducationIdx !== idx) {
+      setHoveredEducationIdx(idx)
+      spaceAudio.playChime(620, 0.25)
+    }
+  }
+
+  const handleCardLeave = (idx) => {
+    if (hoveredEducationIdx === idx) {
+      setHoveredEducationIdx(null)
+    }
+  }
 
   return (
     <div
       aria-hidden={!isEducationActive}
-      className={`pointer-events-none fixed inset-x-0 top-0 z-10 select-none transition-opacity duration-500 ease-out ${
-        showHeader ? 'opacity-100' : 'opacity-0'
+      className={`pointer-events-none fixed inset-0 z-10 select-none transition-opacity duration-500 ease-out ${
+        showOverlay ? 'opacity-100' : 'opacity-0'
       }`}
     >
-      <div
-        ref={headerRef}
-        className="mx-auto flex max-w-2xl flex-col items-center px-4 pt-24 text-center md:pt-[5.25rem]"
-      >
-        <p className="text-[10px] font-medium uppercase tracking-[0.32em] text-[#38bdf8] sm:text-[11px]">
-          05 / EDUCATION
-        </p>
-        <p className="mt-1.5 text-xs font-normal tracking-[0.14em] text-slate-300/85 sm:text-[13px]">
-          From school foundations to IIT Jodhpur
-        </p>
+      {isMobile ? (
+        isEducationActive && (
+          <div
+            onTouchStart={(e) => e.stopPropagation()}
+            className="pointer-events-auto h-full w-full overflow-y-auto px-5 pt-28 pb-8"
+          >
+            <p className="text-[10px] font-medium uppercase tracking-[0.32em] text-[#38bdf8]">
+              05 / EDUCATION
+            </p>
+            <h2 className="mt-1 text-lg font-semibold tracking-[-0.02em] text-[#f8fafc]">
+              Academic Trajectory
+            </h2>
 
-        {/* Live CGPA count-up revealed as starship docks at IIT Jodhpur */}
-        <div
-          ref={cgpaWrapRef}
-          style={{ opacity: 0 }}
-          className="mt-3 inline-flex items-baseline gap-2.5 rounded-full border border-[#f59e0b]/40 bg-[#03050c]/82 px-4 py-1.5 backdrop-blur-md transition-all duration-500 ease-out"
-        >
-          <span className="text-[9.5px] font-medium uppercase tracking-[0.22em] text-[#fde68a]">
-            IIT Jodhpur CGPA
-          </span>
-          <span className="text-sm font-semibold tabular-nums text-[#f8fafc] sm:text-base">
-            <span ref={cgpaValueRef}>{TARGET_CGPA.toFixed(2)}</span>
-            <span className="ml-1 text-[11px] font-normal text-slate-400">
-              / {CGPA_SCALE}
-            </span>
-          </span>
+            {/* Mobile vertical glowing flight line from LAUNCH down to YOU ARE HERE */}
+            <div className="relative mt-5 pl-6">
+              <div
+                aria-hidden="true"
+                className="absolute top-2 bottom-2 left-[7px] w-[2px] rounded-full bg-gradient-to-b from-[#94a3b8] via-[#2dd4bf] via-[#7c3aed] to-[#f59e0b]"
+              />
+
+              <div className="space-y-4">
+                {portfolioData.education.map((edu, idx) => {
+                  const isOpen = mobileExpandedId === edu.id
+                  const bullets = edu.highlights ?? edu.details ?? []
+                  const isStar = edu.planetType === 'star'
+
+                  return (
+                    <div key={edu.id} className="relative">
+                      <span
+                        aria-hidden="true"
+                        className="absolute top-4 -left-[22px] h-3 w-3 rounded-full border border-[#03050c]"
+                        style={{
+                          backgroundColor: edu.color,
+                          boxShadow: `0 0 10px ${edu.color}`,
+                        }}
+                      />
+
+                      <button
+                        type="button"
+                        aria-expanded={isOpen}
+                        onClick={() => {
+                          spaceAudio.playChime(620, 0.22)
+                          setMobileExpandedId(isOpen ? null : edu.id)
+                        }}
+                        className={`w-full rounded-xl border bg-[#03050c]/82 p-4 text-left backdrop-blur-md transition-colors ${
+                          isStar
+                            ? 'border-[#f59e0b]/45'
+                            : 'border-slate-200/12'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span
+                            className="text-[9.5px] font-semibold uppercase tracking-[0.22em]"
+                            style={{ color: edu.accentColor || edu.color }}
+                          >
+                            {idx === 0
+                              ? 'LAUNCH'
+                              : idx === 2
+                                ? 'YOU ARE HERE'
+                                : edu.stage}
+                            {' · '}
+                            {edu.years}
+                          </span>
+                          <span className="rounded-full border border-slate-200/15 bg-slate-800/70 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[#f8fafc]">
+                            {edu.cgpa
+                              ? `${edu.cgpa.toFixed(2)} / ${edu.cgpaScale}`
+                              : edu.result}
+                          </span>
+                        </div>
+
+                        <h3 className="mt-1.5 text-sm font-semibold text-[#f8fafc]">
+                          {edu.institution}
+                        </h3>
+                        <p className="mt-0.5 text-[11px] font-medium text-[#bae6fd]/85">
+                          {edu.subtitle}
+                        </p>
+
+                        {isOpen && (
+                          <div className="mt-2.5 space-y-2 border-t border-slate-800/80 pt-2.5">
+                            <p className="text-[11.5px] leading-relaxed text-slate-300/90">
+                              {edu.summary}
+                            </p>
+                            {isStar && (
+                              <div className="flex justify-center py-1">
+                                <OrbitalCgpaGauge
+                                  gradId="mobileCgpaGrad"
+                                  initialFull
+                                />
+                              </div>
+                            )}
+                            {bullets.length > 0 && (
+                              <ul className="space-y-1 text-[11px] text-slate-300/85">
+                                {bullets.map((line) => (
+                                  <li key={line} className="flex gap-1.5">
+                                    <span style={{ color: edu.color }}>·</span>
+                                    <span>{line}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            )}
+                          </div>
+                        )}
+                      </button>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          </div>
+        )
+      ) : (
+        <div ref={wrapRef} className="relative h-full w-full">
+          {/* Top-left minimal section eyebrow */}
+          <div className="fixed top-20 left-6 sm:top-24 sm:left-9">
+            <p className="text-[10px] font-medium uppercase tracking-[0.32em] text-[#38bdf8] sm:text-[11px]">
+              05 / EDUCATION
+            </p>
+            <p className="mt-1 text-xs font-normal tracking-[0.12em] text-slate-300/80">
+              Hover a milestone card or world to inspect
+            </p>
+          </div>
+
+          {/* 3 Floating Glass Cards positioned cleanly beneath each trajectory stop */}
+          <div className="pointer-events-none fixed inset-x-0 bottom-7 mx-auto grid max-w-7xl grid-cols-[1fr_1fr_1.45fr] items-end gap-5 px-6 sm:bottom-9 sm:px-9 lg:gap-7">
+            {/* Stop 1: School */}
+            {SCHOOL && (
+              <article
+                onMouseEnter={() => handleCardEnter(0)}
+                onMouseLeave={() => handleCardLeave(0)}
+                className={`${cardPtr} rounded-2xl border bg-[#03050c]/78 p-4 backdrop-blur-md transition-all duration-300 ${
+                  hoveredEducationIdx === 0
+                    ? 'border-[#94a3b8]/60 bg-[#050a18]/90 shadow-[0_14px_40px_rgba(3,5,12,0.9)]'
+                    : 'border-slate-200/12'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[9.5px] font-medium uppercase tracking-[0.26em] text-[#94a3b8]">
+                    {SCHOOL.years}
+                  </span>
+                  <span className="rounded-full border border-[#94a3b8]/35 bg-[#94a3b8]/12 px-2.5 py-0.5 text-[10.5px] font-semibold tabular-nums text-slate-100">
+                    {SCHOOL.result}
+                  </span>
+                </div>
+
+                <h3 className="mt-2 text-base font-semibold leading-snug tracking-[-0.01em] text-[#f8fafc] lg:text-lg">
+                  {SCHOOL.institution}
+                </h3>
+                <p className="mt-0.5 text-[11px] font-medium text-slate-300/85">
+                  {SCHOOL.subtitle}
+                </p>
+                <p className="mt-2 text-[11.5px] leading-relaxed text-slate-300/80">
+                  {SCHOOL.summary}
+                </p>
+
+                <div
+                  className={`grid transition-all duration-300 ease-out ${
+                    hoveredEducationIdx === 0
+                      ? 'mt-2.5 grid-rows-[1fr] opacity-100'
+                      : 'grid-rows-[0fr] opacity-0'
+                  }`}
+                >
+                  <ul className="overflow-hidden space-y-1 border-t border-slate-200/10 pt-2 text-[11px] text-slate-300/90">
+                    {(SCHOOL.details ?? []).map((item) => (
+                      <li key={item} className="flex gap-1.5">
+                        <span aria-hidden="true" className="text-[#94a3b8]">
+                          ·
+                        </span>
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </article>
+            )}
+
+            {/* Stop 2: Junior College */}
+            {COLLEGE && (
+              <article
+                onMouseEnter={() => handleCardEnter(1)}
+                onMouseLeave={() => handleCardLeave(1)}
+                className={`${cardPtr} mb-3 rounded-2xl border bg-[#03050c]/78 p-4 backdrop-blur-md transition-all duration-300 ${
+                  hoveredEducationIdx === 1
+                    ? 'border-[#2dd4bf]/60 bg-[#050a18]/90 shadow-[0_14px_40px_rgba(3,5,12,0.9)]'
+                    : 'border-slate-200/12'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[9.5px] font-medium uppercase tracking-[0.26em] text-[#2dd4bf]">
+                    {COLLEGE.years}
+                  </span>
+                  <span className="rounded-full border border-[#2dd4bf]/40 bg-[#2dd4bf]/12 px-2.5 py-0.5 text-[10.5px] font-semibold tabular-nums text-[#a7f3d0]">
+                    {COLLEGE.result}
+                  </span>
+                </div>
+
+                <h3 className="mt-2 text-base font-semibold leading-snug tracking-[-0.01em] text-[#f8fafc] lg:text-lg">
+                  {COLLEGE.institution}
+                </h3>
+                <p className="mt-0.5 text-[11px] font-medium text-[#99f6e4]/85">
+                  {COLLEGE.subtitle}
+                </p>
+                <p className="mt-2 text-[11.5px] leading-relaxed text-slate-300/80">
+                  {COLLEGE.summary}
+                </p>
+
+                <div
+                  className={`grid transition-all duration-300 ease-out ${
+                    hoveredEducationIdx === 1
+                      ? 'mt-2.5 grid-rows-[1fr] opacity-100'
+                      : 'grid-rows-[0fr] opacity-0'
+                  }`}
+                >
+                  <ul className="overflow-hidden space-y-1 border-t border-slate-200/10 pt-2 text-[11px] text-slate-300/90">
+                    {(COLLEGE.details ?? []).map((item) => (
+                      <li key={item} className="flex gap-1.5">
+                        <span aria-hidden="true" className="text-[#2dd4bf]">
+                          ·
+                        </span>
+                        <span>{item}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              </article>
+            )}
+
+            {/* Stop 3: IIT Jodhpur Larger Hero Card + Orbital CGPA Gauge */}
+            {IITJ && (
+              <article
+                onMouseEnter={() => handleCardEnter(2)}
+                onMouseLeave={() => handleCardLeave(2)}
+                className={`${cardPtr} rounded-2xl border bg-[#040814]/86 p-5 backdrop-blur-md transition-all duration-300 ${
+                  hoveredEducationIdx === 2
+                    ? 'border-[#f59e0b]/70 bg-[#060b1a]/94 shadow-[0_18px_50px_rgba(245,158,11,0.16)]'
+                    : 'border-[#f59e0b]/35 shadow-[0_14px_40px_rgba(3,5,12,0.88)]'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-4">
+                  <div className="min-w-0 flex-1">
+                    <span className="text-[9.5px] font-semibold uppercase tracking-[0.26em] text-[#fde68a]">
+                      {IITJ.years}
+                    </span>
+
+                    <h3 className="mt-1.5 text-xl font-semibold tracking-[-0.02em] text-[#f8fafc] lg:text-2xl">
+                      {IITJ.institution}
+                    </h3>
+
+                    <p className="mt-0.5 text-xs font-medium text-[#fcd34d]/90">
+                      {IITJ.subtitle}
+                    </p>
+
+                    <ul className="mt-3 space-y-1.5 text-[11px] leading-snug text-slate-300/90">
+                      {(IITJ.highlights ?? []).map((item) => (
+                        <li key={item} className="flex gap-1.5">
+                          <span aria-hidden="true" className="text-[#f59e0b]">
+                            ·
+                          </span>
+                          <span>{item}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  {/* Circular Orbital CGPA Gauge */}
+                  <div className="flex flex-col items-center gap-1">
+                    <OrbitalCgpaGauge
+                      arcRef={desktopArcRef}
+                      planetRef={desktopPlanetRef}
+                      valueRef={desktopValueRef}
+                      gradId="desktopCgpaGrad"
+                    />
+                    <span className="text-[9px] font-medium uppercase tracking-[0.22em] text-slate-400">
+                      CGPA
+                    </span>
+                  </div>
+                </div>
+              </article>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }

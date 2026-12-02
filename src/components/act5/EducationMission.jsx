@@ -419,6 +419,13 @@ const starCoronaFragmentShader = /* glsl */ `
 export default function EducationMission() {
   const selectedPlanet = usePortfolioStore((state) => state.selectedPlanet)
 
+  const hoveredEducationIdx = usePortfolioStore(
+    (state) => state.hoveredEducationIdx,
+  )
+  const setHoveredEducationIdx = usePortfolioStore(
+    (state) => state.setHoveredEducationIdx,
+  )
+
   const rootRef = useRef(null)
   const missionGroupRef = useRef(null)
   const trajMatRef = useRef(null)
@@ -436,15 +443,12 @@ export default function EducationMission() {
   const coronaMatRef = useRef(null)
   const satelliteOrbitRefs = useRef([])
   const satelliteMatRefs = useRef([])
-  const labelDomRefs = useRef([])
   const launchMarkerRef = useRef(null)
   const hereMarkerRef = useRef(null)
-  const cardCgpaRef = useRef(null)
 
   const missionTimeRef = useRef(0)
   const dockedRef = useRef(false)
   const shockwaveElapsedRef = useRef(0)
-  const cgpaElapsedRef = useRef(0)
   const revealValuesRef = useRef([0, 0, 0])
   const hoverValuesRef = useRef([0, 0, 0])
   const hoveredIdxRef = useRef(null)
@@ -452,7 +456,10 @@ export default function EducationMission() {
 
   const [labelsVisible, setLabelsVisible] = useState(false)
   const labelsVisibleRef = useRef(false)
-  const [hoveredIdx, setHoveredIdx] = useState(null)
+
+  useEffect(() => {
+    hoveredIdxRef.current = hoveredEducationIdx
+  }, [hoveredEducationIdx])
 
   const { stop4LookAt, rootQuaternion } = useMemo(() => {
     const { cameraCurve, lookCurve } = createFlightCurves()
@@ -509,8 +516,6 @@ export default function EducationMission() {
     })
 
     const worldScales = [0.48, 0.74, 1.18]
-    const labelOffsets = [-0.95, -1.48, -2.08]
-    const hoverLabelOffsets = [-1.42, -2.1, -2.62]
     const worldTilts = [
       [0.12, 0.0, 0.08],
       [0.34, 0.0, -0.24],
@@ -537,8 +542,6 @@ export default function EducationMission() {
         idx,
         position: [pos.x, pos.y, pos.z],
         scale: worldScales[idx] ?? 0.7,
-        labelOffsetY: labelOffsets[idx] ?? -1.3,
-        hoverOffsetY: hoverLabelOffsets[idx] ?? -1.9,
         tilt: worldTilts[idx] ?? [0, 0, 0],
         uniforms: {
           uTime: { value: 0 },
@@ -551,8 +554,8 @@ export default function EducationMission() {
 
     return {
       curve,
-      launchPos: [launchOrigin.x, launchOrigin.y + 0.32, launchOrigin.z],
-      herePos: [starPos.x, starPos.y + 1.82, starPos.z],
+      launchPos: [launchOrigin.x, launchOrigin.y - 0.38, launchOrigin.z],
+      herePos: [starPos.x, starPos.y + 1.68, starPos.z],
       worlds,
       tubeGeo,
       sphereGeo,
@@ -645,9 +648,14 @@ export default function EducationMission() {
     const time = state.clock.elapsedTime
     const { act, activeSection, selectedPlanet: openPlanet } =
       usePortfolioStore.getState()
+    const isMobile = state.size.width < 768
 
-    if (act < 5) {
+    if (act < 5 || isMobile) {
       if (rootRef.current) rootRef.current.visible = false
+      if (labelsVisibleRef.current) {
+        labelsVisibleRef.current = false
+        setLabelsVisible(false)
+      }
       return
     }
 
@@ -665,7 +673,7 @@ export default function EducationMission() {
     }
 
     if (missionGroupRef.current) {
-      const responsiveScale = THREE.MathUtils.lerp(0.42, 1.0, desktopMix)
+      const responsiveScale = THREE.MathUtils.lerp(0.42, 0.92, desktopMix)
       missionGroupRef.current.scale.setScalar(responsiveScale)
     }
 
@@ -687,13 +695,12 @@ export default function EducationMission() {
       missionTimeRef.current = 0
       dockedRef.current = false
       shockwaveElapsedRef.current = 0
-      cgpaElapsedRef.current = 0
       revealValuesRef.current = [0, 0, 0]
       educationMissionRef.current.docked = false
       educationMissionRef.current.cgpa = 0
       if (hoveredIdxRef.current !== null) {
         hoveredIdxRef.current = null
-        setHoveredIdx(null)
+        setHoveredEducationIdx(null)
         document.body.style.cursor = 'auto'
       }
     }
@@ -711,29 +718,14 @@ export default function EducationMission() {
     if (!dockedRef.current && missionNorm >= 0.995) {
       dockedRef.current = true
       shockwaveElapsedRef.current = 0.001
-      cgpaElapsedRef.current = 0
       educationMissionRef.current.docked = true
     }
 
-    if (dockedRef.current) {
-      if (shockwaveElapsedRef.current < 1.35) {
-        shockwaveElapsedRef.current = Math.min(
-          1.35,
-          shockwaveElapsedRef.current + dt,
-        )
-      }
-      if (cgpaElapsedRef.current < 1.15) {
-        cgpaElapsedRef.current = Math.min(1.15, cgpaElapsedRef.current + dt)
-      }
-      const cgpaNorm = 1 - Math.pow(1 - cgpaElapsedRef.current / 1.15, 3)
-      const targetCgpa =
-        portfolioData.education.find((e) => e.id === 'iit-jodhpur')?.cgpa ??
-        8.85
-      const liveCgpa = targetCgpa * cgpaNorm
-      educationMissionRef.current.cgpa = liveCgpa
-      if (cardCgpaRef.current) {
-        cardCgpaRef.current.textContent = `${liveCgpa.toFixed(2)} / 10`
-      }
+    if (dockedRef.current && shockwaveElapsedRef.current < 1.35) {
+      shockwaveElapsedRef.current = Math.min(
+        1.35,
+        shockwaveElapsedRef.current + dt,
+      )
     }
 
     if (trajMatRef.current) {
@@ -847,11 +839,6 @@ export default function EducationMission() {
         coronaMatRef.current.uniforms.uOpacity.value = worldAlpha
         coronaMatRef.current.uniforms.uHover.value = hov
       }
-
-      const labelEl = labelDomRefs.current[i]
-      if (labelEl) {
-        labelEl.style.opacity = String(worldAlpha)
-      }
     }
 
     // 3 tiny luminous satellites orbiting IIT Jodhpur
@@ -897,7 +884,7 @@ export default function EducationMission() {
     document.body.style.cursor = 'pointer'
     if (hoveredIdxRef.current !== idx) {
       hoveredIdxRef.current = idx
-      setHoveredIdx(idx)
+      setHoveredEducationIdx(idx)
       spaceAudio.playChime(620, 0.3)
     }
   }
@@ -908,7 +895,7 @@ export default function EducationMission() {
     hoverOutTimerRef.current = setTimeout(() => {
       if (hoveredIdxRef.current === idx) {
         hoveredIdxRef.current = null
-        setHoveredIdx(null)
+        setHoveredEducationIdx(null)
         document.body.style.cursor = 'auto'
       }
     }, 180)
@@ -922,7 +909,7 @@ export default function EducationMission() {
       quaternion={rootQuaternion}
       visible={false}
     >
-      <group ref={missionGroupRef}>
+      <group ref={missionGroupRef} position={[0, 1.15, 0]}>
         {/* Left-to-right glowing curved trajectory */}
         <mesh geometry={resources.tubeGeo} renderOrder={4}>
           <shaderMaterial
@@ -1033,23 +1020,13 @@ export default function EducationMission() {
 
         {/* Three progressively larger & brighter worlds along the trajectory */}
         {resources.worlds.map((w, idx) => {
-          const {
-            edu,
-            position,
-            scale,
-            labelOffsetY,
-            hoverOffsetY,
-            tilt,
-            uniforms,
-          } = w
+          const { edu, position, scale, tilt, uniforms } = w
           const fragmentShader =
             edu.planetType === 'moon'
               ? craterMoonFragmentShader
               : edu.planetType === 'ringed'
                 ? tealVioletPlanetFragmentShader
                 : goldStarFragmentShader
-          const isHovered = hoveredIdx === idx
-          const bullets = edu.highlights ?? edu.details ?? []
 
           return (
             <group key={edu.id} position={position}>
@@ -1158,7 +1135,7 @@ export default function EducationMission() {
                     </>
                   )}
 
-                  {/* Invisible generous hover hitbox */}
+                  {/* Invisible generous hover hitbox synced with EducationOverlay glass cards */}
                   <mesh
                     geometry={resources.hitGeo}
                     material={resources.invisibleHitMat}
@@ -1168,90 +1145,6 @@ export default function EducationMission() {
                   />
                 </group>
               </group>
-
-              {/* Compact label & expandable glass detail card on hover */}
-              {labelsVisible && selectedPlanet === null && (
-                <Html
-                  position={[0, isHovered ? hoverOffsetY : labelOffsetY, 0]}
-                  center
-                  zIndexRange={isHovered ? [45, 0] : [12, 0]}
-                  style={{ pointerEvents: 'auto' }}
-                >
-                  <div
-                    ref={(el) => {
-                      labelDomRefs.current[idx] = el
-                    }}
-                    style={{ opacity: 0 }}
-                    onMouseEnter={(e) => handleWorldOver(e, idx)}
-                    onMouseLeave={(e) => handleWorldOut(e, idx)}
-                    className="pointer-events-auto select-none transition-all duration-200"
-                  >
-                    {isHovered ? (
-                      <div className="w-[270px] rounded-xl border border-[#38bdf8]/40 bg-[#03050c]/92 p-3.5 text-left shadow-[0_12px_36px_rgba(3,5,12,0.92)] backdrop-blur-md">
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className="text-[9.5px] font-medium uppercase tracking-[0.22em]"
-                            style={{ color: edu.accentColor || edu.color }}
-                          >
-                            {edu.years}
-                          </span>
-                          <span className="rounded-full border border-slate-200/15 bg-slate-800/70 px-2 py-0.5 text-[10px] font-semibold tabular-nums text-[#f8fafc]">
-                            {edu.cgpa ? (
-                              <span ref={cardCgpaRef}>
-                                {edu.cgpa.toFixed(2)} / {edu.cgpaScale}
-                              </span>
-                            ) : (
-                              edu.result
-                            )}
-                          </span>
-                        </div>
-
-                        <p className="mt-1.5 text-xs font-semibold tracking-[0.01em] text-[#f8fafc]">
-                          {edu.institution}
-                        </p>
-                        <p className="mt-0.5 text-[10.5px] font-medium text-[#bae6fd]/85">
-                          {edu.subtitle}
-                        </p>
-                        <p className="mt-1.5 text-[11px] leading-relaxed text-slate-300/90">
-                          {edu.summary}
-                        </p>
-
-                        {bullets.length > 0 && (
-                          <ul className="mt-2.5 space-y-1 border-t border-slate-800/80 pt-2 text-[10.5px] leading-snug text-slate-300/85">
-                            {bullets.map((line) => (
-                              <li key={line} className="flex gap-1.5">
-                                <span
-                                  aria-hidden="true"
-                                  style={{ color: edu.accentColor || edu.color }}
-                                >
-                                  ·
-                                </span>
-                                <span>{line}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    ) : (
-                      <button
-                        type="button"
-                        onMouseEnter={(e) => handleWorldOver(e, idx)}
-                        className="cursor-pointer whitespace-nowrap text-center focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
-                      >
-                        <p
-                          className="text-[9px] font-medium uppercase tracking-[0.24em]"
-                          style={{ color: edu.accentColor || edu.color }}
-                        >
-                          {edu.years}
-                        </p>
-                        <p className="mt-0.5 text-[11.5px] font-medium tracking-[0.02em] text-[#f8fafc] drop-shadow-[0_2px_10px_rgba(3,5,12,0.98)] sm:text-xs">
-                          {edu.institution}
-                        </p>
-                      </button>
-                    )}
-                  </div>
-                </Html>
-              )}
             </group>
           )
         })}

@@ -82,6 +82,7 @@ export const usePortfolioStore = create((set) => ({
   focusedConstellation: null,
   focusedActivityMonth: null,
   hoveredDistantRepo: null,
+  hoveredEducationIdx: null,
 
   setAct: (act) => {
     if (act === 4) {
@@ -148,6 +149,7 @@ export const usePortfolioStore = create((set) => ({
             focusedConstellation: null,
             focusedActivityMonth: null,
             hoveredDistantRepo: null,
+            hoveredEducationIdx: null,
           }
         : {}),
     }),
@@ -158,6 +160,7 @@ export const usePortfolioStore = create((set) => ({
   setFocusedActivityMonth: (focusedActivityMonth) =>
     set({ focusedActivityMonth }),
   setHoveredDistantRepo: (hoveredDistantRepo) => set({ hoveredDistantRepo }),
+  setHoveredEducationIdx: (hoveredEducationIdx) => set({ hoveredEducationIdx }),
   flyToProject: (projectId) =>
     set({
       pendingPlanetId: projectId,
