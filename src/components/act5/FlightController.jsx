@@ -3,6 +3,8 @@ import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
   activityFocusTargetRef,
+  educationFocusTargetRef,
+  educationMissionRef,
   scrollProgressRef,
   skillsFocusTargetRef,
   usePortfolioStore,
@@ -64,8 +66,19 @@ export default function FlightController() {
 
   // Wheel, touch drag, and keyboard scroll controls with Modal Scroll Lock
   useEffect(() => {
+    const interruptEducationIntro = () => {
+      if (educationMissionRef.current.introActive) {
+        educationMissionRef.current.introActive = false
+        educationMissionRef.current.introInterrupted = true
+        educationMissionRef.current.introStageIdx = null
+        educationMissionRef.current.docked = true
+        educationMissionRef.current.cardOpacity = [1, 1, 1]
+      }
+    }
+
     const handleWheel = (event) => {
       if (usePortfolioStore.getState().selectedPlanet !== null) return
+      if (Math.abs(event.deltaY) > 0.5) interruptEducationIntro()
       const clampedDelta =
         Math.sign(event.deltaY) * Math.min(Math.abs(event.deltaY), 120)
       const next = THREE.MathUtils.clamp(
@@ -87,6 +100,7 @@ export default function FlightController() {
       const currentY = event.touches[0].clientY
       const deltaY = lastTouchYRef.current - currentY
       lastTouchYRef.current = currentY
+      if (Math.abs(deltaY) > 1) interruptEducationIntro()
       scrollTargetRef.current = THREE.MathUtils.clamp(
         scrollTargetRef.current + deltaY * 0.0014,
         0,
@@ -108,6 +122,7 @@ export default function FlightController() {
       else if (event.key === 'ArrowUp' || event.key === 'PageUp') step = -0.08
       if (step === 0) return
 
+      interruptEducationIntro()
       scrollTargetRef.current = THREE.MathUtils.clamp(
         scrollTargetRef.current + step,
         0,
@@ -139,6 +154,7 @@ export default function FlightController() {
       selectedPlanet,
       focusedConstellation,
       focusedActivityMonth,
+      focusedEducationStage,
     } = usePortfolioStore.getState()
 
     // Pause camera flight updates when a project modal is open
@@ -164,6 +180,7 @@ export default function FlightController() {
 
     const skillsT = FLIGHT_STOPS[1].t
     const activityT = FLIGHT_STOPS[3].t
+    const educationT = FLIGHT_STOPS[4].t
 
     // Auto-clear constellation zoom when user scrolls away from Stop 1
     if (focusedConstellation !== null && Math.abs(u - skillsT) > 0.08) {
@@ -173,6 +190,20 @@ export default function FlightController() {
     // Auto-clear Orbit of Work month zoom when user scrolls away from Stop 3
     if (focusedActivityMonth !== null && Math.abs(u - activityT) > 0.08) {
       usePortfolioStore.getState().setFocusedActivityMonth(null)
+    }
+
+    // Auto-clear Stellar Nursery focus/intro when user scrolls away from Stop 4
+    if (Math.abs(u - educationT) > 0.08) {
+      if (focusedEducationStage !== null) {
+        usePortfolioStore.getState().setFocusedEducationStage(null)
+      }
+      if (educationMissionRef.current.introActive) {
+        educationMissionRef.current.introActive = false
+        educationMissionRef.current.introStageIdx = null
+        educationMissionRef.current.cardOpacity = [1, 1, 1]
+      }
+      educationFocusTargetRef.current.camOffset.set(0, 0, 0)
+      educationFocusTargetRef.current.lookOffset.set(0, 0, 0)
     }
 
     // Update activeSection ONLY when the nearest stop index changes
@@ -189,21 +220,28 @@ export default function FlightController() {
     cameraCurve.getPoint(u, CAM_POS_SCRATCH)
     lookCurve.getPoint(u, LOOK_AT_SCRATCH)
 
-    // Smoothly zoom/offset camera when a Skills constellation or Activity month is focused
+    // Smoothly apply local camera offsets for Skills, Activity, or Education without corrupting global stops
     const isSkillsFocus =
       focusedConstellation !== null && Math.abs(u - skillsT) <= 0.08
     const isActivityFocus =
       focusedActivityMonth !== null && Math.abs(u - activityT) <= 0.08
+    const isEducationFocus =
+      Math.abs(u - educationT) <= 0.08 &&
+      (focusedEducationStage !== null || educationMissionRef.current.introActive)
     const targetCamOff = isSkillsFocus
       ? skillsFocusTargetRef.current.camOffset
       : isActivityFocus
         ? activityFocusTargetRef.current.camOffset
-        : ZERO_VEC
+        : isEducationFocus
+          ? educationFocusTargetRef.current.camOffset
+          : ZERO_VEC
     const targetLookOff = isSkillsFocus
       ? skillsFocusTargetRef.current.lookOffset
       : isActivityFocus
         ? activityFocusTargetRef.current.lookOffset
-        : ZERO_VEC
+        : isEducationFocus
+          ? educationFocusTargetRef.current.lookOffset
+          : ZERO_VEC
 
     focusCamOffsetRef.current.x = THREE.MathUtils.damp(
       focusCamOffsetRef.current.x,

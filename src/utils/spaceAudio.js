@@ -93,6 +93,51 @@ class SpaceAudioEngine {
     osc.start(now);
     osc.stop(now + duration);
   }
+
+  // Subtle low sine + triangle hum rising by Stellar Nursery stage (110Hz -> 146Hz -> 196Hz)
+  playStellarHum(stageIndex = 0) {
+    if (this.isMuted) return;
+    this.init();
+    if (this.ctx?.state === 'suspended') this.ctx.resume();
+
+    const freqs = [110, 146, 196];
+    const baseFreq = freqs[Math.max(0, Math.min(2, stageIndex))] ?? 110;
+    const now = this.ctx.currentTime;
+    const duration = 0.8;
+
+    const sineOsc = this.ctx.createOscillator();
+    const triOsc = this.ctx.createOscillator();
+    sineOsc.type = 'sine';
+    triOsc.type = 'triangle';
+
+    sineOsc.frequency.setValueAtTime(baseFreq * 0.97, now);
+    sineOsc.frequency.exponentialRampToValueAtTime(baseFreq, now + 0.22);
+    triOsc.frequency.setValueAtTime(baseFreq * 0.97, now);
+    triOsc.frequency.exponentialRampToValueAtTime(baseFreq, now + 0.22);
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    filter.frequency.setValueAtTime(420, now);
+
+    const triGain = this.ctx.createGain();
+    triGain.gain.value = 0.28;
+
+    const env = this.ctx.createGain();
+    env.gain.setValueAtTime(0.001, now);
+    env.gain.linearRampToValueAtTime(0.14, now + 0.18);
+    env.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    sineOsc.connect(filter);
+    triOsc.connect(triGain);
+    triGain.connect(filter);
+    filter.connect(env);
+    env.connect(this.masterGain);
+
+    sineOsc.start(now);
+    triOsc.start(now);
+    sineOsc.stop(now + duration + 0.02);
+    triOsc.stop(now + duration + 0.02);
+  }
 }
 
 export const spaceAudio = new SpaceAudioEngine();

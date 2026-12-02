@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { portfolioData } from '../../data/portfolioData'
 import {
+  educationFocusTargetRef,
   educationMissionRef,
   scrollProgressRef,
   usePortfolioStore,
@@ -10,6 +11,11 @@ import { spaceAudio } from '../../utils/spaceAudio'
 const SCHOOL = portfolioData.education[0]
 const COLLEGE = portfolioData.education[1]
 const IITJ = portfolioData.education[2]
+const TIMELINE_DOTS = [
+  { idx: 0, label: 'School', accent: '#94a3b8' },
+  { idx: 1, label: 'Higher Secondary', accent: '#2dd4bf' },
+  { idx: 2, label: 'IIT Jodhpur', accent: '#f59e0b' },
+]
 const TARGET_CGPA = IITJ?.cgpa ?? 8.85
 const CGPA_SCALE = IITJ?.cgpaScale ?? 10
 const ORBIT_RADIUS = 44
@@ -108,6 +114,12 @@ export default function EducationOverlay() {
   const hoveredSatelliteIdx = usePortfolioStore(
     (state) => state.hoveredSatelliteIdx,
   )
+  const focusedEducationStage = usePortfolioStore(
+    (state) => state.focusedEducationStage,
+  )
+  const setFocusedEducationStage = usePortfolioStore(
+    (state) => state.setFocusedEducationStage,
+  )
 
   const [entered, setEntered] = useState(false)
   const [isMobile, setIsMobile] = useState(() =>
@@ -116,6 +128,7 @@ export default function EducationOverlay() {
   const [mobileExpandedId, setMobileExpandedId] = useState('iit-jodhpur')
 
   const wrapRef = useRef(null)
+  const cardRefs = useRef([null, null, null])
   const cgpaAnimRef = useRef(0)
   const desktopArcRef = useRef(null)
   const desktopPlanetRef = useRef(null)
@@ -154,6 +167,16 @@ export default function EducationOverlay() {
 
       if (wrapRef.current) {
         wrapRef.current.style.opacity = String(fade)
+      }
+
+      const cardOps = educationMissionRef.current.cardOpacity ?? [1, 1, 1]
+      for (let i = 0; i < 3; i++) {
+        const cardEl = cardRefs.current[i]
+        if (cardEl) {
+          const op = cardOps[i] ?? 1
+          cardEl.style.opacity = String(op)
+          cardEl.style.transform = `translate3d(0, ${((1 - op) * 14).toFixed(1)}px, 0)`
+        }
       }
 
       const { docked, cgpaProgress, cgpa } = educationMissionRef.current
@@ -215,9 +238,36 @@ export default function EducationOverlay() {
   }
 
   const handleCardLeave = (idx) => {
-    if (hoveredEducationIdx === idx) {
+    if (hoveredEducationIdx === idx && focusedEducationStage !== idx) {
       setHoveredEducationIdx(null)
     }
+  }
+
+  const handleTimelineDotClick = (idx) => {
+    if (!showOverlay) return
+    educationMissionRef.current.introActive = false
+    educationMissionRef.current.introInterrupted = true
+    educationMissionRef.current.introStageIdx = null
+    educationMissionRef.current.docked = true
+    educationMissionRef.current.cardOpacity = [1, 1, 1]
+
+    if (focusedEducationStage === idx) {
+      setFocusedEducationStage(null)
+      educationFocusTargetRef.current.camOffset.set(0, 0, 0)
+      educationFocusTargetRef.current.lookOffset.set(0, 0, 0)
+    } else {
+      setFocusedEducationStage(idx)
+      spaceAudio.playStellarHum(idx)
+    }
+  }
+
+  const handleOverviewReset = () => {
+    educationMissionRef.current.introActive = false
+    educationMissionRef.current.introInterrupted = true
+    educationMissionRef.current.introStageIdx = null
+    setFocusedEducationStage(null)
+    educationFocusTargetRef.current.camOffset.set(0, 0, 0)
+    educationFocusTargetRef.current.lookOffset.set(0, 0, 0)
   }
 
   return (
@@ -350,10 +400,13 @@ export default function EducationOverlay() {
           </div>
 
           {/* 3 Floating Glass Cards positioned cleanly beneath each trajectory stop */}
-          <div className="pointer-events-none fixed inset-x-0 bottom-7 mx-auto grid max-w-7xl grid-cols-[1fr_1fr_1.45fr] items-end gap-5 px-6 sm:bottom-9 sm:px-9 lg:gap-7">
+          <div className="pointer-events-none fixed inset-x-0 bottom-16 mx-auto grid max-w-7xl grid-cols-[1fr_1fr_1.45fr] items-end gap-5 px-6 sm:bottom-20 sm:px-9 lg:gap-7">
             {/* Stop 1: School */}
             {SCHOOL && (
               <article
+                ref={(el) => {
+                  cardRefs.current[0] = el
+                }}
                 onMouseEnter={() => handleCardEnter(0)}
                 onMouseLeave={() => handleCardLeave(0)}
                 className={`${cardPtr} rounded-2xl border bg-[#03050c]/78 p-4 backdrop-blur-md transition-all duration-300 ${
@@ -405,6 +458,9 @@ export default function EducationOverlay() {
             {/* Stop 2: Junior College */}
             {COLLEGE && (
               <article
+                ref={(el) => {
+                  cardRefs.current[1] = el
+                }}
                 onMouseEnter={() => handleCardEnter(1)}
                 onMouseLeave={() => handleCardLeave(1)}
                 className={`${cardPtr} mb-3 rounded-2xl border bg-[#03050c]/78 p-4 backdrop-blur-md transition-all duration-300 ${
@@ -456,6 +512,9 @@ export default function EducationOverlay() {
             {/* Stop 3: IIT Jodhpur Larger Hero Card + Orbital CGPA Gauge */}
             {IITJ && (
               <article
+                ref={(el) => {
+                  cardRefs.current[2] = el
+                }}
                 onMouseEnter={() => handleCardEnter(2)}
                 onMouseLeave={() => handleCardLeave(2)}
                 className={`${cardPtr} rounded-2xl border bg-[#040814]/86 p-5 backdrop-blur-md transition-all duration-300 ${
@@ -514,6 +573,66 @@ export default function EducationOverlay() {
                   </div>
                 </div>
               </article>
+            )}
+          </div>
+
+          {/* Minimal Always-Visible Bottom 3-Dot Timeline Strip + Overview Reset */}
+          <div
+            role="toolbar"
+            aria-label="Stellar nursery stages"
+            className={`${cardPtr} fixed bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-full border border-slate-200/12 bg-[#03050c]/82 px-3.5 py-1.5 backdrop-blur-md`}
+          >
+            {TIMELINE_DOTS.map((dot, idx) => {
+              const isActive =
+                focusedEducationStage === dot.idx ||
+                (focusedEducationStage === null && hoveredEducationIdx === dot.idx)
+              return (
+                <div key={dot.idx} className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleTimelineDotClick(dot.idx)}
+                    aria-pressed={focusedEducationStage === dot.idx}
+                    className={`group flex cursor-pointer items-center gap-2 rounded-full px-2 py-0.5 text-[10.5px] font-medium tracking-[0.14em] transition-colors ${
+                      isActive
+                        ? 'text-[#f8fafc]'
+                        : 'text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <span
+                      className={`h-2 w-2 rounded-full transition-transform duration-200 ${
+                        isActive ? 'scale-125' : 'scale-100 opacity-70 group-hover:opacity-100'
+                      }`}
+                      style={{
+                        backgroundColor: dot.accent,
+                        boxShadow: isActive ? `0 0 10px ${dot.accent}` : 'none',
+                      }}
+                    />
+                    <span>{dot.label}</span>
+                  </button>
+                  {idx < TIMELINE_DOTS.length - 1 && (
+                    <span
+                      aria-hidden="true"
+                      className="h-px w-4 bg-slate-500/35"
+                    />
+                  )}
+                </div>
+              )
+            })}
+
+            {focusedEducationStage !== null && (
+              <>
+                <span
+                  aria-hidden="true"
+                  className="mx-0.5 h-3.5 w-px bg-slate-500/30"
+                />
+                <button
+                  type="button"
+                  onClick={handleOverviewReset}
+                  className="cursor-pointer rounded-full border border-[#38bdf8]/40 bg-[#38bdf8]/12 px-2.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.16em] text-[#bae6fd] transition-colors hover:bg-[#38bdf8]/22"
+                >
+                  Overview
+                </button>
+              </>
             )}
           </div>
         </div>

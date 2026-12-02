@@ -54,6 +54,13 @@ export const activityFocusTargetRef = {
   },
 }
 
+export const educationFocusTargetRef = {
+  current: {
+    camOffset: new THREE.Vector3(),
+    lookOffset: new THREE.Vector3(),
+  },
+}
+
 export const distantGalaxyHoverRef = {
   current: {
     cancelClose: null,
@@ -66,6 +73,10 @@ export const educationMissionRef = {
     docked: false,
     cgpa: 0,
     cgpaProgress: 0,
+    introActive: false,
+    introInterrupted: false,
+    introStageIdx: null,
+    cardOpacity: [1, 1, 1],
   },
 }
 
@@ -89,6 +100,7 @@ export const usePortfolioStore = create((set) => ({
   hoveredEducationIdx: null,
   hoveredStage: null,
   hoveredSatelliteIdx: null,
+  focusedEducationStage: null,
 
   setAct: (act) => {
     if (act === 4) {
@@ -99,11 +111,17 @@ export const usePortfolioStore = create((set) => ({
       skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
       activityFocusTargetRef.current.camOffset.set(0, 0, 0)
       activityFocusTargetRef.current.lookOffset.set(0, 0, 0)
+      educationFocusTargetRef.current.camOffset.set(0, 0, 0)
+      educationFocusTargetRef.current.lookOffset.set(0, 0, 0)
       activityScrubRef.current.active = false
       activityScrubRef.current.progress = 1
       educationMissionRef.current.docked = false
       educationMissionRef.current.cgpa = 0
       educationMissionRef.current.cgpaProgress = 0
+      educationMissionRef.current.introActive = false
+      educationMissionRef.current.introInterrupted = false
+      educationMissionRef.current.introStageIdx = null
+      educationMissionRef.current.cardOpacity = [1, 1, 1]
       set({
         act: 4,
         journeyPhase: 'departure',
@@ -118,6 +136,7 @@ export const usePortfolioStore = create((set) => ({
         hoveredEducationIdx: null,
         hoveredStage: null,
         hoveredSatelliteIdx: null,
+        focusedEducationStage: null,
       })
       return
     }
@@ -127,11 +146,17 @@ export const usePortfolioStore = create((set) => ({
       skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
       activityFocusTargetRef.current.camOffset.set(0, 0, 0)
       activityFocusTargetRef.current.lookOffset.set(0, 0, 0)
+      educationFocusTargetRef.current.camOffset.set(0, 0, 0)
+      educationFocusTargetRef.current.lookOffset.set(0, 0, 0)
       activityScrubRef.current.active = false
       activityScrubRef.current.progress = 1
       educationMissionRef.current.docked = false
       educationMissionRef.current.cgpa = 0
       educationMissionRef.current.cgpaProgress = 0
+      educationMissionRef.current.introActive = false
+      educationMissionRef.current.introInterrupted = false
+      educationMissionRef.current.introStageIdx = null
+      educationMissionRef.current.cardOpacity = [1, 1, 1]
       set({
         act: 5,
         showTopNav: true,
@@ -142,6 +167,7 @@ export const usePortfolioStore = create((set) => ({
         hoveredEducationIdx: null,
         hoveredStage: null,
         hoveredSatelliteIdx: null,
+        focusedEducationStage: null,
       })
       return
     }
@@ -160,6 +186,15 @@ export const usePortfolioStore = create((set) => ({
       skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
       activityFocusTargetRef.current.camOffset.set(0, 0, 0)
       activityFocusTargetRef.current.lookOffset.set(0, 0, 0)
+      educationFocusTargetRef.current.camOffset.set(0, 0, 0)
+      educationFocusTargetRef.current.lookOffset.set(0, 0, 0)
+      if (educationMissionRef.current.introActive) {
+        educationMissionRef.current.introActive = false
+        educationMissionRef.current.introInterrupted = true
+        educationMissionRef.current.introStageIdx = null
+        educationMissionRef.current.docked = true
+        educationMissionRef.current.cardOpacity = [1, 1, 1]
+      }
     }
     set({
       targetScrollProgress:
@@ -173,6 +208,7 @@ export const usePortfolioStore = create((set) => ({
             hoveredEducationIdx: null,
             hoveredStage: null,
             hoveredSatelliteIdx: null,
+            focusedEducationStage: null,
           }
         : {}),
     })
@@ -200,11 +236,24 @@ export const usePortfolioStore = create((set) => ({
     })
   },
   setHoveredSatelliteIdx: (hoveredSatelliteIdx) => set({ hoveredSatelliteIdx }),
+  setFocusedEducationStage: (focusedEducationStage) =>
+    set({
+      focusedEducationStage,
+      hoveredEducationIdx: focusedEducationStage,
+      hoveredStage:
+        focusedEducationStage === null
+          ? null
+          : STAGE_IDS[focusedEducationStage] ?? null,
+    }),
   flyToProject: (projectId) => {
     skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
     skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
     activityFocusTargetRef.current.camOffset.set(0, 0, 0)
     activityFocusTargetRef.current.lookOffset.set(0, 0, 0)
+    educationFocusTargetRef.current.camOffset.set(0, 0, 0)
+    educationFocusTargetRef.current.lookOffset.set(0, 0, 0)
+    educationMissionRef.current.introActive = false
+    educationMissionRef.current.introInterrupted = true
     set({
       pendingPlanetId: projectId,
       selectedPlanet: null,
@@ -214,6 +263,7 @@ export const usePortfolioStore = create((set) => ({
       hoveredEducationIdx: null,
       hoveredStage: null,
       hoveredSatelliteIdx: null,
+      focusedEducationStage: null,
       targetScrollProgress: STOP_BY_ID.projects.t,
     })
   },

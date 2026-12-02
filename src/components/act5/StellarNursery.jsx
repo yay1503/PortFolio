@@ -3,6 +3,7 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { portfolioData } from '../../data/portfolioData'
 import {
+  educationFocusTargetRef,
   educationMissionRef,
   scrollProgressRef,
   usePortfolioStore,
@@ -11,7 +12,7 @@ import { spaceAudio } from '../../utils/spaceAudio'
 import { STOP_BY_ID } from '../../config/flightStops'
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
-const REVEAL_DURATION = 1.25
+const INTRO_DURATION = 3.8
 const STAGE_IDS = ['school', 'junior-college', 'iit-jodhpur']
 const CGPA_RING_RADIUS = 1.48
 const TARGET_CGPA_PROGRESS = Math.max(
@@ -19,7 +20,7 @@ const TARGET_CGPA_PROGRESS = Math.max(
   Math.min(
     1,
     (portfolioData.education[2]?.cgpa ?? 8.85) /
-      (portfolioData.education[2]?.cgpaScale ?? 10),
+    (portfolioData.education[2]?.cgpaScale ?? 10),
   ),
 )
 const SATELLITE_STYLES = [
@@ -214,6 +215,7 @@ const dustStarPointsFragmentShader = /* glsl */ `
 const gasStreamFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
+  uniform float uStreamDraw;
   uniform float uRipplePos;
   uniform float uRippleStrength;
 
@@ -222,9 +224,13 @@ const gasStreamFragmentShader = /* glsl */ `
   ${GLSL_NOISE_LIB}
 
   void main() {
-    if (uOpacity <= 0.004) discard;
+    if (uOpacity <= 0.004 || uStreamDraw <= 0.002) discard;
 
     float t = clamp(vUv.x, 0.0, 1.0);
+    float drawn = 1.0 - smoothstep(uStreamDraw - 0.06, uStreamDraw + 0.015, t);
+    if (drawn <= 0.004) discard;
+    float tipGlow = exp(-pow((uStreamDraw - t) * 24.0, 2.0)) * step(uStreamDraw, 0.992);
+
     float endFade = smoothstep(0.0, 0.14, t) * (1.0 - smoothstep(0.86, 1.0, t));
     float radial = pow(max(0.0, sin(vUv.y * 3.14159265)), 2.4);
 
@@ -248,13 +254,13 @@ const gasStreamFragmentShader = /* glsl */ `
 
     // Keep left third strictly non-blooming near Dark Nebula; gentle shimmer near center/right
     float boost = mix(0.52, 0.98, smoothstep(0.28, 0.88, t));
-    col *= boost * (0.45 + 0.75 * filament);
+    col *= boost * (0.45 + 0.75 * filament + tipGlow * 0.85);
     col += mix(teal, vec3(1.95, 1.55, 0.68), smoothstep(0.55, 0.82, t)) * rippleWave * 1.45;
     if (t < 0.36) {
       col = min(col, vec3(0.68));
     }
 
-    float alpha = clamp(endFade * radial * (0.14 + 0.56 * filament + rippleWave * 0.65) * uOpacity, 0.0, 1.0);
+    float alpha = clamp(drawn * endFade * radial * (0.14 + 0.56 * filament + rippleWave * 0.65 + tipGlow * 0.35) * uOpacity, 0.0, 1.0);
     if (alpha <= 0.004) discard;
 
     gl_FragColor = vec4(col, alpha);
@@ -783,7 +789,12 @@ export default function StellarNursery() {
   const satelliteOrbitRefs = useRef([])
   const satelliteMatRefs = useRef([])
 
-  const revealTimeRef = useRef(0)
+  const introTimeRef = useRef(0)
+  const introStartedRef = useRef(false)
+  const lastHumStageRef = useRef(-1)
+  const starIntroBurstFiredRef = useRef(false)
+  const protoIntroRippleFiredRef = useRef(false)
+  const streamDrawRef = useRef(0)
   const cgpaTravelTimeRef = useRef(0)
   const settledRef = useRef(false)
   const revealValuesRef = useRef([0, 0, 0])
@@ -800,13 +811,30 @@ export default function StellarNursery() {
     hoveredIdxRef.current = hoveredEducationIdx
   }, [hoveredEducationIdx])
 
-  const { stop4Pos, rootQuaternion } = useMemo(() => {
+  const { stop4Pos, rootQuaternion, stageOffsets } = useMemo(() => {
     const stop = STOP_BY_ID.education
     const m = new THREE.Matrix4()
     m.lookAt(stop.cameraPos, stop.lookAt, UP_VECTOR)
+    const q = new THREE.Quaternion().setFromRotationMatrix(m)
+    const toWorld = (x, y, z) => new THREE.Vector3(x, y, z).applyQuaternion(q)
+
     return {
       stop4Pos: stop.sectionPos,
-      rootQuaternion: new THREE.Quaternion().setFromRotationMatrix(m),
+      rootQuaternion: q,
+      stageOffsets: [
+        {
+          camOffset: toWorld(-4.05, 0.12, -9.2),
+          lookOffset: toWorld(-4.35, 0.35, 0),
+        },
+        {
+          camOffset: toWorld(-0.35, 0.42, -9.5),
+          lookOffset: toWorld(-0.35, 0.65, 0),
+        },
+        {
+          camOffset: toWorld(3.75, 0.62, -8.8),
+          lookOffset: toWorld(3.95, 0.85, 0),
+        },
+      ],
     }
   }, [])
 
@@ -1015,6 +1043,7 @@ export default function StellarNursery() {
       streamUniforms: {
         uTime: { value: 0 },
         uOpacity: { value: 0 },
+        uStreamDraw: { value: 0 },
         uRipplePos: { value: 0.48 },
         uRippleStrength: { value: 0 },
       },
@@ -1171,7 +1200,12 @@ export default function StellarNursery() {
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.1)
     const time = state.clock.elapsedTime
-    const { act, activeSection } = usePortfolioStore.getState()
+    const {
+      act,
+      activeSection,
+      focusedEducationStage,
+      setFocusedEducationStage,
+    } = usePortfolioStore.getState()
     const isMobile = state.size.width < 768
 
     if (act < 5 || isMobile) {
@@ -1197,23 +1231,160 @@ export default function StellarNursery() {
       )
     }
 
-    // Trigger sequential entrance + CGPA orbital travel sync cleanly at Stop 4
+    // Start 3.8s interruptible entrance sequence once when arriving at activeSection === 'education'
     if (activeSection === 'education') {
-      if (revealTimeRef.current < REVEAL_DURATION) {
-        revealTimeRef.current = Math.min(
-          REVEAL_DURATION,
-          revealTimeRef.current + dt,
-        )
+      if (!introStartedRef.current) {
+        introStartedRef.current = true
+        introTimeRef.current = 0
+        lastHumStageRef.current = -1
+        starIntroBurstFiredRef.current = false
+        protoIntroRippleFiredRef.current = false
+        streamDrawRef.current = 0
+        cgpaTravelTimeRef.current = 0
+        settledRef.current = false
+        revealValuesRef.current = [0, 0, 0]
+        educationMissionRef.current.introActive = true
+        educationMissionRef.current.introInterrupted = false
+        educationMissionRef.current.introStageIdx = null
+        educationMissionRef.current.docked = false
+        educationMissionRef.current.cgpa = 0
+        educationMissionRef.current.cgpaProgress = 0
+        educationMissionRef.current.cardOpacity = [0, 0, 0]
       }
-      if (!settledRef.current && revealTimeRef.current >= REVEAL_DURATION * 0.45) {
+
+      if (
+        educationMissionRef.current.introActive &&
+        !educationMissionRef.current.introInterrupted
+      ) {
+        introTimeRef.current = Math.min(
+          INTRO_DURATION,
+          introTimeRef.current + dt,
+        )
+        const it = introTimeRef.current
+
+        // 0.0 - 0.6s: Draw connecting gas stream left-to-right
+        streamDrawRef.current = THREE.MathUtils.clamp(it / 0.6, 0, 1)
+
+        if (it < 0.6) {
+          educationMissionRef.current.introStageIdx = null
+          educationFocusTargetRef.current.camOffset.set(0, 0, 0)
+          educationFocusTargetRef.current.lookOffset.set(0, 0, 0)
+          educationMissionRef.current.cardOpacity = [0, 0, 0]
+        } else if (it < 1.4) {
+          // 0.6 - 1.4s: Glide toward Dark Nebula + reveal School card & seeds
+          educationMissionRef.current.introStageIdx = 0
+          educationFocusTargetRef.current.camOffset.copy(
+            stageOffsets[0].camOffset,
+          )
+          educationFocusTargetRef.current.lookOffset.copy(
+            stageOffsets[0].lookOffset,
+          )
+          if (lastHumStageRef.current < 0) {
+            lastHumStageRef.current = 0
+            spaceAudio.playStellarHum(0)
+          }
+          educationMissionRef.current.cardOpacity = [
+            THREE.MathUtils.smoothstep(it, 0.6, 1.05),
+            0,
+            0,
+          ]
+        } else if (it < 2.2) {
+          // 1.4 - 2.2s: Glide toward Protostar + ignite jets + slide Junior College card
+          educationMissionRef.current.introStageIdx = 1
+          educationFocusTargetRef.current.camOffset.copy(
+            stageOffsets[1].camOffset,
+          )
+          educationFocusTargetRef.current.lookOffset.copy(
+            stageOffsets[1].lookOffset,
+          )
+          if (lastHumStageRef.current < 1) {
+            lastHumStageRef.current = 1
+            spaceAudio.playStellarHum(1)
+          }
+          if (!protoIntroRippleFiredRef.current) {
+            protoIntroRippleFiredRef.current = true
+            streamRippleRef.current.active = true
+            streamRippleRef.current.progress = 0
+            streamRippleRef.current.strength = 1
+          }
+          educationMissionRef.current.cardOpacity = [
+            1,
+            THREE.MathUtils.smoothstep(it, 1.4, 1.85),
+            0,
+          ]
+        } else if (it < 3.1) {
+          // 2.2 - 3.1s: Swing toward IIT Jodhpur + corona flare + CGPA 0 -> 8.85/10
+          educationMissionRef.current.introStageIdx = 2
+          educationFocusTargetRef.current.camOffset.copy(
+            stageOffsets[2].camOffset,
+          )
+          educationFocusTargetRef.current.lookOffset.copy(
+            stageOffsets[2].lookOffset,
+          )
+          if (lastHumStageRef.current < 2) {
+            lastHumStageRef.current = 2
+            spaceAudio.playStellarHum(2)
+          }
+          if (!starIntroBurstFiredRef.current) {
+            starIntroBurstFiredRef.current = true
+            flareBurstRef.current = 1.0
+          }
+          settledRef.current = true
+          educationMissionRef.current.docked = true
+          cgpaTravelTimeRef.current = Math.min(0.9, it - 2.2)
+          educationMissionRef.current.cardOpacity = [
+            1,
+            1,
+            THREE.MathUtils.smoothstep(it, 2.2, 2.65),
+          ]
+        } else {
+          // 3.1 - 3.8s: Settle smoothly back to wide Stop 4 framing
+          educationMissionRef.current.introStageIdx = null
+          educationFocusTargetRef.current.camOffset.set(0, 0, 0)
+          educationFocusTargetRef.current.lookOffset.set(0, 0, 0)
+          settledRef.current = true
+          educationMissionRef.current.docked = true
+          cgpaTravelTimeRef.current = 0.9
+          educationMissionRef.current.cardOpacity = [1, 1, 1]
+          if (it >= INTRO_DURATION) {
+            educationMissionRef.current.introActive = false
+          }
+        }
+      } else {
+        // Post-intro or interrupted: keep stream, cards, and CGPA gauge active + apply manual bottom dot focus
+        streamDrawRef.current = THREE.MathUtils.damp(
+          streamDrawRef.current,
+          1,
+          10,
+          dt,
+        )
         settledRef.current = true
         educationMissionRef.current.docked = true
-      }
-      if (settledRef.current && cgpaTravelTimeRef.current < 1.35) {
-        cgpaTravelTimeRef.current = Math.min(1.35, cgpaTravelTimeRef.current + dt)
+        educationMissionRef.current.introStageIdx = null
+        educationMissionRef.current.cardOpacity = [1, 1, 1]
+        if (cgpaTravelTimeRef.current < 0.9) {
+          cgpaTravelTimeRef.current = Math.min(0.9, cgpaTravelTimeRef.current + dt)
+        }
+
+        if (focusedEducationStage !== null && stageOffsets[focusedEducationStage]) {
+          educationFocusTargetRef.current.camOffset.copy(
+            stageOffsets[focusedEducationStage].camOffset,
+          )
+          educationFocusTargetRef.current.lookOffset.copy(
+            stageOffsets[focusedEducationStage].lookOffset,
+          )
+        } else {
+          educationFocusTargetRef.current.camOffset.set(0, 0, 0)
+          educationFocusTargetRef.current.lookOffset.set(0, 0, 0)
+        }
       }
     } else if (distFromStop4 > 0.17) {
-      revealTimeRef.current = 0
+      introStartedRef.current = false
+      introTimeRef.current = 0
+      lastHumStageRef.current = -1
+      starIntroBurstFiredRef.current = false
+      protoIntroRippleFiredRef.current = false
+      streamDrawRef.current = 0
       cgpaTravelTimeRef.current = 0
       settledRef.current = false
       revealValuesRef.current = [0, 0, 0]
@@ -1221,14 +1392,25 @@ export default function StellarNursery() {
       streamRippleRef.current.progress = 0
       streamRippleRef.current.strength = 0
       flareBurstRef.current = 0
+      educationFocusTargetRef.current.camOffset.set(0, 0, 0)
+      educationFocusTargetRef.current.lookOffset.set(0, 0, 0)
+      educationMissionRef.current.introActive = false
+      educationMissionRef.current.introInterrupted = false
+      educationMissionRef.current.introStageIdx = null
       educationMissionRef.current.docked = false
       educationMissionRef.current.cgpa = 0
       educationMissionRef.current.cgpaProgress = 0
-      if (hoveredIdxRef.current !== null || hoveredSatIdxRef.current !== null) {
+      educationMissionRef.current.cardOpacity = [1, 1, 1]
+      if (
+        hoveredIdxRef.current !== null ||
+        hoveredSatIdxRef.current !== null ||
+        focusedEducationStage !== null
+      ) {
         hoveredIdxRef.current = null
         hoveredSatIdxRef.current = null
         setHoveredStage(null)
         setHoveredSatelliteIdx(null)
+        if (focusedEducationStage !== null) setFocusedEducationStage(null)
         document.body.style.cursor = 'auto'
       }
     }
@@ -1236,31 +1418,33 @@ export default function StellarNursery() {
     if (!shouldRender) return
 
     const dpr = Math.min(state.viewport.dpr || 1, 1.5)
-    const revNorm = THREE.MathUtils.clamp(
-      revealTimeRef.current / REVEAL_DURATION,
-      0,
-      1,
-    )
+    const isIntroRunning =
+      educationMissionRef.current.introActive &&
+      !educationMissionRef.current.introInterrupted
+    const itNow = introTimeRef.current
 
-    // Stage reveals (Left -> Center -> Right cleanly)
-    const revealBounds = [
-      [0.0, 0.42],
-      [0.18, 0.65],
-      [0.36, 0.88],
-    ]
+    // Reveal thresholds match the 3.8s intro timeline (or 1.0 immediately once settled/interrupted)
+    const targetReveals = isIntroRunning
+      ? [
+          Math.max(0.2, THREE.MathUtils.smoothstep(itNow, 0.52, 0.95)),
+          Math.max(0.12, THREE.MathUtils.smoothstep(itNow, 1.32, 1.75)),
+          Math.max(0.12, THREE.MathUtils.smoothstep(itNow, 2.12, 2.55)),
+        ]
+      : [1, 1, 1]
+
+    const activeSpotlight = isIntroRunning
+      ? educationMissionRef.current.introStageIdx
+      : focusedEducationStage
+
     for (let i = 0; i < 3; i++) {
-      const targetRev = THREE.MathUtils.smoothstep(
-        revNorm,
-        revealBounds[i][0],
-        revealBounds[i][1],
-      )
       revealValuesRef.current[i] = THREE.MathUtils.damp(
         revealValuesRef.current[i],
-        targetRev,
-        8,
+        targetReveals[i],
+        9,
         dt,
       )
-      const isHovered = hoveredIdxRef.current === i ? 1 : 0
+      const isHovered =
+        hoveredIdxRef.current === i || activeSpotlight === i ? 1 : 0
       hoverValuesRef.current[i] = THREE.MathUtils.damp(
         hoverValuesRef.current[i],
         isHovered,
@@ -1269,8 +1453,8 @@ export default function StellarNursery() {
       )
     }
 
-    // Lockstep 3D golden planet CGPA travel & UI readout sync (0 -> 88.5%)
-    const cgpaEaseNorm = THREE.MathUtils.clamp(cgpaTravelTimeRef.current / 1.35, 0, 1)
+    // Lockstep 3D golden planet CGPA travel & UI readout sync (0 -> 88.5% over 0.9s)
+    const cgpaEaseNorm = THREE.MathUtils.clamp(cgpaTravelTimeRef.current / 0.9, 0, 1)
     const cgpaEased = 1 - Math.pow(1 - cgpaEaseNorm, 3)
     const liveCgpaProgress = settledRef.current
       ? TARGET_CGPA_PROGRESS * cgpaEased
@@ -1279,7 +1463,7 @@ export default function StellarNursery() {
     educationMissionRef.current.cgpa = liveCgpaProgress * 10
 
     // Backdrop & connecting gas stream uniforms (including light ripple on Protostar hover)
-    if (hoveredIdxRef.current === 1) {
+    if (hoveredIdxRef.current === 1 || activeSpotlight === 1) {
       if (!streamRippleRef.current.active) {
         streamRippleRef.current.active = true
         streamRippleRef.current.progress = 0
@@ -1324,8 +1508,8 @@ export default function StellarNursery() {
     }
     if (streamMatRef.current) {
       streamMatRef.current.uniforms.uTime.value = time
-      streamMatRef.current.uniforms.uOpacity.value =
-        proximityOpacity * THREE.MathUtils.smoothstep(revNorm, 0.05, 0.55)
+      streamMatRef.current.uniforms.uOpacity.value = proximityOpacity
+      streamMatRef.current.uniforms.uStreamDraw.value = streamDrawRef.current
       streamMatRef.current.uniforms.uRipplePos.value =
         0.48 + Math.min(1, streamRippleRef.current.progress) * 0.36
       streamMatRef.current.uniforms.uRippleStrength.value =
@@ -1557,6 +1741,7 @@ export default function StellarNursery() {
       hoveredIdxRef.current = idx
       setHoveredStage(STAGE_IDS[idx])
       spaceAudio.playChime(620, 0.28)
+      spaceAudio.playStellarHum(idx)
     }
   }
 
