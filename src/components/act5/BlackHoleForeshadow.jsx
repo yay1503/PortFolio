@@ -199,16 +199,18 @@ export default function BlackHoleForeshadow() {
     }
 
     const u = scrollProgressRef.current
-    // Reveal subtly as Education (0.80) approaches, scaling smoothly to full 18% R at Stop 5 (1.0)
-    const visibility = THREE.MathUtils.smoothstep(u, 0.72, 0.80)
-    const arrival = THREE.MathUtils.smoothstep(u, 0.82, 0.99)
+    // Reveal subtly as Education (0.80) approaches, handing off cleanly to BlackHole across 0.86..0.94
+    const fadeIn = THREE.MathUtils.smoothstep(u, 0.72, 0.80)
+    const handoffOut = 1 - THREE.MathUtils.smoothstep(u, 0.86, 0.94)
+    const visibility = fadeIn * handoffOut
+    const arrival = THREE.MathUtils.smoothstep(u, 0.80, 0.93)
     const shouldRender = visibility > 0.004
 
     if (rootRef.current) {
       rootRef.current.visible = shouldRender
       if (shouldRender) {
-        // Understated tiny pinhole (~0.21x) at Education edge -> exact 1.0x (R = 2.684) at Stop 5
-        const scale = THREE.MathUtils.lerp(0.21, 1.0, arrival)
+        // Understated tiny pinhole (~0.21x) at Education edge growing smoothly into handoff
+        const scale = THREE.MathUtils.lerp(0.21, 0.85, arrival)
         rootRef.current.scale.setScalar(scale)
         rootRef.current.quaternion.copy(state.camera.quaternion)
       }

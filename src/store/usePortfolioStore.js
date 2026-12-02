@@ -90,6 +90,16 @@ export const educationScreenAnchorsRef = {
   },
 }
 
+export const blackHoleUniformsRef = {
+  current: {
+    spinSpeed: 1.0,
+    discBrightness: 1.0,
+    flareColor: new THREE.Color('#38bdf8'),
+    flareIntensity: 0.0,
+    drainProgress: 0.0,
+  },
+}
+
 const STAGE_IDS = ['school', 'junior-college', 'iit-jodhpur']
 
 export const usePortfolioStore = create((set) => ({
