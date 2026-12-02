@@ -7,7 +7,7 @@ import {
 } from '../../store/usePortfolioStore'
 import { createFlightCurves } from './flightPath'
 
-const LOCAL_STAR_COUNT = 4000
+const LOCAL_STAR_COUNT = 4600
 
 function createSeededRandom(seed) {
   let state = seed >>> 0
@@ -183,11 +183,11 @@ export default function LocalSpaceField() {
     const pushDir = new THREE.Vector3()
 
     for (let i = 0; i < LOCAL_STAR_COUNT; i++) {
-      // Wide 3D box surrounding the entire 0.0 -> 1.0 flight corridor
+      // Wide 3D box surrounding the entire 0.0 -> 1.0 corridor including Stop 5 rightward sweep
       candidate.set(
-        -48 + rand() * 132,
+        -52 + rand() * 170,
         -42 + rand() * 94,
-        24 - rand() * 230,
+        24 - rand() * 235,
       )
 
       // Keep stars comfortably outside the immediate camera lens corridor

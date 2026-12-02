@@ -16,6 +16,7 @@ import DistantGalaxy from './components/act3/DistantGalaxy'
 import ShootingStar from './components/act3/ShootingStar'
 import Act4Scene from './components/act4/Act4Scene'
 import AboutPlanet from './components/act5/AboutPlanet'
+import BlackHoleForeshadow from './components/act5/BlackHoleForeshadow'
 import DistantRepoGalaxy from './components/act5/DistantRepoGalaxy'
 import FlightController from './components/act5/FlightController'
 import LocalSpaceField from './components/act5/LocalSpaceField'
@@ -193,6 +194,7 @@ export default function App() {
             <OrbitOfWork />
             <DistantRepoGalaxy />
             <StellarNursery />
+            <BlackHoleForeshadow />
           </>
         )}
 
