@@ -31,7 +31,16 @@ const lensingFragmentShader = /* glsl */ `
     float dist = length(rel);
     float rn = dist / uBhRadius;
 
-    // Keep event horizon shadow (0..R) and primary photon ring 100% pure & untouched
+    // Keep event horizon shadow (0..R) pure flat #000000 without Bloom/halo grey wash
+    if (rn <= 0.992) {
+      float lum = max(inputColor.r, max(inputColor.g, inputColor.b));
+      if (lum < 0.14) {
+        outputColor = vec4(0.0, 0.0, 0.0, inputColor.a);
+        return;
+      }
+      outputColor = inputColor;
+      return;
+    }
     if (rn <= 1.05 || rn >= 6.5) {
       outputColor = inputColor;
       return;
@@ -41,11 +50,11 @@ const lensingFragmentShader = /* glsl */ `
     vec2 tang = vec2(-dir.y, dir.x);
     vec2 aspectInv = vec2(1.0 / uAspect, 1.0);
 
-    // Subtle whisper-faint Einstein ring shimmer near ~2R (never a solid grey halo)
-    float einsteinBand = exp(-pow((rn - 2.0) / 0.085, 2.0));
-    float arcPattern = pow(0.5 + 0.5 * sin(atan(dir.y, dir.x) * 5.0 + uTime * 0.45), 2.2);
+    // Keep Einstein ring whisper-subtle only where stars/arcs shimmer (no grey circular halo in empty space)
+    float einsteinBand = exp(-pow((rn - 2.0) / 0.06, 2.0));
+    float arcPattern = pow(0.5 + 0.5 * sin(atan(dir.y, dir.x) * 5.0 + uTime * 0.45), 3.0);
     vec3 einsteinTint = mix(vec3(0.45, 0.72, 1.0), vec3(1.0, 0.84, 0.48), 0.48);
-    vec3 einsteinGlow = einsteinTint * einsteinBand * (0.012 + 0.022 * arcPattern) * uStrength;
+    vec3 einsteinGlow = einsteinTint * einsteinBand * (0.0008 * arcPattern) * uStrength;
 
     // Fast path when FPS < 40 or on mobile: cheap procedural Einstein-ring glow only
     if (uFallbackMode >= 0.98) {
