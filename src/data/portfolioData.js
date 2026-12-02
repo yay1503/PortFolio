@@ -237,4 +237,56 @@ export const portfolioData = {
     linkedin: 'https://linkedin.com/in/your-handle',
     web3formsKey: 'YOUR_WEB3FORMS_ACCESS_KEY', // free key from https://web3forms.com
   },
+
+  education: [
+    {
+      id: 'school',
+      stage: 'LAUNCH',
+      planetType: 'moon',
+      color: '#94a3b8', // soft grey-blue
+      institution: 'Anand Ashram English High School',
+      years: '2012 – 2022',
+      subtitle: 'Secondary Education',
+      result: '94.00%',
+      summary: 'Built a strong foundation in mathematics, science, and analytical problem solving.',
+      details: [
+        'Graduated with 94.00% aggregate score',
+        'Developed early interest in computing and engineering fundamentals',
+      ],
+    },
+    {
+      id: 'junior-college',
+      stage: 'STAGE 02',
+      planetType: 'ringed',
+      color: '#2dd4bf', // teal & violet
+      accentColor: '#7c3aed',
+      institution: 'Deep Global School',
+      years: '2022 – 2024',
+      subtitle: 'Higher Secondary · Science',
+      result: '90.00%',
+      summary: 'Focused on physics, chemistry, and mathematics alongside competitive engineering prep.',
+      details: [
+        'Graduated with 90.00% aggregate score',
+        'Cleared JEE Advanced to secure admission at IIT Jodhpur',
+      ],
+    },
+    {
+      id: 'iit-jodhpur',
+      stage: 'YOU ARE HERE',
+      planetType: 'star',
+      color: '#f59e0b', // warm gold & orange
+      accentColor: '#fde68a',
+      institution: 'IIT Jodhpur',
+      years: '2025 – PRESENT',
+      subtitle: 'B.Tech in Electronics Engineering',
+      cgpa: 8.85,
+      cgpaScale: 10,
+      summary: 'Pursuing B.Tech in Electronics Engineering while building deep learning systems, C++ tools, and full-stack AI apps.',
+      highlights: [
+        'Core Coursework: DSA, Machine Learning, Signals & Systems',
+        'Systems & AI: From-scratch PyTorch Transformers, GANs & C++ AST Parsers',
+        'Open-Source & Engineering: Active GitHub contributor (720+ yearly commits)',
+      ],
+    },
+  ],
 };
