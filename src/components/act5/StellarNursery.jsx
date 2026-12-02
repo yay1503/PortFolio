@@ -19,7 +19,7 @@ const TARGET_CGPA_PROGRESS = Math.max(
   Math.min(
     1,
     (portfolioData.education[2]?.cgpa ?? 8.85) /
-    (portfolioData.education[2]?.cgpaScale ?? 10),
+      (portfolioData.education[2]?.cgpaScale ?? 10),
   ),
 )
 const SATELLITE_STYLES = [

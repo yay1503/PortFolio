@@ -166,14 +166,14 @@ export const usePortfolioStore = create((set) => ({
         progress === null ? null : Math.max(0, Math.min(1, progress)),
       ...(progress !== null
         ? {
-          selectedPlanet: null,
-          focusedConstellation: null,
-          focusedActivityMonth: null,
-          hoveredDistantRepo: null,
-          hoveredEducationIdx: null,
-          hoveredStage: null,
-          hoveredSatelliteIdx: null,
-        }
+            selectedPlanet: null,
+            focusedConstellation: null,
+            focusedActivityMonth: null,
+            hoveredDistantRepo: null,
+            hoveredEducationIdx: null,
+            hoveredStage: null,
+            hoveredSatelliteIdx: null,
+          }
         : {}),
     })
   },
