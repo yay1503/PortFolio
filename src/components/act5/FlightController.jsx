@@ -147,12 +147,12 @@ export default function FlightController() {
     scrollProgressRef.current = u
 
     // Auto-clear constellation zoom when user scrolls away from Stop 1
-    if (focusedConstellation !== null && Math.abs(u - 0.25) > 0.09) {
+    if (focusedConstellation !== null && Math.abs(u - 0.2) > 0.08) {
       usePortfolioStore.getState().setFocusedConstellation(null)
     }
 
     // Auto-clear Orbit of Work month zoom when user scrolls away from Stop 3
-    if (focusedActivityMonth !== null && Math.abs(u - 0.75) > 0.09) {
+    if (focusedActivityMonth !== null && Math.abs(u - 0.6) > 0.08) {
       usePortfolioStore.getState().setFocusedActivityMonth(null)
     }
 
@@ -171,9 +171,9 @@ export default function FlightController() {
 
     // Smoothly zoom/offset camera when a Skills constellation or Activity month is focused
     const isSkillsFocus =
-      focusedConstellation !== null && Math.abs(u - 0.25) <= 0.09
+      focusedConstellation !== null && Math.abs(u - 0.2) <= 0.08
     const isActivityFocus =
-      focusedActivityMonth !== null && Math.abs(u - 0.75) <= 0.09
+      focusedActivityMonth !== null && Math.abs(u - 0.6) <= 0.08
     const targetCamOff = isSkillsFocus
       ? skillsFocusTargetRef.current.camOffset
       : isActivityFocus

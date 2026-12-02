@@ -1158,7 +1158,7 @@ export default function ProjectWorlds() {
 
     const u = scrollProgressRef.current
     const distFromStop2 = Math.abs(u - PORTFOLIO_STOPS[2].progress)
-    const proximityOpacity = 1 - THREE.MathUtils.smoothstep(distFromStop2, 0.1, 0.22)
+    const proximityOpacity = 1 - THREE.MathUtils.smoothstep(distFromStop2, 0.08, 0.17)
     proximityOpacityRef.current = proximityOpacity
 
     const shouldRender = proximityOpacity > 0.005

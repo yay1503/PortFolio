@@ -43,11 +43,11 @@ export default function SkillsOverlay() {
 
     const syncScrollFade = () => {
       if (headerRef.current) {
-        const dist = Math.abs(scrollProgressRef.current - 0.25)
+        const dist = Math.abs(scrollProgressRef.current - 0.2)
         const fade =
-          dist <= 0.07
+          dist <= 0.06
             ? 1
-            : Math.max(0, Math.min(1, 1 - (dist - 0.07) / 0.06))
+            : Math.max(0, Math.min(1, 1 - (dist - 0.06) / 0.05))
         headerRef.current.style.opacity = String(fade)
       }
       rafId = requestAnimationFrame(syncScrollFade)

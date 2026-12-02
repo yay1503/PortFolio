@@ -16,10 +16,11 @@ import DistantGalaxy from './components/act3/DistantGalaxy'
 import ShootingStar from './components/act3/ShootingStar'
 import Act4Scene from './components/act4/Act4Scene'
 import AboutPlanet from './components/act5/AboutPlanet'
+import DistantRepoGalaxy from './components/act5/DistantRepoGalaxy'
+import EducationMission from './components/act5/EducationMission'
 import FlightController from './components/act5/FlightController'
 import LocalSpaceField from './components/act5/LocalSpaceField'
 import OrbitOfWork from './components/act5/OrbitOfWork'
-import DistantRepoGalaxy from './components/act5/DistantRepoGalaxy'
 import ProjectWorlds from './components/act5/ProjectWorlds'
 import SkillsConstellations from './components/act5/SkillsConstellations'
 import StardustSystem from './components/shared/StardustSystem'
@@ -27,6 +28,7 @@ import Act1Overlay from './components/ui/Act1Overlay'
 import Act3Overlay from './components/ui/Act3Overlay'
 import AboutOverlay from './components/ui/AboutOverlay'
 import ActivityOverlay from './components/ui/ActivityOverlay'
+import EducationOverlay from './components/ui/EducationOverlay'
 import ProjectPanel from './components/ui/ProjectPanel'
 import ProjectsOverlay from './components/ui/ProjectsOverlay'
 import SkillsOverlay from './components/ui/SkillsOverlay'
@@ -190,6 +192,7 @@ export default function App() {
             <ProjectWorlds />
             <OrbitOfWork />
             <DistantRepoGalaxy />
+            <EducationMission />
           </>
         )}
 
@@ -205,6 +208,7 @@ export default function App() {
           <SkillsOverlay />
           <ProjectsOverlay />
           <ActivityOverlay />
+          <EducationOverlay />
           <ProjectPanel />
         </>
       )}

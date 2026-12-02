@@ -674,7 +674,7 @@ export default function OrbitOfWork() {
 
     const u = scrollProgressRef.current
     const distFromStop3 = Math.abs(u - PORTFOLIO_STOPS[3].progress)
-    const proximityOpacity = 1 - THREE.MathUtils.smoothstep(distFromStop3, 0.1, 0.22)
+    const proximityOpacity = 1 - THREE.MathUtils.smoothstep(distFromStop3, 0.08, 0.17)
     proximityOpacityRef.current = proximityOpacity
 
     const shouldRender = proximityOpacity > 0.005
@@ -720,7 +720,7 @@ export default function OrbitOfWork() {
         1,
         replayIndexRef.current / Math.max(1, resources.totalDays - 1),
       )
-    } else if (distFromStop3 > 0.21) {
+    } else if (distFromStop3 > 0.17) {
       replayIndexRef.current = 0
       activityScrubRef.current.active = false
       activityScrubRef.current.progress = 0

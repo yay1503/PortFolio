@@ -508,7 +508,7 @@ export default function DistantRepoGalaxy() {
 
     const u = scrollProgressRef.current
     const distFromStop3 = Math.abs(u - PORTFOLIO_STOPS[3].progress)
-    const proximityOpacity = 1 - THREE.MathUtils.smoothstep(distFromStop3, 0.1, 0.22)
+    const proximityOpacity = 1 - THREE.MathUtils.smoothstep(distFromStop3, 0.08, 0.17)
     const shouldRender = proximityOpacity > 0.005
 
     if (rootRef.current) {

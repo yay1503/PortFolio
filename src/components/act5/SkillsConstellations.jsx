@@ -866,7 +866,7 @@ export default function SkillsConstellations() {
 
     const u = scrollProgressRef.current
     const distFromStop1 = Math.abs(u - PORTFOLIO_STOPS[1].progress)
-    const proximityOpacity = 1 - THREE.MathUtils.smoothstep(distFromStop1, 0.1, 0.22)
+    const proximityOpacity = 1 - THREE.MathUtils.smoothstep(distFromStop1, 0.08, 0.17)
     proximityOpacityRef.current = proximityOpacity
 
     const shouldRender = proximityOpacity > 0.005
@@ -892,7 +892,7 @@ export default function SkillsConstellations() {
     // Sequential one-by-one line reveal (~1.85s) when Stop 1 ('skills') is active
     if (activeSection === 'skills') {
       drawProgressRef.current = Math.min(1, drawProgressRef.current + dt / 1.85)
-    } else if (distFromStop1 > 0.21) {
+    } else if (distFromStop1 > 0.17) {
       drawProgressRef.current = 0
     }
 

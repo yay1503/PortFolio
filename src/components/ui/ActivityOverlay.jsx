@@ -94,11 +94,11 @@ export default function ActivityOverlay() {
     let rafId = 0
 
     const syncHud = () => {
-      const dist = Math.abs(scrollProgressRef.current - 0.75)
+      const dist = Math.abs(scrollProgressRef.current - 0.6)
       const fade =
-        dist <= 0.08
+        dist <= 0.065
           ? 1
-          : Math.max(0, Math.min(1, 1 - (dist - 0.08) / 0.055))
+          : Math.max(0, Math.min(1, 1 - (dist - 0.065) / 0.045))
 
       if (hudWrapRef.current) {
         hudWrapRef.current.style.opacity = String(fade)

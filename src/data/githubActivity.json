@@ -1,27 +1,15 @@
 {
   "username": "yay1503",
   "source": "live",
-  "totalContributions": 724,
-  "totalCommitContributions": 692,
+  "totalContributions": 727,
+  "totalCommitContributions": 695,
   "restrictedContributionsCount": 0,
-  "longestStreak": 192,
+  "longestStreak": 194,
   "busiestDay": {
     "date": "2026-06-11",
     "count": 40
   },
   "days": [
-    {
-      "date": "2025-12-01",
-      "count": 0,
-      "weekday": 1,
-      "monthLabel": "Dec"
-    },
-    {
-      "date": "2025-12-02",
-      "count": 0,
-      "weekday": 2,
-      "monthLabel": "Dec"
-    },
     {
       "date": "2025-12-03",
       "count": 0,
@@ -2199,6 +2187,18 @@
       "count": 23,
       "weekday": 1,
       "monthLabel": "Nov"
+    },
+    {
+      "date": "2026-12-01",
+      "count": 2,
+      "weekday": 2,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-02",
+      "count": 1,
+      "weekday": 3,
+      "monthLabel": "Dec"
     }
   ],
   "otherRepos": [

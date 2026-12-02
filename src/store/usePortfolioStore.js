@@ -152,7 +152,7 @@ export const usePortfolioStore = create((set) => ({
       pendingPlanetId: projectId,
       focusedConstellation: null,
       focusedActivityMonth: null,
-      targetScrollProgress: 0.5,
+      targetScrollProgress: 0.4,
     }),
   toggleMuted: () =>
     set((state) => {
