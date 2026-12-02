@@ -9,7 +9,7 @@ import {
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import { spaceAudio } from '../../utils/spaceAudio'
-import { createFlightCurves, PORTFOLIO_STOPS } from './flightPath'
+import { STOP_BY_ID } from '../../config/flightStops'
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const FORWARD_X = new THREE.Vector3(1, 0, 0)
@@ -461,15 +461,12 @@ export default function EducationMission() {
     hoveredIdxRef.current = hoveredEducationIdx
   }, [hoveredEducationIdx])
 
-  const { stop4LookAt, rootQuaternion } = useMemo(() => {
-    const { cameraCurve, lookCurve } = createFlightCurves()
-    const tStop4 = PORTFOLIO_STOPS[4].progress
-    const camPos = cameraCurve.getPointAt(tStop4)
-    const lookPos = lookCurve.getPointAt(tStop4)
+  const { stop4Pos, rootQuaternion } = useMemo(() => {
+    const stop = STOP_BY_ID.education
     const m = new THREE.Matrix4()
-    m.lookAt(camPos, lookPos, UP_VECTOR)
+    m.lookAt(stop.cameraPos, stop.lookAt, UP_VECTOR)
     return {
-      stop4LookAt: lookPos,
+      stop4Pos: stop.sectionPos,
       rootQuaternion: new THREE.Quaternion().setFromRotationMatrix(m),
     }
   }, [])
@@ -660,7 +657,7 @@ export default function EducationMission() {
     }
 
     const u = scrollProgressRef.current
-    const distFromStop4 = Math.abs(u - PORTFOLIO_STOPS[4].progress)
+    const distFromStop4 = Math.abs(u - STOP_BY_ID.education.t)
     const proximityOpacity =
       1 - THREE.MathUtils.smoothstep(distFromStop4, 0.08, 0.17)
     const shouldRender = proximityOpacity > 0.005
@@ -905,7 +902,7 @@ export default function EducationMission() {
     <group
       ref={rootRef}
       name="education-mission"
-      position={stop4LookAt}
+      position={stop4Pos}
       quaternion={rootQuaternion}
       visible={false}
     >

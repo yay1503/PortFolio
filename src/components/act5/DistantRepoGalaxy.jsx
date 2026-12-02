@@ -9,7 +9,7 @@ import {
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import { spaceAudio } from '../../utils/spaceAudio'
-import { createFlightCurves, PORTFOLIO_STOPS } from './flightPath'
+import { STOP_BY_ID } from '../../config/flightStops'
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const GALAXY_STARS = 4500
@@ -299,16 +299,14 @@ export default function DistantRepoGalaxy() {
     (state) => state.setHoveredDistantRepo,
   )
 
-  const { stop3CamPos, stop3LookAt, rootQuaternion } = useMemo(() => {
-    const { cameraCurve, lookCurve } = createFlightCurves()
-    const tStop3 = PORTFOLIO_STOPS[3].progress
-    const camPos = cameraCurve.getPointAt(tStop3)
-    const lookPos = lookCurve.getPointAt(tStop3)
+  const { stop3CamPos, stop3LookAt, stop3Pos, rootQuaternion } = useMemo(() => {
+    const stop = STOP_BY_ID.activity
     const m = new THREE.Matrix4()
-    m.lookAt(camPos, lookPos, UP_VECTOR)
+    m.lookAt(stop.cameraPos, stop.lookAt, UP_VECTOR)
     return {
-      stop3CamPos: camPos,
-      stop3LookAt: lookPos,
+      stop3CamPos: stop.cameraPos,
+      stop3LookAt: stop.lookAt,
+      stop3Pos: stop.sectionPos,
       rootQuaternion: new THREE.Quaternion().setFromRotationMatrix(m),
     }
   }, [])
@@ -507,7 +505,7 @@ export default function DistantRepoGalaxy() {
     }
 
     const u = scrollProgressRef.current
-    const distFromStop3 = Math.abs(u - PORTFOLIO_STOPS[3].progress)
+    const distFromStop3 = Math.abs(u - STOP_BY_ID.activity.t)
     const proximityOpacity = 1 - THREE.MathUtils.smoothstep(distFromStop3, 0.08, 0.17)
     const shouldRender = proximityOpacity > 0.005
 
@@ -773,7 +771,7 @@ export default function DistantRepoGalaxy() {
     <group
       ref={rootRef}
       name="distant-repo-galaxy"
-      position={stop3LookAt}
+      position={stop3Pos}
       quaternion={rootQuaternion}
       visible={false}
     >

@@ -7,7 +7,13 @@ import {
   skillsFocusTargetRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
-import { createFlightCurves, SECTION_IDS } from './flightPath'
+import {
+  createFlightCurves,
+  FLIGHT_STOPS,
+  SECTION_IDS,
+} from '../../config/flightStops'
+
+const BASE_FOV = 45
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const CAM_POS_SCRATCH = new THREE.Vector3()
@@ -42,8 +48,8 @@ export default function FlightController() {
     scrollProgressRef.current = 0
     lastSectionIdxRef.current = 0
 
-    cameraCurve.getPointAt(0, CAM_POS_SCRATCH)
-    lookCurve.getPointAt(0, LOOK_AT_SCRATCH)
+    cameraCurve.getPoint(0, CAM_POS_SCRATCH)
+    lookCurve.getPoint(0, LOOK_AT_SCRATCH)
     camera.position.copy(CAM_POS_SCRATCH)
     SCRATCH_MATRIX.lookAt(camera.position, LOOK_AT_SCRATCH, UP_VECTOR)
     camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
@@ -129,6 +135,7 @@ export default function FlightController() {
   useFrame((state, delta) => {
     const dt = Math.min(delta, 0.1)
     const {
+      act,
       selectedPlanet,
       focusedConstellation,
       focusedActivityMonth,
@@ -136,6 +143,15 @@ export default function FlightController() {
 
     // Pause camera flight updates when a project modal is open
     if (selectedPlanet !== null) return
+
+    // Explicitly restore base FOV (45) whenever Act 5 is active and not diving
+    if (act === 5 && Math.abs(camera.fov - BASE_FOV) > 0.01) {
+      camera.fov = THREE.MathUtils.damp(camera.fov, BASE_FOV, 7, dt)
+      if (Math.abs(camera.fov - BASE_FOV) <= 0.01) {
+        camera.fov = BASE_FOV
+      }
+      camera.updateProjectionMatrix()
+    }
 
     scrollCurrentRef.current = THREE.MathUtils.damp(
       scrollCurrentRef.current,
@@ -146,13 +162,16 @@ export default function FlightController() {
     const u = THREE.MathUtils.clamp(scrollCurrentRef.current, 0, 1)
     scrollProgressRef.current = u
 
+    const skillsT = FLIGHT_STOPS[1].t
+    const activityT = FLIGHT_STOPS[3].t
+
     // Auto-clear constellation zoom when user scrolls away from Stop 1
-    if (focusedConstellation !== null && Math.abs(u - 0.2) > 0.08) {
+    if (focusedConstellation !== null && Math.abs(u - skillsT) > 0.08) {
       usePortfolioStore.getState().setFocusedConstellation(null)
     }
 
     // Auto-clear Orbit of Work month zoom when user scrolls away from Stop 3
-    if (focusedActivityMonth !== null && Math.abs(u - 0.6) > 0.08) {
+    if (focusedActivityMonth !== null && Math.abs(u - activityT) > 0.08) {
       usePortfolioStore.getState().setFocusedActivityMonth(null)
     }
 
@@ -166,14 +185,15 @@ export default function FlightController() {
       usePortfolioStore.getState().setActiveSection(SECTION_IDS[nearestIdx])
     }
 
-    cameraCurve.getPointAt(u, CAM_POS_SCRATCH)
-    lookCurve.getPointAt(u, LOOK_AT_SCRATCH)
+    // Uniform curve sampling guarantees t = 0.0, 0.2, 0.4, 0.6, 0.8, 1.0 hits exact stop coordinates
+    cameraCurve.getPoint(u, CAM_POS_SCRATCH)
+    lookCurve.getPoint(u, LOOK_AT_SCRATCH)
 
     // Smoothly zoom/offset camera when a Skills constellation or Activity month is focused
     const isSkillsFocus =
-      focusedConstellation !== null && Math.abs(u - 0.2) <= 0.08
+      focusedConstellation !== null && Math.abs(u - skillsT) <= 0.08
     const isActivityFocus =
-      focusedActivityMonth !== null && Math.abs(u - 0.6) <= 0.08
+      focusedActivityMonth !== null && Math.abs(u - activityT) <= 0.08
     const targetCamOff = isSkillsFocus
       ? skillsFocusTargetRef.current.camOffset
       : isActivityFocus

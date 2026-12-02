@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { create } from 'zustand'
+import { STOP_BY_ID } from '../config/flightStops'
 import { spaceAudio } from '../utils/spaceAudio'
 
 export const liveHoldProgressRef = { current: 0 }
@@ -140,19 +141,27 @@ export const usePortfolioStore = create((set) => ({
   setJourneyPhase: (journeyPhase) => set({ journeyPhase }),
   setShowTopNav: (showTopNav) => set({ showTopNav }),
   setActiveSection: (activeSection) => set({ activeSection }),
-  setTargetScrollProgress: (progress) =>
+  setTargetScrollProgress: (progress) => {
+    if (progress !== null) {
+      skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
+      skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
+      activityFocusTargetRef.current.camOffset.set(0, 0, 0)
+      activityFocusTargetRef.current.lookOffset.set(0, 0, 0)
+    }
     set({
       targetScrollProgress:
         progress === null ? null : Math.max(0, Math.min(1, progress)),
       ...(progress !== null
         ? {
+            selectedPlanet: null,
             focusedConstellation: null,
             focusedActivityMonth: null,
             hoveredDistantRepo: null,
             hoveredEducationIdx: null,
           }
         : {}),
-    }),
+    })
+  },
   setSelectedPlanet: (selectedPlanet) => set({ selectedPlanet }),
   setPendingPlanetId: (pendingPlanetId) => set({ pendingPlanetId }),
   setFocusedConstellation: (focusedConstellation) =>
@@ -161,13 +170,21 @@ export const usePortfolioStore = create((set) => ({
     set({ focusedActivityMonth }),
   setHoveredDistantRepo: (hoveredDistantRepo) => set({ hoveredDistantRepo }),
   setHoveredEducationIdx: (hoveredEducationIdx) => set({ hoveredEducationIdx }),
-  flyToProject: (projectId) =>
+  flyToProject: (projectId) => {
+    skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
+    skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
+    activityFocusTargetRef.current.camOffset.set(0, 0, 0)
+    activityFocusTargetRef.current.lookOffset.set(0, 0, 0)
     set({
       pendingPlanetId: projectId,
+      selectedPlanet: null,
       focusedConstellation: null,
       focusedActivityMonth: null,
-      targetScrollProgress: 0.4,
-    }),
+      hoveredDistantRepo: null,
+      hoveredEducationIdx: null,
+      targetScrollProgress: STOP_BY_ID.projects.t,
+    })
+  },
   toggleMuted: () =>
     set((state) => {
       const nextMuted = !state.isMuted

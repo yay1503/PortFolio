@@ -8,7 +8,7 @@ import {
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import { spaceAudio } from '../../utils/spaceAudio'
-import { createFlightCurves, PORTFOLIO_STOPS } from './flightPath'
+import { STOP_BY_ID } from '../../config/flightStops'
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const SUN_WORLD_SCRATCH = new THREE.Vector3()
@@ -869,15 +869,12 @@ export default function ProjectWorlds() {
     hoveredPlanetIdRef.current = hoveredPlanetId
   }, [hoveredPlanetId])
 
-  const { stop2LookAt, rootQuaternion } = useMemo(() => {
-    const { cameraCurve, lookCurve } = createFlightCurves()
-    const tStop2 = PORTFOLIO_STOPS[2].progress
-    const camPos = cameraCurve.getPointAt(tStop2)
-    const lookPos = lookCurve.getPointAt(tStop2)
+  const { stop2Pos, rootQuaternion } = useMemo(() => {
+    const stop = STOP_BY_ID.projects
     const m = new THREE.Matrix4()
-    m.lookAt(camPos, lookPos, UP_VECTOR)
+    m.lookAt(stop.cameraPos, stop.lookAt, UP_VECTOR)
     return {
-      stop2LookAt: lookPos,
+      stop2Pos: stop.sectionPos,
       rootQuaternion: new THREE.Quaternion().setFromRotationMatrix(m),
     }
   }, [])
@@ -1157,7 +1154,7 @@ export default function ProjectWorlds() {
     }
 
     const u = scrollProgressRef.current
-    const distFromStop2 = Math.abs(u - PORTFOLIO_STOPS[2].progress)
+    const distFromStop2 = Math.abs(u - STOP_BY_ID.projects.t)
     const proximityOpacity = 1 - THREE.MathUtils.smoothstep(distFromStop2, 0.08, 0.17)
     proximityOpacityRef.current = proximityOpacity
 
@@ -1480,7 +1477,7 @@ export default function ProjectWorlds() {
     <group
       ref={rootRef}
       name="project-worlds"
-      position={stop2LookAt}
+      position={stop2Pos}
       quaternion={rootQuaternion}
       visible={false}
     >

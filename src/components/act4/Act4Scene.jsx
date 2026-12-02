@@ -7,11 +7,11 @@ import {
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import { spaceAudio } from '../../utils/spaceAudio'
-import { PORTFOLIO_STOPS } from '../act5/flightPath'
+import { FLIGHT_STOPS } from '../../config/flightStops'
 import HeroGalaxy from './HeroGalaxy'
 import WarpTunnel from './WarpTunnel'
 
-const ABOUT_STOP_LOOKAT = PORTFOLIO_STOPS[0].lookAtPos
+const ABOUT_STOP_LOOKAT = FLIGHT_STOPS[0].lookAt
 
 const DEPARTURE_END = 1.0
 const WARP_END = 3.0
@@ -29,7 +29,7 @@ const PEAK_WARP_FOV = 85
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const ORIGIN_LOOK_AT = new THREE.Vector3(0, 0, 0)
 const BASE_CAM_POS = new THREE.Vector3(0, 0, 6)
-const DIVE_END_POS = new THREE.Vector3(5.2, 2.55, -8.8)
+const DIVE_END_POS = FLIGHT_STOPS[0].cameraPos
 const DIVE_START_POS = new THREE.Vector3()
 const DRIFT_CAM_POS = new THREE.Vector3()
 const LOOK_AT_POS = new THREE.Vector3()

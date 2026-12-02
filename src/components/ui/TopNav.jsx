@@ -1,15 +1,13 @@
+import { FLIGHT_STOPS } from '../../config/flightStops'
 import { portfolioData } from '../../data/portfolioData'
 import { usePortfolioStore } from '../../store/usePortfolioStore'
 import { spaceAudio } from '../../utils/spaceAudio'
 
-const NAV_SECTIONS = [
-  { id: 'about', label: 'About', progress: 0.0 },
-  { id: 'skills', label: 'Skills', progress: 0.2 },
-  { id: 'projects', label: 'Projects', progress: 0.4 },
-  { id: 'activity', label: 'Activity', progress: 0.6 },
-  { id: 'education', label: 'Education', progress: 0.8 },
-  { id: 'contact', label: 'Contact', progress: 1.0 },
-]
+const NAV_SECTIONS = FLIGHT_STOPS.map((stop) => ({
+  id: stop.id,
+  label: stop.label,
+  progress: stop.t,
+}))
 
 export default function TopNav() {
   const act = usePortfolioStore((state) => state.act)

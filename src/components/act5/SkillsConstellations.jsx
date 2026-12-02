@@ -9,7 +9,7 @@ import {
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import { spaceAudio } from '../../utils/spaceAudio'
-import { createFlightCurves, PORTFOLIO_STOPS } from './flightPath'
+import { STOP_BY_ID } from '../../config/flightStops'
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const AMBIENT_STARS_PER_CLUSTER = 52
@@ -658,16 +658,13 @@ export default function SkillsConstellations() {
     }
   }, [])
 
-  // Exact Stop 1 camera target & orientation along the arc-length flight spline
-  const { stop1LookAt, rootQuaternion } = useMemo(() => {
-    const { cameraCurve, lookCurve } = createFlightCurves()
-    const tStop1 = PORTFOLIO_STOPS[1].progress
-    const camPos = cameraCurve.getPointAt(tStop1)
-    const lookPos = lookCurve.getPointAt(tStop1)
+  // Exact Stop 1 camera target & orientation from single source of truth
+  const { stop1Pos, rootQuaternion } = useMemo(() => {
+    const stop = STOP_BY_ID.skills
     const m = new THREE.Matrix4()
-    m.lookAt(camPos, lookPos, UP_VECTOR)
+    m.lookAt(stop.cameraPos, stop.lookAt, UP_VECTOR)
     return {
-      stop1LookAt: lookPos,
+      stop1Pos: stop.sectionPos,
       rootQuaternion: new THREE.Quaternion().setFromRotationMatrix(m),
     }
   }, [])
@@ -865,7 +862,7 @@ export default function SkillsConstellations() {
     }
 
     const u = scrollProgressRef.current
-    const distFromStop1 = Math.abs(u - PORTFOLIO_STOPS[1].progress)
+    const distFromStop1 = Math.abs(u - STOP_BY_ID.skills.t)
     const proximityOpacity = 1 - THREE.MathUtils.smoothstep(distFromStop1, 0.08, 0.17)
     proximityOpacityRef.current = proximityOpacity
 
@@ -1215,7 +1212,7 @@ export default function SkillsConstellations() {
     <group
       ref={rootRef}
       name="skills-constellations"
-      position={stop1LookAt}
+      position={stop1Pos}
       quaternion={rootQuaternion}
       visible={false}
     >
