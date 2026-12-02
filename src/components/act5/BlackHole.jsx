@@ -64,6 +64,70 @@ const planeVertexShader = /* glsl */ `
   }
 `
 
+// Layer 1b: Camera-aligned Lensed Accretion Arch behind the #000000 shadow
+// Far side of disc bends over top (bright gold + Doppler left) & under bottom (thinner & dimmer)
+const lensedArchFragmentShader = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uSpinSpeed;
+  uniform float uDiscBrightness;
+  uniform vec3 uFlareColor;
+  uniform float uFlareIntensity;
+  uniform float uDrainProgress;
+
+  varying vec2 vUv;
+
+  ${GLSL_NOISE}
+
+  void main() {
+    if (uOpacity <= 0.004) discard;
+
+    // Quad spans [-2.8R .. +2.8R], normalized in units of R
+    vec2 p = (vUv - vec2(0.5)) * 5.6;
+    float r = length(p);
+    if (r < 0.96 || r > 2.65) discard;
+
+    // Slight elliptical flattening on the lensed halo & stronger top arch vs thinner bottom arch
+    float isTop = smoothstep(-0.08, 0.14, p.y);
+    float absY = abs(p.y) / max(r, 0.001);
+    // Fade gracefully as the bent arch meets the left/right equatorial plane
+    float poleWeight = smoothstep(0.06, 0.42, absY);
+
+    // Top arch extends 1.00R -> 1.72R; bottom arch is thinner (1.00R -> 1.36R) and dimmer
+    float outerR = mix(1.36, 1.72, isTop);
+    float archBand = smoothstep(0.985, 1.035, r) * (1.0 - smoothstep(1.06, outerR, r));
+    if (archBand <= 0.004) discard;
+
+    float ang = atan(p.y, p.x);
+    float swirlPhase = uTime * (1.85 * uSpinSpeed * (1.0 + uDrainProgress * 0.7));
+    vec2 flowDir = vec2(cos(ang - swirlPhase * sign(p.y + 0.001)), sin(ang - swirlPhase));
+    float streaks = smoothstep(0.22, 0.88, fbm4(flowDir * 5.5 + vec2(r * 4.2, uTime * 0.12)));
+    float rings = 0.72 + 0.28 * sin(r * 16.0 + streaks * 2.6);
+
+    // Doppler asymmetry: approaching left side (-X) shifts whiter/brighter (#FFF1D0), right recedes dimmer
+    float doppler = clamp(-p.x / max(r, 0.001), -1.0, 1.0);
+    float leftBoost = smoothstep(-0.1, 0.92, doppler);
+    float rightDim = smoothstep(-0.1, 0.92, -doppler);
+
+    vec3 archGold = vec3(1.0, 0.761, 0.290);    // #FFC24A
+    vec3 archAmber = vec3(0.95, 0.46, 0.09);
+    vec3 archWhite = vec3(1.0, 0.945, 0.816);   // #FFF1D0
+
+    vec3 baseCol = mix(archGold, archAmber, smoothstep(1.06, outerR * 0.9, r));
+    baseCol = mix(baseCol, archWhite, leftBoost * 0.56);
+
+    // Top arch HDR blooms cleanly on approaching left; bottom arch is thinner & ~32% dimmer
+    float topPower = mix(0.32, 1.45, isTop) * mix(1.0, 1.35, leftBoost) * mix(1.0, 0.52, rightDim);
+    vec3 col = baseCol * topPower * (0.78 + 0.48 * streaks) * rings * uDiscBrightness;
+    col += uFlareColor * uFlareIntensity * archBand * 1.1;
+
+    float alpha = clamp(archBand * poleWeight * mix(0.46, 0.92, isTop) * (0.68 + 0.32 * streaks) * uOpacity, 0.0, 1.0);
+    if (alpha <= 0.004) discard;
+
+    gl_FragColor = vec4(col, alpha);
+  }
+`
+
 // Layer 2 & 3: Razor-thin primary photon ring (R..1.04R) + second photon echo ring (1.06R)
 const photonRingsFragmentShader = /* glsl */ `
   uniform float uTime;
@@ -141,11 +205,11 @@ const accretionDiscFragmentShader = /* glsl */ `
     float aRot = ang - uTime * omega;
     vec2 rotDir = vec2(cos(aRot), sin(aRot));
 
-    // Seamless circular fBm coords with anti-moiré radial frequencies for 75° oblique view
-    float nMacro = fbm4(rotDir * 2.1 + vec2(r * 1.4, -uTime * 0.08));
-    float nStreaks = fbm4(rotDir * 5.2 + vec2(r * 2.8, nMacro * 1.3));
-    float fineStreaks = smoothstep(0.24, 0.86, fbm4(rotDir * 9.0 + vec2(r * 3.6, 0.0)));
-    float bands = 0.72 + 0.28 * sin(r * 9.5 + nMacro * 3.4);
+    // Seamless circular fBm coords tuned cleanly against 75° grazing-angle moiré
+    float nMacro = fbm4(rotDir * 1.6 + vec2(r * 1.15, -uTime * 0.08));
+    float nStreaks = fbm4(rotDir * 3.4 + vec2(r * 1.9, nMacro * 1.1));
+    float fineStreaks = smoothstep(0.26, 0.84, fbm4(rotDir * 5.2 + vec2(r * 2.4, 0.0)));
+    float bands = 0.76 + 0.24 * sin(r * 8.0 + nMacro * 3.0);
 
     // Layer 4: Inner Disc (1.2R -> 1.8R) fastest fine bright streaks (#EAF6FF -> #FFE9B0)
     float wInner = smoothstep(1.18, 1.34, r) * (1.0 - smoothstep(1.62, 1.92, r));
@@ -317,6 +381,7 @@ export default function BlackHole() {
   const billboardRef = useRef(null)
 
   const shadowMatRef = useRef(null)
+  const lensedArchMatRef = useRef(null)
   const photonRingsMatRef = useRef(null)
   const discMatRef = useRef(null)
   const halosMatRef = useRef(null)
@@ -327,6 +392,8 @@ export default function BlackHole() {
   const resources = useMemo(() => {
     // Layer 1: Pure flat #000000 circular shadow (0 -> R)
     const shadowGeo = new THREE.CircleGeometry(R, 128)
+    // Layer 1b: Perpendicular camera-aligned Lensed Accretion Arch behind the shadow (up to 2.65R)
+    const lensedArchGeo = new THREE.PlaneGeometry(R * 5.6, R * 5.6)
     // Layer 2 & 3: Camera-facing quad covering up to 1.35R cleanly
     const photonRingsGeo = new THREE.PlaneGeometry(R * 2.7, R * 2.7)
     // Layer 4, 5, 6: Tilted accretion disc geometry (1.16R -> 5.05R)
@@ -370,10 +437,20 @@ export default function BlackHole() {
 
     return {
       shadowGeo,
+      lensedArchGeo,
       photonRingsGeo,
       discGeo,
       halosGeo,
       embersGeo,
+      lensedArchUniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+        uSpinSpeed: { value: 1.0 },
+        uDiscBrightness: { value: 1.0 },
+        uFlareColor: { value: flareColorInit.clone() },
+        uFlareIntensity: { value: 0.0 },
+        uDrainProgress: { value: 0.0 },
+      },
       photonUniforms: {
         uTime: { value: 0 },
         uOpacity: { value: 0 },
@@ -417,6 +494,7 @@ export default function BlackHole() {
   // Dispose all geometries & materials on unmount
   useEffect(() => {
     const sMat = shadowMatRef.current
+    const laMat = lensedArchMatRef.current
     const pMat = photonRingsMatRef.current
     const dMat = discMatRef.current
     const hMat = halosMatRef.current
@@ -424,12 +502,14 @@ export default function BlackHole() {
 
     return () => {
       resources.shadowGeo.dispose()
+      resources.lensedArchGeo.dispose()
       resources.photonRingsGeo.dispose()
       resources.discGeo.dispose()
       resources.halosGeo.dispose()
       resources.embersGeo.dispose()
 
       sMat?.dispose()
+      laMat?.dispose()
       pMat?.dispose()
       dMat?.dispose()
       hMat?.dispose()
@@ -466,6 +546,16 @@ export default function BlackHole() {
 
     if (shadowMatRef.current) {
       shadowMatRef.current.opacity = visibility
+    }
+    if (lensedArchMatRef.current) {
+      const uni = lensedArchMatRef.current.uniforms
+      uni.uTime.value = time
+      uni.uOpacity.value = visibility
+      uni.uSpinSpeed.value = ctrl.spinSpeed
+      uni.uDiscBrightness.value = ctrl.discBrightness
+      uni.uFlareColor.value.copy(ctrl.flareColor)
+      uni.uFlareIntensity.value = ctrl.flareIntensity
+      uni.uDrainProgress.value = ctrl.drainProgress
     }
     if (photonRingsMatRef.current) {
       const uni = photonRingsMatRef.current.uniforms
@@ -535,6 +625,24 @@ export default function BlackHole() {
           />
         </mesh>
 
+        {/* Layer 1b: Camera-aligned Lensed Accretion Arch behind the #000000 shadow */}
+        <mesh
+          geometry={resources.lensedArchGeo}
+          position={[0, 0, -0.06]}
+          rotation={[0, 0, DISC_ROLL_RAD]}
+          renderOrder={1}
+        >
+          <shaderMaterial
+            ref={lensedArchMatRef}
+            uniforms={resources.lensedArchUniforms}
+            vertexShader={planeVertexShader}
+            fragmentShader={lensedArchFragmentShader}
+            transparent
+            depthWrite={false}
+            toneMapped={false}
+          />
+        </mesh>
+
         {/* Layer 1: Pure flat #000000 event horizon disc (0..R) writing depth to occlude back disc */}
         <mesh geometry={resources.shadowGeo} position={[0, 0, 0]} renderOrder={2}>
           <meshBasicMaterial
@@ -567,8 +675,9 @@ export default function BlackHole() {
       </group>
 
       {/* Tilted 75° Accretion Disc (Layers 4, 5, 6) + 180 Inward-Spiraling Embers */}
+      {/* -DISC_TILT_RAD brings front rim lower-front (+Z) so the top lensed arch rises clearly above */}
       <group rotation={[0, 0, DISC_ROLL_RAD]}>
-        <group rotation={[DISC_TILT_RAD, 0, 0]}>
+        <group rotation={[-DISC_TILT_RAD, 0, 0]}>
           <mesh geometry={resources.discGeo} renderOrder={5}>
             <shaderMaterial
               ref={discMatRef}

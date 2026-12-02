@@ -20,6 +20,7 @@ import BlackHole from './components/act5/BlackHole'
 import BlackHoleForeshadow from './components/act5/BlackHoleForeshadow'
 import DistantRepoGalaxy from './components/act5/DistantRepoGalaxy'
 import FlightController from './components/act5/FlightController'
+import GravitationalLensing from './components/act5/GravitationalLensing'
 import LocalSpaceField from './components/act5/LocalSpaceField'
 import OrbitOfWork from './components/act5/OrbitOfWork'
 import ProjectWorlds from './components/act5/ProjectWorlds'
@@ -115,11 +116,12 @@ function PostEffects() {
 
   return (
     <EffectComposer>
+      <GravitationalLensing />
       <Bloom
         mipmapBlur
-        luminanceThreshold={1.25}
-        luminanceSmoothing={0.2}
-        intensity={0.65}
+        luminanceThreshold={1.15}
+        luminanceSmoothing={0.22}
+        intensity={0.9}
       />
       <LensDistortion
         ref={lensRef}
