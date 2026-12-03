@@ -41,59 +41,72 @@ const lensingFragmentShader = /* glsl */ `
       outputColor = inputColor;
       return;
     }
-    if (rn <= 1.05 || rn >= 6.5) {
+    if (rn <= 1.24 || rn >= 3.8) {
       outputColor = inputColor;
       return;
     }
 
     vec2 dir = rel / max(dist, 0.0001);
-    vec2 tang = vec2(-dir.y, dir.x);
     vec2 aspectInv = vec2(1.0 / uAspect, 1.0);
 
-    // Keep Einstein ring whisper-subtle only where stars/arcs shimmer (no grey circular halo in empty space)
-    float einsteinBand = exp(-pow((rn - 2.0) / 0.06, 2.0));
-    float arcPattern = pow(0.5 + 0.5 * sin(atan(dir.y, dir.x) * 5.0 + uTime * 0.45), 3.0);
-    vec3 einsteinTint = mix(vec3(0.45, 0.72, 1.0), vec3(1.0, 0.84, 0.48), 0.48);
-    vec3 einsteinGlow = einsteinTint * einsteinBand * (0.0008 * arcPattern) * uStrength;
-
-    // Fast path when FPS < 40 or on mobile: cheap procedural Einstein-ring glow only
+    // Fast path when FPS < 40 or on mobile
     if (uFallbackMode >= 0.98) {
-      outputColor = vec4(inputColor.rgb + einsteinGlow, inputColor.a);
+      outputColor = inputColor;
       return;
     }
 
-    // 1 / r gravitational displacement outside R, smoothly gated outside inner disc/arch core
-    float radialFalloff = (1.0 / max(rn, 1.05)) * smoothstep(1.05, 1.38, rn) * (1.0 - smoothstep(4.5, 6.4, rn));
     float baseLuma = max(inputColor.r, max(inputColor.g, inputColor.b));
-    float skyMask = 1.0 - smoothstep(0.14, 0.36, baseLuma);
-
-    // Pull background starlight radially outward (1 / r) around the Black Hole
-    float warpAmt = radialFalloff * uBhRadius * 0.18 * uStrength * skyMask * (1.0 - uFallbackMode);
-    vec2 warpedUv = uv - (dir * aspectInv) * warpAmt;
-    vec3 warpedCol = sampleSafe(warpedUv);
-
-    // Keep only starlight/background glints (avoid duplicating wide HDR accretion plasma blobs)
-    float warpLuma = max(warpedCol.r, max(warpedCol.g, warpedCol.b));
-    vec3 lensedBg = mix(inputColor.rgb, warpedCol, clamp(skyMask * smoothstep(0.05, 0.25, warpLuma), 0.0, 1.0));
-
-    // Tangential starlight stretching into subtle curved arcs around ~2R
-    float arcWeight = exp(-pow((rn - 2.0) / 0.65, 2.0)) * skyMask * (1.0 - uFallbackMode) * uStrength;
-    if (arcWeight > 0.02) {
-      float arcStep = uBhRadius * 0.055 * arcWeight;
-      vec2 tOff = tang * aspectInv * arcStep;
-      vec3 s1 = sampleSafe(warpedUv - tOff);
-      vec3 s2 = sampleSafe(warpedUv + tOff);
-      vec3 s3 = sampleSafe(warpedUv - tOff * 2.0);
-      vec3 s4 = sampleSafe(warpedUv + tOff * 2.0);
-
-      vec3 streak = max(max(s1, s2), max(s3, s4) * 0.78);
-      float streakLuma = max(streak.r, max(streak.g, streak.b));
-      // Only smear crisp background stars (ignore wide saturated disc)
-      float isStarGlint = smoothstep(0.08, 0.42, streakLuma) * (1.0 - smoothstep(1.1, 1.6, streakLuma));
-      lensedBg = max(lensedBg, streak * (arcWeight * 1.15 * isStarGlint));
+    // Protect ALL warm accretion/outer disc plasma (which has R > B) and bright elements from distortion
+    float isWarmPlasma = smoothstep(0.008, 0.030, inputColor.r - inputColor.b * 0.95);
+    float inDiscZone = (1.0 - smoothstep(0.24, 0.44, abs(dir.y))) * (1.0 - smoothstep(2.5, 3.6, rn));
+    float skyMask = (1.0 - smoothstep(0.08, 0.24, baseLuma)) * (1.0 - isWarmPlasma) * (1.0 - inDiscZone);
+    if (skyMask <= 0.004) {
+      outputColor = inputColor;
+      return;
     }
 
-    outputColor = vec4(lensedBg + einsteinGlow, inputColor.a);
+    // 1 / r gravitational deflection over ~1.25R -> 3.2R: displace stars radially outward
+    float ringWindow = smoothstep(1.26, 1.44, rn) * (1.0 - smoothstep(2.90, 3.45, rn));
+    float warpAmt = (0.38 / max(rn, 1.15)) * ringWindow * uBhRadius * uStrength;
+    vec2 warpedRel = rel - dir * warpAmt;
+    float warpedDist = max(length(warpedRel), uBhRadius * 1.18);
+    float warpedAngle = atan(dir.y, dir.x);
+    vec2 warpedUv = uBhCenter + vec2(cos(warpedAngle), sin(warpedAngle)) * warpedDist * aspectInv;
+
+    vec3 centerTap = sampleSafe(warpedUv);
+    float centerCool = clamp(1.0 - smoothstep(0.02, 0.08, centerTap.r - centerTap.b), 0.0, 1.0);
+    float centerLuma = max(centerTap.r, max(centerTap.g, centerTap.b));
+
+    // Only dim unbent stars where open skyMask is clear
+    vec3 skyBase = inputColor.rgb * (1.0 - ringWindow * skyMask * 0.88);
+    vec3 lensedBg = mix(
+      skyBase,
+      centerTap,
+      clamp(centerCool * smoothstep(0.015, 0.10, centerLuma), 0.0, 1.0)
+    );
+
+    // Dense 21-tap curved polar sampling (<= 2px step) stretches background stars into crisp unbroken Einstein arcs
+    float arcStrength = (1.0 / pow(max(rn * 0.72, 0.88), 1.15)) * ringWindow * uStrength * (1.0 - uFallbackMode);
+    if (arcStrength > 0.02) {
+      float totalArcRad = clamp(0.115 / max(rn * 0.76, 0.85), 0.026, 0.115) * arcStrength;
+      vec3 arcAccum = vec3(0.0);
+      for (int i = -10; i <= 10; i++) {
+        float fi = float(i) * 0.1; // -1.0 .. +1.0
+        float tapAng = warpedAngle + fi * totalArcRad;
+        // Skip taps that enter the bright horizontal disc belt
+        float tapInDisc = (1.0 - smoothstep(0.24, 0.44, abs(sin(tapAng)))) * (1.0 - smoothstep(2.5, 3.6, rn));
+        vec2 tapUv = uBhCenter + vec2(cos(tapAng), sin(tapAng)) * warpedDist * aspectInv;
+        vec3 s = sampleSafe(tapUv);
+        float sLuma = max(s.r, max(s.g, s.b));
+        float isCoolStar = 1.0 - smoothstep(0.02, 0.07, s.r - s.b);
+        float isPointStar = smoothstep(0.025, 0.14, sLuma) * (1.0 - smoothstep(1.25, 2.05, sLuma));
+        float gauss = exp(-fi * fi * 2.0);
+        arcAccum = max(arcAccum, s * (gauss * isCoolStar * isPointStar * (1.0 - tapInDisc)));
+      }
+      lensedBg = max(lensedBg, arcAccum * (1.18 + 0.72 * arcStrength));
+    }
+
+    outputColor = vec4(mix(inputColor.rgb, lensedBg, skyMask), inputColor.a);
   }
 `
 

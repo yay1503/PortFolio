@@ -7,7 +7,10 @@ import {
 } from '../../store/usePortfolioStore'
 import { createFlightCurves } from './flightPath'
 
-const LOCAL_STAR_COUNT = 4600
+const BASE_CORRIDOR_STARS = 4600
+const STOP5_BACKDROP_STARS = 2400
+const STOP5_LENS_FIELD_STARS = 650
+const LOCAL_STAR_COUNT = BASE_CORRIDOR_STARS + STOP5_BACKDROP_STARS + STOP5_LENS_FIELD_STARS
 
 function createSeededRandom(seed) {
   let state = seed >>> 0
@@ -39,15 +42,15 @@ const localStarVertexShader = /* glsl */ `
     float depth = max(-mvPosition.z, 1.0);
 
     float twinkle = 1.0 + aTwinkle * sin(uTime * (1.8 + aTwinkle * 1.2) + aPhase);
-    // Gentle distance fog so far stars fade softly into #03050c
-    float distFade = 1.0 - smoothstep(115.0, 210.0, depth);
+    // Gentle distance fade so deep Stop 5 backdrop stars stay crisp against #02030A
+    float distFade = 1.0 - smoothstep(145.0, 290.0, depth);
 
     vColor = aColor;
     vBrightness = aBrightness * twinkle;
     vAlpha = uFade * distFade;
 
-    float ptSize = (aSize * 125.0 * uPixelRatio) / depth;
-    gl_PointSize = clamp(ptSize, 1.0, 6.5 * uPixelRatio);
+    float ptSize = (aSize * 138.0 * uPixelRatio) / depth;
+    gl_PointSize = clamp(ptSize, 1.2, 6.5 * uPixelRatio);
     gl_Position = projectionMatrix * mvPosition;
   }
 `
@@ -183,12 +186,38 @@ export default function LocalSpaceField() {
     const pushDir = new THREE.Vector3()
 
     for (let i = 0; i < LOCAL_STAR_COUNT; i++) {
-      // Wide 3D box surrounding the entire 0.0 -> 1.0 corridor including Stop 5 rightward sweep
-      candidate.set(
-        -52 + rand() * 170,
-        -42 + rand() * 94,
-        24 - rand() * 235,
-      )
+      if (i < BASE_CORRIDOR_STARS) {
+        // Wide 3D box surrounding the 0.0 -> 1.0 flight corridor
+        candidate.set(
+          -52 + rand() * 170,
+          -42 + rand() * 94,
+          24 - rand() * 235,
+        )
+        // Prevent random corridor stars from drifting directly in front of Stop 5's Black Hole
+        if (
+          candidate.z < -158 &&
+          candidate.z > -186 &&
+          Math.hypot(candidate.x - 58.0, candidate.y - 7.2) < 9.5
+        ) {
+          candidate.z = -194 - rand() * 65
+        }
+      } else if (i < BASE_CORRIDOR_STARS + STOP5_BACKDROP_STARS) {
+        // Dense crisp deep-space background starfield behind Stop 5 (Black Hole + Contact UI)
+        candidate.set(
+          16 + rand() * 92,
+          -26 + rand() * 68,
+          -196 - rand() * 78,
+        )
+      } else {
+        // Rich cluster strictly behind Stop 5's Black Hole lensing cone (1.1R -> 3.5R) so Einstein arcs pop cleanly
+        const theta = rand() * Math.PI * 2
+        const rad = 3.0 + Math.sqrt(rand()) * 14.5
+        candidate.set(
+          58.0 + Math.cos(theta) * rad,
+          7.2 + Math.sin(theta) * rad,
+          -208 - rand() * 58,
+        )
+      }
 
       // Keep stars comfortably outside the immediate camera lens corridor
       for (let s = 0; s < pathSamples.length; s++) {
@@ -221,7 +250,10 @@ export default function LocalSpaceField() {
       colArray[i * 3 + 2] = temp.b
 
       const tierRoll = rand()
-      if (tierRoll < 0.03) {
+      if (i >= BASE_CORRIDOR_STARS + STOP5_BACKDROP_STARS) {
+        sizeArray[i] = 0.55 + rand() * 0.55
+        brightArray[i] = 0.85 + rand() * 0.65
+      } else if (tierRoll < 0.03) {
         sizeArray[i] = 1.05 + rand() * 0.45
         brightArray[i] = 1.3 + rand() * 0.45
       } else if (tierRoll < 0.14) {

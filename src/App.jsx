@@ -174,7 +174,7 @@ export default function App() {
           }
         }}
       >
-        <color attach="background" args={['#03050c']} />
+        <color attach="background" args={['#02030a']} />
 
         {act === 1 && <Act1Scene />}
         {act === 2 && <Act2Scene />}

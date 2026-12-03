@@ -205,7 +205,7 @@ const accretionDiscFragmentShader = /* glsl */ `
     if (uOpacity <= 0.004) discard;
 
     float r = length(vLocalPos) / uRadius;
-    if (r < 1.18 || r > 5.25) discard;
+    if (r < 1.18 || r > 4.48) discard;
 
     float ang = atan(vLocalPos.y, vLocalPos.x);
 
@@ -237,10 +237,10 @@ const accretionDiscFragmentShader = /* glsl */ `
     colMain = mix(colMain, mainBurnt, smoothstep(0.45, 1.0, tMain));
     colMain *= (0.64 + 0.56 * nStreaks) * organicWave;
 
-    // Layer 6: Outer Disc (3.2R -> 5.0R) ragged wispy dissolving gas (#8A1F0A -> #3B0D12 -> 0)
+    // Layer 6: Outer Disc (3.0R -> 4.35R) ragged wispy dissolving gas (#8A1F0A -> #3B0D12 -> 0)
     float outerErosion = smoothstep(0.28, 0.78, nMacro * 0.55 + nStreaks * 0.45);
-    float outerEdgePerturb = r + (nMacro - 0.5) * 1.25 + (nStreaks - 0.5) * 0.60;
-    float wOuter = smoothstep(2.85, 3.30, r) * (1.0 - smoothstep(3.45, 5.05, outerEdgePerturb));
+    float outerEdgePerturb = r + (nMacro - 0.5) * 1.15 + (nStreaks - 0.5) * 0.55;
+    float wOuter = smoothstep(2.75, 3.20, r) * (1.0 - smoothstep(3.15, 4.35, outerEdgePerturb));
     vec3 outerDeepRed = vec3(0.541, 0.122, 0.039); // #8A1F0A
     vec3 outerMaroon = vec3(0.231, 0.051, 0.071);  // #3B0D12
     vec3 colOuter = mix(outerDeepRed, outerMaroon, smoothstep(3.20, 4.75, r)) * (0.56 + 0.72 * outerErosion);
@@ -275,7 +275,91 @@ const accretionDiscFragmentShader = /* glsl */ `
   }
 `
 
-// Layer 7 & 8: Warm Halo (to 7R, ~15% #FF8A2A) + Cold Outer Haze (to 10R, ~6% #2B1B6B)
+// Procedural deep-space stars behind 1.08R..3.35R warped radially outward (1 / r)
+// and stretched tangentially into crisp curved Einstein-ring arcs around the shadow
+const lensedStarsFragmentShader = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+
+  varying vec2 vUv;
+
+  vec2 hash22(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.xx + p3.yz) * p3.zy);
+  }
+
+  vec3 starArcOctave(float ang, float rObs, float rSrc, float nAngCells, float nRadCells, float arcStretch, float threshold, float seedOffset) {
+    float uAng = fract(ang / 6.2831853 + 1.0);
+    float aCoord = uAng * nAngCells;
+    float rCoord = rSrc * nRadCells;
+    float ia = floor(aCoord);
+    float ir = floor(rCoord);
+
+    vec3 acc = vec3(0.0);
+    for (int dy = -1; dy <= 1; dy++) {
+      float cellR = ir + float(dy);
+      for (int dx = -1; dx <= 1; dx++) {
+        float rawA = ia + float(dx);
+        float wrapA = mod(rawA + nAngCells, nAngCells);
+        vec2 rnd = hash22(vec2(wrapA + seedOffset, cellR + seedOffset * 1.7));
+        if (rnd.x > threshold) {
+          vec2 jitter = hash22(vec2(wrapA * 1.9 + 5.1, cellR * 2.3 + 9.7));
+          float starU = (rawA + 0.14 + 0.72 * jitter.x) / nAngCells;
+          float starR = (cellR + 0.16 + 0.68 * jitter.y) / nRadCells;
+
+          // Tangent arc length scaled at observed radius, keeping radial width razor-crisp
+          float dR = rSrc - starR;
+          float dAng = (starU - uAng) * 6.2831853 * max(rObs, 1.0);
+          float d = length(vec2(dR / 0.013, dAng / (0.014 * arcStretch)));
+          float glow = exp(-d * d * 3.1);
+
+          float twinkle = 0.85 + 0.15 * sin(uTime * (1.2 + jitter.x * 1.6) + jitter.y * 6.28);
+          float bright = (0.48 + 0.78 * rnd.y) * twinkle;
+
+          vec3 starCol = mix(vec3(0.945, 0.961, 0.976), vec3(0.729, 0.902, 0.992), jitter.x);
+          starCol = mix(starCol, vec3(0.220, 0.741, 0.973), smoothstep(0.65, 0.95, rnd.y));
+          starCol = mix(starCol, vec3(0.769, 0.710, 0.992), smoothstep(0.78, 0.98, jitter.y) * 0.65);
+
+          acc = max(acc, starCol * glow * bright);
+        }
+      }
+    }
+    return acc;
+  }
+
+  void main() {
+    if (uOpacity <= 0.004) discard;
+
+    // Quad spans [-3.6R .. +3.6R]
+    vec2 p = (vUv - vec2(0.5)) * 7.2;
+    float r = length(p);
+    if (r <= 1.03 || r >= 3.45) discard;
+
+    // Smooth entry/exit across 1.1R -> 3.2R Einstein ring zone
+    float zoneMask = smoothstep(1.04, 1.14, r) * (1.0 - smoothstep(2.85, 3.40, r));
+    if (zoneMask <= 0.004) discard;
+
+    // Radial 1 / r gravitational deflection + smooth curved tangential stretch
+    float rSrc = r - (0.68 / max(r, 1.08)) * smoothstep(1.03, 1.25, r);
+    float ang = atan(p.y, p.x);
+    float arcStretch = 1.0 + 5.2 * pow(smoothstep(3.25, 1.10, r), 1.28);
+
+    vec3 stars = vec3(0.0);
+    stars = max(stars, starArcOctave(ang, r, rSrc, 20.0, 3.2, arcStretch, 0.72, 1.3));
+    stars = max(stars, starArcOctave(ang, r, rSrc, 31.0, 4.8, arcStretch * 0.95, 0.76, 4.7));
+    stars = max(stars, starArcOctave(ang, r, rSrc, 44.0, 6.9, arcStretch * 0.90, 0.80, 9.1));
+
+    vec3 col = stars * zoneMask * uOpacity;
+    float alpha = clamp(max(col.r, max(col.g, col.b)), 0.0, 1.0);
+    if (alpha <= 0.004) discard;
+
+    gl_FragColor = vec4(col, alpha);
+  }
+`
+
+// Layer 7: Tight Warm Orange Halo clamped strictly around accretion disc with pow(1.0 - r, 4.0)
+// Keeps background sky purely deep navy-black (#02030A) with zero screen-wide brown haze
 const outerHalosFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
@@ -288,28 +372,25 @@ const outerHalosFragmentShader = /* glsl */ `
   void main() {
     if (uOpacity <= 0.004) discard;
 
-    // Quad spans [-10.2R .. +10.2R], normalized in units of R
-    vec2 p = (vUv - vec2(0.5)) * 20.4;
+    // Quad spans [-5.3R .. +5.3R], normalized in units of R
+    vec2 p = (vUv - vec2(0.5)) * 10.6;
     float r = length(p);
-    if (r >= 10.0) discard;
+    if (r >= 5.2) discard;
 
-    // Slight gentle horizontal stretch echoing tilted disc glow
-    float rEllip = length(vec2(p.x * 0.86, p.y * 1.12));
+    // Tight elliptical fit around the 75deg tilted accretion disc
+    float rEllip = length(vec2(p.x * 0.96, p.y * 1.48));
+    float rNorm = clamp((rEllip - 1.05) / 3.95, 0.0, 1.0);
+    if (rNorm >= 1.0) discard;
 
-    // Layer 7: Warm Halo fading cleanly out to 7R at ~15% strength
-    float warmMask = smoothstep(0.95, 1.35, r) * (1.0 - smoothstep(2.4, 7.0, rEllip));
-    float warmFalloff = exp(-max(0.0, rEllip - 1.1) * 0.52) * warmMask * 0.15;
+    // Steep quartic falloff pow(1.0 - r, 4.0) keeps warm glow hugged tightly around the disc
+    float innerMask = smoothstep(0.96, 1.28, r);
+    float steepHalo = pow(1.0 - rNorm, 4.0) * innerMask * 0.13;
     vec3 warmCol = vec3(1.0, 0.541, 0.165); // #FF8A2A
 
-    // Layer 8: Very faint Cold Haze fading seamlessly to 10R at ~6% strength
-    float coldMask = smoothstep(2.2, 4.2, r) * (1.0 - smoothstep(5.5, 10.0, r));
-    float coldFalloff = coldMask * (0.06 + 0.01 * sin(uTime * 0.9));
-    vec3 coldCol = vec3(0.169, 0.106, 0.420); // #2B1B6B
+    vec3 col = warmCol * steepHalo * uDiscBrightness;
+    col += uFlareColor * (steepHalo * 0.85) * uFlareIntensity;
 
-    vec3 col = warmCol * warmFalloff * uDiscBrightness + coldCol * coldFalloff;
-    col += uFlareColor * (warmFalloff * 0.85) * uFlareIntensity;
-
-    float alpha = clamp((warmFalloff + coldFalloff) * uOpacity, 0.0, 1.0);
+    float alpha = clamp(steepHalo * uOpacity, 0.0, 1.0);
     if (alpha <= 0.002) discard;
 
     gl_FragColor = vec4(col, alpha);
@@ -393,6 +474,7 @@ export default function BlackHole() {
   const billboardRef = useRef(null)
 
   const shadowMatRef = useRef(null)
+  const lensedStarsMatRef = useRef(null)
   const lensedArchMatRef = useRef(null)
   const photonRingsMatRef = useRef(null)
   const discMatRef = useRef(null)
@@ -408,10 +490,12 @@ export default function BlackHole() {
     const lensedArchGeo = new THREE.PlaneGeometry(R * 5.6, R * 5.6)
     // Layer 2 & 3: Camera-facing quad covering up to 1.35R cleanly
     const photonRingsGeo = new THREE.PlaneGeometry(R * 2.7, R * 2.7)
-    // Layer 4, 5, 6: Tilted accretion disc geometry (1.16R -> 5.05R)
-    const discGeo = new THREE.RingGeometry(1.16 * R, 5.05 * R, 128, 2)
-    // Layer 7 & 8: Warm Halo (to 7R) + Cold Haze (to 10R)
-    const halosGeo = new THREE.PlaneGeometry(R * 20.4, R * 20.4)
+    // Layer 4, 5, 6: Tilted accretion disc geometry (1.16R -> 4.45R)
+    const discGeo = new THREE.RingGeometry(1.16 * R, 4.45 * R, 128, 2)
+    // Gravitational star-bending quad covering 1.04R -> 3.45R behind shadow & disc
+    const lensedStarsGeo = new THREE.PlaneGeometry(R * 7.2, R * 7.2)
+    // Layer 7: Tight warm orange halo clamped around the disc (5.3R)
+    const halosGeo = new THREE.PlaneGeometry(R * 10.6, R * 10.6)
 
     // Deterministic 180 inward-spiraling embers
     const dummyPos = new Float32Array(EMBER_COUNT * 3)
@@ -449,11 +533,16 @@ export default function BlackHole() {
 
     return {
       shadowGeo,
+      lensedStarsGeo,
       lensedArchGeo,
       photonRingsGeo,
       discGeo,
       halosGeo,
       embersGeo,
+      lensedStarsUniforms: {
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+      },
       lensedArchUniforms: {
         uTime: { value: 0 },
         uOpacity: { value: 0 },
@@ -506,6 +595,7 @@ export default function BlackHole() {
   // Dispose all geometries & materials on unmount
   useEffect(() => {
     const sMat = shadowMatRef.current
+    const lsMat = lensedStarsMatRef.current
     const laMat = lensedArchMatRef.current
     const pMat = photonRingsMatRef.current
     const dMat = discMatRef.current
@@ -514,6 +604,7 @@ export default function BlackHole() {
 
     return () => {
       resources.shadowGeo.dispose()
+      resources.lensedStarsGeo.dispose()
       resources.lensedArchGeo.dispose()
       resources.photonRingsGeo.dispose()
       resources.discGeo.dispose()
@@ -521,6 +612,7 @@ export default function BlackHole() {
       resources.embersGeo.dispose()
 
       sMat?.dispose()
+      lsMat?.dispose()
       laMat?.dispose()
       pMat?.dispose()
       dMat?.dispose()
@@ -558,6 +650,10 @@ export default function BlackHole() {
 
     if (shadowMatRef.current) {
       shadowMatRef.current.opacity = visibility
+    }
+    if (lensedStarsMatRef.current) {
+      lensedStarsMatRef.current.uniforms.uTime.value = time
+      lensedStarsMatRef.current.uniforms.uOpacity.value = visibility
     }
     if (lensedArchMatRef.current) {
       const uni = lensedArchMatRef.current.uniforms
@@ -617,9 +713,27 @@ export default function BlackHole() {
       position={contactPos}
       visible={false}
     >
-      {/* Camera-aligned Shadow (0..R), Dual Photon Rings (R..1.06R) & Outer Halos (7R..10R) */}
+      {/* Camera-aligned Shadow (0..R), Dual Photon Rings (R..1.06R) & Outer Halos (5.3R) */}
       <group ref={billboardRef}>
-        {/* Layer 7 & 8: Warm Halo (7R) + Cold Haze (10R) behind disc/shadow */}
+        {/* Gravitationally deflected & tangentially stretched Einstein-arc background stars (1.1R -> 3.2R) */}
+        <mesh
+          geometry={resources.lensedStarsGeo}
+          position={[0, 0, -0.48]}
+          renderOrder={0}
+        >
+          <shaderMaterial
+            ref={lensedStarsMatRef}
+            uniforms={resources.lensedStarsUniforms}
+            vertexShader={planeVertexShader}
+            fragmentShader={lensedStarsFragmentShader}
+            transparent
+            depthWrite={false}
+            blending={THREE.AdditiveBlending}
+            toneMapped={false}
+          />
+        </mesh>
+
+        {/* Layer 7: Tight Warm Halo hugging disc behind shadow */}
         <mesh
           geometry={resources.halosGeo}
           position={[0, 0, -0.35]}

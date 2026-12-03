@@ -41,13 +41,13 @@ export default function TopNav() {
   return (
     <header
       aria-label="Primary portfolio navigation"
-      className={`pointer-events-none fixed inset-x-0 top-0 z-20 select-none bg-gradient-to-b from-[#03050c]/95 via-[#03050c]/75 to-transparent pb-5 transition-all duration-[800ms] ease-out ${
+      className={`pointer-events-none fixed inset-x-0 top-0 z-50 select-none bg-gradient-to-b from-[#02030a]/95 via-[#02030a]/75 to-transparent pb-5 transition-all duration-[800ms] ease-out ${
         isVisible
           ? 'translate-y-0 opacity-100'
           : '-translate-y-1.5 opacity-0'
       }`}
     >
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-y-2 px-5 pt-4 pb-2 sm:px-9 sm:pt-6 sm:pb-3">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-y-2 px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-2 sm:px-9 sm:pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-3">
         {/* Left: Editorial name wordmark */}
         <button
           type="button"

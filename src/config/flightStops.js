@@ -45,10 +45,10 @@ export const FLIGHT_STOPS = [
     id: 'contact',
     label: 'Contact',
     t: 1.0,
-    // Positioned rightward of Education along its far-right line of sight (~90% right in Stop 4),
-    // and framed at D=18, X=+2.863 so center sits at 38% left with horizon R = 18% shorter side.
-    cameraPos: new THREE.Vector3(60.863, 7.2, -164.0),
-    lookAt: new THREE.Vector3(60.863, 7.2, -182.0),
+    // Positioned rightward of Education along its far-right line of sight,
+    // framed at D=21, X=+3.340 so the Black Hole sits at ~38% from left leaving the right ~50% open for Contact UI.
+    cameraPos: new THREE.Vector3(61.34, 7.2, -161.0),
+    lookAt: new THREE.Vector3(61.34, 7.2, -182.0),
     sectionPos: new THREE.Vector3(58.0, 7.2, -182.0),
   },
 ]
