@@ -94,9 +94,19 @@ export const blackHoleUniformsRef = {
   current: {
     spinSpeed: 1.0,
     discBrightness: 1.0,
+    massScale: 1.2,
     flareColor: new THREE.Color('#38bdf8'),
     flareIntensity: 0.0,
     drainProgress: 0.0,
+  },
+}
+
+export const blackHoleScreenRef = {
+  current: {
+    x: 547,
+    y: 450,
+    radiusPx: 189,
+    visible: false,
   },
 }
 
@@ -121,6 +131,7 @@ export const usePortfolioStore = create((set) => ({
   hoveredStage: null,
   hoveredSatelliteIdx: null,
   focusedEducationStage: null,
+  contactPhase: 1,
 
   setAct: (act) => {
     if (act === 4) {
@@ -265,6 +276,7 @@ export const usePortfolioStore = create((set) => ({
           ? null
           : STAGE_IDS[focusedEducationStage] ?? null,
     }),
+  setContactPhase: (contactPhase) => set({ contactPhase }),
   flyToProject: (projectId) => {
     skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
     skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)

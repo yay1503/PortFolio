@@ -32,6 +32,7 @@ import Act1Overlay from './components/ui/Act1Overlay'
 import Act3Overlay from './components/ui/Act3Overlay'
 import AboutOverlay from './components/ui/AboutOverlay'
 import ActivityOverlay from './components/ui/ActivityOverlay'
+import ContactOverlay from './components/ui/ContactOverlay'
 import EducationOverlay from './components/ui/EducationOverlay'
 import ProjectPanel from './components/ui/ProjectPanel'
 import ProjectsOverlay from './components/ui/ProjectsOverlay'
@@ -218,6 +219,7 @@ export default function App() {
           <ProjectsOverlay />
           <ActivityOverlay />
           <EducationOverlay />
+          <ContactOverlay />
           <ProjectPanel />
         </>
       )}

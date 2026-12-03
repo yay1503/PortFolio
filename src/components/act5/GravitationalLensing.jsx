@@ -4,6 +4,7 @@ import { Effect } from 'postprocessing'
 import * as THREE from 'three'
 import { STOP_BY_ID } from '../../config/flightStops'
 import {
+  blackHoleUniformsRef,
   scrollProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
@@ -115,9 +116,10 @@ const GravitationalLensing = forwardRef(function GravitationalLensing(_, ref) {
 
     if (strength > 0.004) {
       const pos = STOP_BY_ID.contact.sectionPos
+      const effR = BLACK_HOLE_RADIUS * (blackHoleUniformsRef.current.massScale ?? 1.2)
       CENTER_PROJ_SCRATCH.copy(pos).project(state.camera)
       EDGE_PROJ_SCRATCH.copy(pos)
-        .addScaledVector(state.camera.up, BLACK_HOLE_RADIUS)
+        .addScaledVector(state.camera.up, effR)
         .project(state.camera)
 
       const cx = CENTER_PROJ_SCRATCH.x * 0.5 + 0.5

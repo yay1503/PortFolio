@@ -3,13 +3,18 @@ import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import { STOP_BY_ID } from '../../config/flightStops'
 import {
+  blackHoleScreenRef,
   blackHoleUniformsRef,
   scrollProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 
-// Base event horizon radius (18% of shorter viewport side at Stop 5, D = 18, fov = 45deg)
+// Base event horizon radius (scaled by uMassScale=1.20 at Stop 5 D=18.5 -> ~21% of viewport height)
 export const R = 2.684
+export const BASE_MASS_SCALE = 1.2
+
+const CENTER_PROJ_SCRATCH = new THREE.Vector3()
+const EDGE_PROJ_SCRATCH = new THREE.Vector3()
 
 const EMBER_COUNT = 56
 const DISC_TILT_RAD = THREE.MathUtils.degToRad(78)
@@ -616,6 +621,8 @@ export default function BlackHole() {
   const discMatRef = useRef(null)
   const halosMatRef = useRef(null)
   const embersMatRef = useRef(null)
+  const uMassScaleRef = useRef(BASE_MASS_SCALE)
+  const smoothDiscBrightnessRef = useRef(1.0)
 
   const contactPos = useMemo(() => STOP_BY_ID.contact.sectionPos, [])
 
@@ -760,13 +767,15 @@ export default function BlackHole() {
     }
   }, [resources])
 
-  useFrame((state) => {
+  useFrame((state, delta) => {
+    const dt = Math.min(delta, 0.1)
     const time = state.clock.elapsedTime
     const { act } = usePortfolioStore.getState()
     const isMobile = state.size.width < 768
 
     if (act < 5 || isMobile) {
       if (rootRef.current) rootRef.current.visible = false
+      blackHoleScreenRef.current.visible = false
       return
     }
 
@@ -778,14 +787,43 @@ export default function BlackHole() {
       rootRef.current.visible = shouldRender
     }
 
-    if (!shouldRender) return
+    if (!shouldRender) {
+      blackHoleScreenRef.current.visible = false
+      return
+    }
+
+    const ctrl = blackHoleUniformsRef.current
+    // uMassScale ref: Phase 1 sits at 1.20 (~21% height); Phase 3 can smoothly swell by +25-30%
+    const targetScale = ctrl.massScale ?? BASE_MASS_SCALE
+    uMassScaleRef.current = THREE.MathUtils.damp(uMassScaleRef.current, targetScale, 5.5, dt)
+    if (rootRef.current) {
+      rootRef.current.scale.setScalar(uMassScaleRef.current)
+    }
+
+    smoothDiscBrightnessRef.current = THREE.MathUtils.damp(
+      smoothDiscBrightnessRef.current,
+      ctrl.discBrightness ?? 1.0,
+      8.0,
+      dt,
+    )
 
     if (billboardRef.current) {
       billboardRef.current.quaternion.copy(state.camera.quaternion)
     }
 
+    // Export projected CSS pixel center + horizon radius for ContactOverlay SVG light beams
+    CENTER_PROJ_SCRATCH.copy(contactPos).project(state.camera)
+    EDGE_PROJ_SCRATCH.copy(contactPos)
+      .addScaledVector(state.camera.up, R * uMassScaleRef.current)
+      .project(state.camera)
+    blackHoleScreenRef.current.x = (CENTER_PROJ_SCRATCH.x * 0.5 + 0.5) * state.size.width
+    blackHoleScreenRef.current.y = (-CENTER_PROJ_SCRATCH.y * 0.5 + 0.5) * state.size.height
+    blackHoleScreenRef.current.radiusPx =
+      Math.abs(EDGE_PROJ_SCRATCH.y - CENTER_PROJ_SCRATCH.y) * 0.5 * state.size.height
+    blackHoleScreenRef.current.visible = CENTER_PROJ_SCRATCH.z < 1
+
     const dpr = Math.min(state.viewport.dpr || 1, 1.5)
-    const ctrl = blackHoleUniformsRef.current
+    const liveDiscBrightness = smoothDiscBrightnessRef.current
 
     if (shadowMatRef.current) {
       shadowMatRef.current.uniforms.uOpacity.value = visibility
@@ -799,7 +837,7 @@ export default function BlackHole() {
       uni.uTime.value = time
       uni.uOpacity.value = visibility
       uni.uSpinSpeed.value = ctrl.spinSpeed
-      uni.uDiscBrightness.value = ctrl.discBrightness
+      uni.uDiscBrightness.value = liveDiscBrightness
       uni.uFlareColor.value.copy(ctrl.flareColor)
       uni.uFlareIntensity.value = ctrl.flareIntensity
       uni.uDrainProgress.value = ctrl.drainProgress
@@ -809,7 +847,7 @@ export default function BlackHole() {
       uni.uTime.value = time
       uni.uOpacity.value = visibility
       uni.uSpinSpeed.value = ctrl.spinSpeed
-      uni.uDiscBrightness.value = ctrl.discBrightness
+      uni.uDiscBrightness.value = liveDiscBrightness
       uni.uFlareColor.value.copy(ctrl.flareColor)
       uni.uFlareIntensity.value = ctrl.flareIntensity
       uni.uDrainProgress.value = ctrl.drainProgress
@@ -819,7 +857,7 @@ export default function BlackHole() {
       uni.uTime.value = time
       uni.uOpacity.value = visibility
       uni.uSpinSpeed.value = ctrl.spinSpeed
-      uni.uDiscBrightness.value = ctrl.discBrightness
+      uni.uDiscBrightness.value = liveDiscBrightness
       uni.uFlareColor.value.copy(ctrl.flareColor)
       uni.uFlareIntensity.value = ctrl.flareIntensity
       uni.uDrainProgress.value = ctrl.drainProgress
@@ -828,7 +866,7 @@ export default function BlackHole() {
       const uni = halosMatRef.current.uniforms
       uni.uTime.value = time
       uni.uOpacity.value = visibility
-      uni.uDiscBrightness.value = ctrl.discBrightness
+      uni.uDiscBrightness.value = liveDiscBrightness
       uni.uFlareColor.value.copy(ctrl.flareColor)
       uni.uFlareIntensity.value = ctrl.flareIntensity
     }
@@ -838,7 +876,7 @@ export default function BlackHole() {
       uni.uOpacity.value = visibility
       uni.uPixelRatio.value = dpr
       uni.uSpinSpeed.value = ctrl.spinSpeed
-      uni.uDiscBrightness.value = ctrl.discBrightness
+      uni.uDiscBrightness.value = liveDiscBrightness
       uni.uFlareColor.value.copy(ctrl.flareColor)
       uni.uFlareIntensity.value = ctrl.flareIntensity
       uni.uDrainProgress.value = ctrl.drainProgress
