@@ -154,8 +154,8 @@ const shadowFragmentShader = /* glsl */ `
   }
 `
 
-// Layer 1b: ~0.3R Thick Symmetric Lensed Gas Bands (top dominant #FFC24A/#FF9A1F, bottom ~50% brightness)
-// Hugs 1.0R..1.3R around shadow and merges seamlessly into left and right disc wings
+// Layer 1b: ~0.25R Saturated Gold-Orange Lensed Halo (symmetric shape, top bright, bottom ~50%)
+// Wraps smoothly around shadow and joins disc sides with zero asymmetric upper-left smudge
 const lensedArchFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
@@ -177,15 +177,15 @@ const lensedArchFragmentShader = /* glsl */ `
 
     // Uniform fwidth outside conditional discards for clean WebGL2 derivatives
     float fwR = fwidth(r);
-    if (uOpacity <= 0.004 || r < 0.99 || r > 1.85) discard;
+    if (uOpacity <= 0.004 || r < 0.99 || r > 1.65) discard;
 
-    // Symmetric ~0.30R curved band top & bottom flaring smoothly into the horizontal disc wings
+    // Strictly symmetric ~0.25R thickness top and bottom, flaring gently into horizontal disc sides
     float isTop = smoothstep(-0.16, 0.16, p.y);
     float absY = abs(p.y) / max(r, 0.001);
-    float eqBlend = pow(1.0 - smoothstep(0.0, 0.88, absY), 1.35);
-    float outerR = mix(1.30, 1.62, eqBlend);
+    float eqBlend = pow(1.0 - smoothstep(0.0, 0.85, absY), 1.45);
+    float outerR = mix(1.25, 1.38, eqBlend);
 
-    // Subtle broad orbital gas streaks matching main disc motion (stretched along angle, fwidth AA)
+    // Subtle broad orbital gas streaks stretched along angle (fwidth AA)
     float flowClock = uTime * 0.16 * uSpinSpeed * (1.0 + uDrainProgress * 0.65);
     float ph0 = fract(flowClock);
     float ph1 = fract(flowClock + 0.5);
@@ -197,54 +197,54 @@ const lensedArchFragmentShader = /* glsl */ `
     vec2 fDir0 = vec2(cos(ang - shear0), sin(ang - shear0));
     vec2 fDir1 = vec2(cos(ang - shear1), sin(ang - shear1));
 
-    // Low-frequency polar noise stretched tangentially along orbital arc (radial ~2.8x vs angular ~1.1x)
     float rWarp0 = fbm4(fDir0 * 1.10 + vec2(r * 2.6, 1.4));
     float rWarp1 = fbm4(fDir1 * 1.10 + vec2(r * 2.6, 1.4));
     float rWarp = mix(rWarp0, rWarp1, blend);
 
-    float str0 = fbm4(fDir0 * 1.35 + vec2(r * 3.1 + rWarp0 * 0.6, 2.7));
-    float str1 = fbm4(fDir1 * 1.35 + vec2(r * 3.1 + rWarp1 * 0.6, 2.7));
-    float fStreak = smoothstep(0.28, 0.74, mix(str0, str1, blend));
+    float str0 = fbm4(fDir0 * 1.40 + vec2(r * 3.1 + rWarp0 * 0.6, 2.7));
+    float str1 = fbm4(fDir1 * 1.40 + vec2(r * 3.1 + rWarp1 * 0.6, 2.7));
+    float fStreak = smoothstep(0.28, 0.72, mix(str0, str1, blend));
     float aaStreak = 1.0 - smoothstep(0.08, 0.28, fwR * 3.1);
-    float streaks = mix(1.0, 0.84 + 0.32 * fStreak, aaStreak); // subtle ±16% streak modulation
+    float streaks = mix(1.0, 0.85 + 0.30 * fStreak, aaStreak);
 
-    float innerEdge = smoothstep(0.996, 1.024, r);
-    float outerSoft = mix(1.05, 1.12, eqBlend) + (rWarp - 0.5) * 0.03;
-    float outerEdge = 1.0 - smoothstep(outerSoft, outerR + (rWarp - 0.5) * 0.04, r);
+    // Start gently outside 1.01R so razor-thin photon ring sits cleanly on top at 1.00R..1.03R
+    float innerEdge = smoothstep(1.004, 1.045, r);
+    float outerSoft = mix(1.06, 1.12, eqBlend) + (rWarp - 0.5) * 0.025;
+    float outerEdge = 1.0 - smoothstep(outerSoft, outerR + (rWarp - 0.5) * 0.035, r);
     float archBand = innerEdge * outerEdge;
     if (archBand <= 0.004) discard;
 
-    // Unmistakable smooth horizontal Doppler beaming (left ×1.6 -> #FFF1D0, right ×0.5 -> #B83A0A)
+    // Saturated gold-orange (#FFC24A -> #FF8C1A) with smooth horizontal Doppler multiplier (no beige bulge)
     float horizNorm = clamp(-p.x / max(r, 0.001), -1.0, 1.0);
-    float tLeft = smoothstep(-0.04, 0.78, horizNorm);
-    float tRight = smoothstep(-0.04, 0.78, -horizNorm);
+    float tLeft = smoothstep(-0.04, 0.82, horizNorm);
+    float tRight = smoothstep(-0.04, 0.82, -horizNorm);
 
     vec3 archGold = vec3(1.0, 0.761, 0.290);    // #FFC24A
-    vec3 archAmber = vec3(1.0, 0.604, 0.122);   // #FF9A1F
+    vec3 archOrange = vec3(1.0, 0.549, 0.102);  // #FF8C1A
     vec3 archWhite = vec3(1.0, 0.945, 0.816);   // #FFF1D0
     vec3 archRed = vec3(0.722, 0.227, 0.039);   // #B83A0A
 
-    vec3 baseCol = mix(archGold, archAmber, smoothstep(1.03, outerR * 0.88, r));
-    baseCol = mix(baseCol, archWhite, tLeft * 0.62);
-    baseCol = mix(baseCol, archRed, tRight * 0.72);
+    vec3 baseCol = mix(archGold, archOrange, smoothstep(1.03, outerR * 0.90, r));
+    baseCol = mix(baseCol, archWhite, tLeft * 0.20);
+    baseCol = mix(baseCol, archRed, tRight * 0.64);
 
-    float dopplerPower = mix(1.0, 1.60, tLeft) * mix(1.0, 0.50, tRight);
-    // Warmest/brightest at top-center, tapering slightly smoothly into disc sides; bottom identical at ~50%
+    float dopplerPower = mix(1.0, 1.45, tLeft) * mix(1.0, 0.50, tRight);
     float topVsBottom = mix(0.50, 1.00, isTop);
-    float poleCurve = mix(1.0, 0.78, eqBlend);
+    float poleCurve = mix(1.0, 0.76, eqBlend);
 
-    vec3 col = baseCol * 0.88 * topVsBottom * poleCurve * dopplerPower * streaks * uDiscBrightness;
+    // Keep halo energy restrained (~0.62..0.82) so razor-sharp photon ring shines cleanly above it
+    vec3 col = baseCol * 0.62 * topVsBottom * poleCurve * dopplerPower * streaks * uDiscBrightness;
     col += uFlareColor * uFlareIntensity * archBand * 1.1;
 
-    float alpha = clamp(archBand * mix(0.54, 0.92, isTop) * uOpacity, 0.0, 1.0);
+    float alpha = clamp(archBand * mix(0.52, 0.88, isTop) * uOpacity, 0.0, 1.0);
     if (alpha <= 0.004) discard;
 
     gl_FragColor = vec4(col, alpha);
   }
 `
 
-// Layer 2 & 3: Razor-thin primary photon ring (R..1.04R) + second photon echo ring (1.06R)
-// Brightest at the top (#FFF6E4) and fading softly toward the bottom, occluded behind front disc
+// Layer 2 & 3: Razor-sharp primary photon ring (1.0R..1.03R) + faint second echo ring
+// Rendered cleanly ABOVE the soft lensed halo glow (renderOrder=4) and BEHIND front accretion disc (renderOrder=5)
 const photonRingsFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
@@ -264,33 +264,33 @@ const photonRingsFragmentShader = /* glsl */ `
     // Quad spans [-1.35R .. +1.35R], normalized in units of R
     vec2 p = (vUv - vec2(0.5)) * 2.7;
     float r = length(p);
-    if (r < 0.97 || r > 1.24) discard;
+    if (r < 0.98 || r > 1.22) discard;
 
     float ang = atan(p.y, p.x);
     vec2 ringLoop = vec2(cos(ang - uTime * 0.28 * uSpinSpeed), sin(ang - uTime * 0.28 * uSpinSpeed));
-    float shimmer = 0.93 + 0.07 * noise2(ringLoop * 3.5 + vec2(uTime * 0.14));
+    float shimmer = 0.94 + 0.06 * noise2(ringLoop * 3.5 + vec2(uTime * 0.14));
 
-    // Circumferential asymmetry: brightest at top (+Y), fading softly toward bottom (-Y), stronger left/right Doppler
+    // Brightest at top (+Y), fading gently toward bottom (-Y), plus smooth left/right Doppler bias
     float sinTheta = p.y / max(r, 0.001);
-    float topBrightness = mix(0.28, 1.0, smoothstep(-0.82, 0.48, sinTheta));
-    float leftBias = mix(0.54, 1.38, smoothstep(-0.78, 0.78, -p.x / max(r, 0.001)));
+    float topBrightness = mix(0.36, 1.0, smoothstep(-0.85, 0.52, sinTheta));
+    float leftBias = mix(0.60, 1.42, smoothstep(-0.78, 0.78, -p.x / max(r, 0.001)));
 
-    // Layer 2: Primary Photon Ring spanning R -> 1.038R (1.5%-4% of R, peak centered at 1.018R)
-    float ring1 = exp(-pow((r - 1.018) / 0.014, 2.0));
-    float radialMix1 = smoothstep(0.996, 1.038, r);
-    vec3 warmWhite = vec3(1.0, 0.965, 0.894); // #FFF6E4
-    vec3 ringGold = vec3(1.0, 0.851, 0.541);  // #FFD98A
-    vec3 hdrRing1 = mix(warmWhite, ringGold, radialMix1) * (1.48 * uDiscBrightness);
+    // Layer 2: Razor-sharp Primary Photon Ring (1.00R -> 1.03R, peak at 1.012R)
+    float ring1 = exp(-pow((r - 1.012) / 0.011, 2.0));
+    float radialMix1 = smoothstep(0.998, 1.030, r);
+    vec3 warmWhite = vec3(1.0, 0.965, 0.894); // #FFF6E4 core
+    vec3 ringGold = vec3(1.0, 0.851, 0.541);  // #FFD98A edge
+    vec3 hdrRing1 = mix(warmWhite, ringGold, radialMix1) * (1.72 * uDiscBrightness);
 
-    // Layer 3: Second Photon Ring echo at 1.058R (~30% brightness, #FFE7B8)
-    float ring2 = exp(-pow((r - 1.058) / 0.010, 2.0)) * 0.30;
+    // Layer 3: Fainter second photon echo at 1.046R (~30% brightness, #FFE7B8)
+    float ring2 = exp(-pow((r - 1.046) / 0.008, 2.0)) * 0.30;
     vec3 ringEchoCol = vec3(1.0, 0.906, 0.722) * (1.15 * uDiscBrightness); // #FFE7B8
 
     vec3 combined = (hdrRing1 * ring1 + ringEchoCol * ring2) * topBrightness * leftBias;
     combined *= shimmer * (1.0 + uDrainProgress * 0.45);
     combined += uFlareColor * (ring1 + ring2) * uFlareIntensity * 1.4;
 
-    float alpha = clamp((ring1 * 0.96 + ring2 * 0.68) * topBrightness * uOpacity, 0.0, 1.0);
+    float alpha = clamp((ring1 * 0.98 + ring2 * 0.65) * topBrightness * uOpacity, 0.0, 1.0);
     if (alpha <= 0.004) discard;
 
     gl_FragColor = vec4(combined, alpha);
@@ -337,19 +337,20 @@ const accretionDiscFragmentShader = /* glsl */ `
     vec2 dir0 = vec2(cos(ang - twist0), sin(ang - twist0));
     vec2 dir1 = vec2(cos(ang - twist1), sin(ang - twist1));
 
-    // Radial factor (~2.0..2.6) vs low angular factor (~1.0..1.6) stretches eddies cleanly into orbital streaks
+    // Clearly visible broad orbital streaks (±15% modulation) without moiré
     float nBroad0 = fbm4(dir0 * 0.95 + vec2(r * 1.15, 1.5));
     float nBroad1 = fbm4(dir1 * 0.95 + vec2(r * 1.15, 1.5));
     float nBroad = mix(nBroad0, nBroad1, cycleBlend);
 
-    float nStreak0 = fbm4(dir0 * 1.55 + vec2(r * 2.25 + nBroad0 * 0.85, -nBroad0 * 0.55));
-    float nStreak1 = fbm4(dir1 * 1.55 + vec2(r * 2.25 + nBroad1 * 0.85, -nBroad1 * 0.55));
+    float nStreak0 = fbm4(dir0 * 1.65 + vec2(r * 2.45 + nBroad0 * 0.85, -nBroad0 * 0.55));
+    float nStreak1 = fbm4(dir1 * 1.65 + vec2(r * 2.45 + nBroad1 * 0.85, -nBroad1 * 0.55));
     float nStreak = mix(nStreak0, nStreak1, cycleBlend);
 
-    float streakMix = smoothstep(0.28, 0.74, nBroad * 0.42 + nStreak * 0.58);
-    float aaStreak = 1.0 - smoothstep(0.28, 0.84, fwRadius * 2.2);
-    // Modulate cleanly by ±18% (0.82 .. 1.18) with organic non-periodic breakup
-    float streakMod = mix(1.0, 0.82 + 0.36 * streakMix, aaStreak);
+    float nOrb = nBroad * 0.35 + nStreak * 0.65;
+    float streakMix = smoothstep(0.36, 0.64, nOrb);
+    float aaStreak = 1.0 - smoothstep(0.28, 0.86, fwRadius * 2.2);
+    // Modulate brightness cleanly by ±15% (0.85 .. 1.15) with crisp smooth lanes
+    float streakMod = mix(1.0, 0.85 + 0.30 * streakMix, aaStreak);
 
     // High-contrast 5-band radial gradient (1.0R -> 5.0R) with pure white shadow contact
     vec3 cWhiteHot    = vec3(1.0, 0.965, 0.894); // #FFF6E4 (1.0R -> 1.8R)
@@ -385,9 +386,12 @@ const accretionDiscFragmentShader = /* glsl */ `
     baseCol *= discEnergy * beamIntensity * uDiscBrightness * (1.0 + uDrainProgress * 0.35);
     baseCol += uFlareColor * uFlareIntensity * (0.35 + innerZone * 0.85);
 
-    // Clean ragged outer fade over last 25% (3.75R -> 5.00R)
-    float rRagged = r + (nBroad - 0.5) * 0.72 + (nStreak - 0.5) * 0.36;
-    float outerFade = (1.0 - smoothstep(3.65, 4.92, rRagged)) * (1.0 - smoothstep(4.30, 5.00, r));
+    // Ragged, wispy noise-perturbed outer tips (no plain smooth uniform oval fade)
+    float rRagged = r + (nBroad - 0.5) * 1.15 + (nStreak - 0.5) * 0.65;
+    float outerWispMask = mix(0.42, 1.0, smoothstep(0.32, 0.72, nOrb));
+    float outerFade = (1.0 - smoothstep(3.45, 4.92, rRagged))
+      * (1.0 - smoothstep(4.25, 5.00, r))
+      * mix(1.0, outerWispMask, smoothstep(3.35, 4.65, r));
     float innerFade = smoothstep(1.006, 1.030, rPhys);
     float verticalSoft = exp(-vLayer * vLayer * 1.45);
 
@@ -544,32 +548,32 @@ const emberPointsVertexShader = /* glsl */ `
 
   void main() {
     float life = fract(uTime * aSpeed * (1.0 + uDrainProgress * 0.8) + aSeed);
-    bool isOuterSpark = aSeed > 0.70;
+    bool isOuterTipSpark = aSeed > 0.52;
 
-    // Tightly confined sparks near disc plane (outer sparks drift briefly at 2.45R -> 2.85R and vanish fast)
-    float rNorm = isOuterSpark
-      ? mix(2.45, 2.85, pow(life, 0.72))
-      : mix(2.60, 1.02, pow(life, 0.82));
+    // Tiny crisp sparks drifting tightly along disc plane, concentrated near the ragged outer tips (2.25R -> 2.82R)
+    float rNorm = isOuterTipSpark
+      ? mix(2.25, 2.82, pow(life, 0.74))
+      : mix(2.45, 1.04, pow(life, 0.82));
     float rad = rNorm * uRadius;
 
-    float theta = isOuterSpark
-      ? aAngle0 + uTime * (0.20 + aSeed * 0.10) * uSpinSpeed + life * 0.35
+    float theta = isOuterTipSpark
+      ? aAngle0 + uTime * (0.18 + aSeed * 0.08) * uSpinSpeed + life * 0.30
       : aAngle0 + uTime * (0.38 + aSeed * 0.25) * uSpinSpeed + 6.5 * (1.0 / rNorm);
     vec3 pos = vec3(
       cos(theta) * rad,
       sin(theta) * rad,
-      aHeight * (1.0 - life * 0.75) * 0.028 * uRadius
+      aHeight * (1.0 - life * 0.75) * 0.020 * uRadius
     );
 
-    vHeat = isOuterSpark ? 0.12 : smoothstep(0.30, 0.92, life);
+    vHeat = isOuterTipSpark ? (0.18 + 0.45 * fract(aSeed * 7.3)) : smoothstep(0.30, 0.92, life);
     float spawnFade = smoothstep(0.0, 0.14, life);
-    float vanishFade = isOuterSpark ? (1.0 - smoothstep(0.55, 0.92, life)) : (1.0 - smoothstep(0.88, 1.0, life));
-    vAlpha = spawnFade * vanishFade * (isOuterSpark ? 0.78 : (0.50 + 0.40 * aSeed));
+    float vanishFade = isOuterTipSpark ? (1.0 - smoothstep(0.52, 0.90, life)) : (1.0 - smoothstep(0.88, 1.0, life));
+    vAlpha = spawnFade * vanishFade * (isOuterTipSpark ? 0.86 : (0.50 + 0.40 * aSeed));
 
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
     float distAtten = 22.0 / max(1.0, -mvPos.z);
-    gl_PointSize = clamp(aSize * (0.65 + vHeat * 0.25) * distAtten * uPixelRatio, 1.0, 4.4);
+    gl_PointSize = clamp(aSize * (0.55 + vHeat * 0.25) * distAtten * uPixelRatio, 1.0, 3.8);
   }
 `
 
@@ -918,11 +922,11 @@ export default function BlackHole() {
           />
         </mesh>
 
-        {/* Layer 2 & 3: Photon ring rendered BEFORE tilted front disc so front plasma overlaps cleanly */}
+        {/* Layer 2 & 3: Photon ring rendered ABOVE soft lensed halo (renderOrder=4) and BEHIND front disc (renderOrder=5) */}
         <mesh
           geometry={resources.photonRingsGeo}
           position={[0, 0, 0.015]}
-          renderOrder={3}
+          renderOrder={4}
         >
           <shaderMaterial
             ref={photonRingsMatRef}
@@ -937,8 +941,8 @@ export default function BlackHole() {
         </mesh>
       </group>
 
-      {/* Center-aligned ~78° Sleek Accretion Disc (~2.6 shadow-widths across) + ~56 Tight Sparks */}
-      <group rotation={[0, 0, DISC_ROLL_RAD]} position={[0, R * 0.08, 0]}>
+      {/* Centered ~78° Sleek Accretion Disc sharing exact (0,0,0) center with shadow + ~56 Tight Sparks */}
+      <group rotation={[0, 0, DISC_ROLL_RAD]} position={[0, 0, 0]}>
         <group rotation={[-DISC_TILT_RAD, 0, 0]} scale={[1, 0.74, 1]}>
           <mesh geometry={resources.discGeo} renderOrder={5}>
             <shaderMaterial
