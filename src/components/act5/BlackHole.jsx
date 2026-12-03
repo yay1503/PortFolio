@@ -11,9 +11,69 @@ import {
 // Base event horizon radius (18% of shorter viewport side at Stop 5, D = 18, fov = 45deg)
 export const R = 2.684
 
-const EMBER_COUNT = 180
-const DISC_TILT_RAD = THREE.MathUtils.degToRad(84.2)
+const EMBER_COUNT = 220
+const DISC_TILT_RAD = THREE.MathUtils.degToRad(73)
 const DISC_ROLL_RAD = THREE.MathUtils.degToRad(-7)
+
+// Builds a single-draw-call 5-layer volumetric tapered ring BufferGeometry
+function createTaperedDiscGeometry(innerR, outerR, thetaSegs, radialSegs) {
+  const layerVals = [-1.0, -0.5, 0.0, 0.5, 1.0]
+  const ringCols = thetaSegs + 1
+  const ringRows = radialSegs + 1
+  const vertsPerLayer = ringCols * ringRows
+  const trisPerLayer = thetaSegs * radialSegs * 2
+
+  const totalVerts = vertsPerLayer * layerVals.length
+  const totalIndices = trisPerLayer * 3 * layerVals.length
+
+  const positions = new Float32Array(totalVerts * 3)
+  const layers = new Float32Array(totalVerts)
+  const indices = new Uint32Array(totalIndices)
+
+  let vOffset = 0
+  let iOffset = 0
+
+  for (let l = 0; l < layerVals.length; l++) {
+    const layerVal = layerVals[l]
+    const baseVertex = l * vertsPerLayer
+
+    for (let ir = 0; ir <= radialSegs; ir++) {
+      const t = ir / radialSegs
+      const rad = THREE.MathUtils.lerp(innerR, outerR, t)
+      for (let it = 0; it <= thetaSegs; it++) {
+        const theta = (it / thetaSegs) * Math.PI * 2
+        positions[vOffset * 3] = Math.cos(theta) * rad
+        positions[vOffset * 3 + 1] = Math.sin(theta) * rad
+        positions[vOffset * 3 + 2] = 0
+        layers[vOffset] = layerVal
+        vOffset += 1
+      }
+    }
+
+    for (let ir = 0; ir < radialSegs; ir++) {
+      for (let it = 0; it < thetaSegs; it++) {
+        const a = baseVertex + ir * ringCols + it
+        const b = a + ringCols
+        const c = a + ringCols + 1
+        const d = a + 1
+
+        indices[iOffset++] = a
+        indices[iOffset++] = b
+        indices[iOffset++] = d
+        indices[iOffset++] = b
+        indices[iOffset++] = c
+        indices[iOffset++] = d
+      }
+    }
+  }
+
+  const geo = new THREE.BufferGeometry()
+  geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+  geo.setAttribute('aLayer', new THREE.BufferAttribute(layers, 1))
+  geo.setIndex(new THREE.BufferAttribute(indices, 1))
+  geo.computeBoundingSphere()
+  return geo
+}
 
 // Non-sine deterministic Dave Hoskins hashes & fBm for WebGL2 compatibility
 const GLSL_NOISE = /* glsl */ `
@@ -47,11 +107,21 @@ const GLSL_NOISE = /* glsl */ `
 `
 
 const discVertexShader = /* glsl */ `
+  uniform float uRadius;
+
+  attribute float aLayer;
+
   varying vec2 vLocalPos;
+  varying float vLayer;
 
   void main() {
     vLocalPos = position.xy;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    vLayer = aLayer;
+    float rNorm = length(position.xy) / uRadius;
+    // Volumetric radial thickness profile: ~0.15R tall near center tapering smoothly to ~0.03R at 5R
+    float halfThick = mix(0.075, 0.015, smoothstep(1.05, 4.95, rNorm)) * uRadius;
+    vec3 displaced = vec3(position.xy, position.z + aLayer * halfThick);
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(displaced, 1.0);
   }
 `
 
@@ -213,8 +283,9 @@ const photonRingsFragmentShader = /* glsl */ `
   }
 `
 
-// Layer 4, 5, 6: Tilted Accretion Disc (1.01R -> 4.05R) touching photon ring cleanly
-// Fewer wide fBm-wobbled bands + fwidth() derivative antialiasing (zero moiré) + wispy outer fade
+// Volumetric 5-Band Tilted Accretion Disc (1.01R -> 5.0R)
+// Pure white-hot contact at photon ring -> #FFF6E4 -> #FFD98A -> #FF9A1F -> #E8590C -> #8A1F0A -> 0
+// Broad differential noise streaks (±20% variation, zero moiré via fwidth), ragged last-25% outer fade
 const accretionDiscFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
@@ -226,6 +297,7 @@ const accretionDiscFragmentShader = /* glsl */ `
   uniform float uDrainProgress;
 
   varying vec2 vLocalPos;
+  varying float vLayer;
 
   ${GLSL_NOISE}
 
@@ -233,96 +305,74 @@ const accretionDiscFragmentShader = /* glsl */ `
     float r = length(vLocalPos) / uRadius;
     float ang = atan(vLocalPos.y, vLocalPos.x);
 
-    // Uniform fwidth() derivative outside conditional discard for WebGL2 quad safety
+    // Uniform fwidth() outside conditional discards for clean WebGL2 quad derivatives
     float fwRadius = fwidth(r);
-    if (uOpacity <= 0.004 || r < 1.008 || r > 4.08) discard;
+    if (uOpacity <= 0.004 || r < 1.006 || r > 5.02) discard;
 
-    // Bounded two-phase cyclic flow: inner gas moves faster than outer without ever winding into vinyl rings
-    float kepler = 1.0 / pow(max(r, 1.02), 1.18);
-    float flowClock = uTime * 0.13 * uSpinSpeed * (1.0 + uDrainProgress * 0.75);
+    // Bounded differential Keplerian rotation: inner gas moves noticeably faster than outer without winding up
+    float kepler = 1.0 / pow(max(r, 1.02), 1.15);
+    float flowClock = uTime * 0.12 * uSpinSpeed * (1.0 + uDrainProgress * 0.75);
     float ph0 = fract(flowClock);
     float ph1 = fract(flowClock + 0.5);
     float cycleBlend = abs(ph0 * 2.0 - 1.0);
 
-    float twist0 = ph0 * (0.65 + 1.15 * kepler);
-    float twist1 = ph1 * (0.65 + 1.15 * kepler);
+    float twist0 = ph0 * (0.55 + 1.25 * kepler);
+    float twist1 = ph1 * (0.55 + 1.25 * kepler);
     vec2 dir0 = vec2(cos(ang - twist0), sin(ang - twist0));
     vec2 dir1 = vec2(cos(ang - twist1), sin(ang - twist1));
 
-    // Multi-octave organic fBm perturbations so bands wobble, break up, and vary smoothly
-    float nMacro0 = fbm4(dir0 * 1.15 + vec2(r * 0.36, 1.4));
-    float nMacro1 = fbm4(dir1 * 1.15 + vec2(r * 0.36, 1.4));
-    float nMacro = mix(nMacro0, nMacro1, cycleBlend);
+    // Gentle, broad multi-octave fBm streaks (±20% brightness variation, zero high-frequency moiré)
+    float nBroad0 = fbm4(dir0 * 0.92 + vec2(r * 0.28, 1.5));
+    float nBroad1 = fbm4(dir1 * 0.92 + vec2(r * 0.28, 1.5));
+    float nBroad = mix(nBroad0, nBroad1, cycleBlend);
 
-    float nWobble0 = fbm4(dir0 * 2.05 + vec2(r * 0.52 + nMacro0 * 1.45, -nMacro0 * 0.8));
-    float nWobble1 = fbm4(dir1 * 2.05 + vec2(r * 0.52 + nMacro1 * 1.45, -nMacro1 * 0.8));
-    float nStreaks = mix(nWobble0, nWobble1, cycleBlend);
+    float nStreak0 = fbm4(dir0 * 1.62 + vec2(r * 0.36 + nBroad0 * 1.15, -nBroad0 * 0.65));
+    float nStreak1 = fbm4(dir1 * 1.62 + vec2(r * 0.36 + nBroad1 * 1.15, -nBroad1 * 0.65));
+    float nStreak = mix(nStreak0, nStreak1, cycleBlend);
 
-    // Fewer, wider perturbed radial gas bands with fwidth() antialiasing on foreshortened edges
-    float bandFreq = 2.65;
-    float perturbedPhase = r * bandFreq + (nMacro - 0.5) * 3.1 + (nStreaks - 0.5) * 1.5;
-    float rawBand = 0.5 + 0.5 * sin(perturbedPhase);
-    float aaBandContrast = 1.0 - smoothstep(0.32, 0.88, fwRadius * bandFreq);
-    float wideBand = mix(0.68, 0.50 + 0.50 * smoothstep(0.12, 0.88, rawBand), aaBandContrast);
+    // Remap fbm4 cluster (~0.32..0.70) to true ±20% (0.80..1.20) broad smooth gas streaks (zero moiré)
+    float streakMix = smoothstep(0.30, 0.72, nBroad * 0.55 + nStreak * 0.45);
+    float aaStreak = 1.0 - smoothstep(0.22, 0.68, fwRadius * 1.8);
+    float broadMod = mix(1.0, 0.80 + 0.40 * streakMix, aaStreak);
 
-    // Fine inner gas shimmer filtered out cleanly where screen-space radial width compresses
-    float fineRaw = smoothstep(0.22, 0.84, mix(
-      fbm4(dir0 * 2.8 + vec2(r * 0.60 + nWobble0 * 0.9, 0.3)),
-      fbm4(dir1 * 2.8 + vec2(r * 0.60 + nWobble1 * 0.9, 0.3)),
-      cycleBlend
-    ));
-    float aaFine = 1.0 - smoothstep(0.24, 0.68, fwRadius * 2.4);
-    float fineStreaks = mix(0.62, fineRaw, aaFine);
+    // Smooth 5-band gradient starting almost pure white right at shadow/photon ring edge (1.01R -> 5.0R)
+    vec3 cPureContact = vec3(1.0, 0.992, 0.976); // Pure white contact where disc meets shadow
+    vec3 cWhiteHot    = vec3(1.0, 0.965, 0.894); // #FFF6E4 (1.1R -> 1.5R)
+    vec3 cPaleGold    = vec3(1.0, 0.851, 0.541); // #FFD98A (1.5R -> 2.2R)
+    vec3 cAmber       = vec3(1.0, 0.604, 0.122); // #FF9A1F (2.2R -> 3.2R)
+    vec3 cBurntOrange = vec3(0.910, 0.349, 0.047); // #E8590C (3.2R -> 4.2R)
+    vec3 cDeepRed     = vec3(0.541, 0.122, 0.039); // #8A1F0A (4.2R -> 5.0R)
 
-    // Layer 4: Inner Disc (1.01R -> 1.55R) white-hot HDR streaks pushing past 1.22 Bloom threshold
-    float wInner = smoothstep(1.010, 1.040, r) * (1.0 - smoothstep(1.38, 1.68, r));
-    vec3 innerBlueWhite = vec3(0.918, 0.965, 1.0); // #EAF6FF
-    vec3 innerPaleGold = vec3(1.0, 0.914, 0.690);  // #FFE9B0
-    vec3 colInner = mix(innerBlueWhite, innerPaleGold, smoothstep(1.04, 1.56, r))
-      * (0.98 + 0.56 * fineStreaks);
+    vec3 baseCol = mix(cPureContact, cWhiteHot, smoothstep(1.01, 1.18, r));
+    baseCol = mix(baseCol, cPaleGold, smoothstep(1.38, 1.95, r));
+    baseCol = mix(baseCol, cAmber, smoothstep(2.00, 2.85, r));
+    baseCol = mix(baseCol, cBurntOrange, smoothstep(2.95, 3.85, r));
+    baseCol = mix(baseCol, cDeepRed, smoothstep(3.92, 4.78, r));
 
-    // Layer 5: Main Disc (1.6R -> 3.0R) stays cleanly below Bloom threshold for crisp outer detail
-    float wMain = smoothstep(1.36, 1.70, r) * (1.0 - smoothstep(2.72, 3.18, r));
-    vec3 mainGold = vec3(1.0, 0.761, 0.290);    // #FFC24A
-    vec3 mainAmber = vec3(1.0, 0.604, 0.122);   // #FF9A1F
-    vec3 mainBurnt = vec3(0.910, 0.349, 0.047); // #E8590C
-    float tMain = smoothstep(1.55, 3.05, r);
-    vec3 colMain = mix(mainGold, mainAmber, smoothstep(0.0, 0.52, tMain));
-    colMain = mix(colMain, mainBurnt, smoothstep(0.45, 1.0, tMain));
-    colMain *= wideBand * (0.58 + 0.36 * nStreaks);
+    // Apply ±20% broad gas streak variation
+    baseCol *= broadMod;
 
-    // Layer 6: Outer Disc (2.9R -> 4.0R) ragged noise-driven wispy dissolving gas (#8A1F0A -> #3B0D12 -> 0)
-    float outerErosion = smoothstep(0.26, 0.80, nMacro * 0.58 + nStreaks * 0.42);
-    float outerEdgePerturb = r + (nMacro - 0.5) * 1.15 + (nStreaks - 0.5) * 0.55;
-    float wOuter = smoothstep(2.65, 3.05, r) * (1.0 - smoothstep(2.95, 4.00, outerEdgePerturb));
-    vec3 outerDeepRed = vec3(0.541, 0.122, 0.039); // #8A1F0A
-    vec3 outerMaroon = vec3(0.231, 0.051, 0.071);  // #3B0D12
-    vec3 colOuter = mix(outerDeepRed, outerMaroon, smoothstep(2.95, 4.00, r)) * (0.52 + 0.78 * outerErosion) * wideBand;
-
-    float wSum = max(0.0001, wInner + wMain + wOuter);
-    vec3 baseCol = (colInner * wInner + colMain * wMain + colOuter * wOuter) / wSum;
-
-    // Strong Relativistic Doppler Beaming: approaching left (-X) brighter/whiter-blue, receding right (+X) dimmer/redder
+    // Relativistic Doppler asymmetry: approaching left brighter, receding right deeper/dimmer
     float doppler = clamp(-vLocalPos.x / max(r * uRadius, 0.001), -1.0, 1.0);
-    float leftApproach = smoothstep(-0.08, 0.90, doppler);
-    float rightRecede = smoothstep(-0.08, 0.90, -doppler);
+    float leftApproach = smoothstep(-0.10, 0.90, doppler);
+    float rightRecede = smoothstep(-0.10, 0.90, -doppler);
 
-    vec3 dopplerWhiteBlue = mix(vec3(1.0, 0.945, 0.816), vec3(0.918, 0.965, 1.0), 0.42); // #FFF1D0 / #EAF6FF
-    vec3 dopplerRed = vec3(0.722, 0.227, 0.039); // #B83A0A
+    baseCol = mix(baseCol, max(baseCol, cWhiteHot), leftApproach * 0.24 * (1.0 - smoothstep(2.5, 4.5, r)));
+    float beamIntensity = mix(1.0, 1.24, leftApproach) * mix(1.0, 0.42, rightRecede);
 
-    float streakHighlights = mix(fineStreaks, nStreaks, smoothstep(1.15, 2.7, r));
-    baseCol = mix(baseCol, max(baseCol, dopplerWhiteBlue), leftApproach * (0.24 + 0.32 * streakHighlights));
-    baseCol = mix(baseCol, dopplerRed * 0.88, rightRecede * 0.80);
+    // Selective HDR boost strictly on the white-hot inner edge (1.01R -> 1.50R) so outer disc stays crisp
+    float innerHdr = smoothstep(1.52, 1.01, r);
+    baseCol *= (0.78 + innerHdr * 0.66) * beamIntensity * uDiscBrightness * (1.0 + uDrainProgress * 0.35);
+    baseCol += uFlareColor * uFlareIntensity * (0.35 + innerHdr * 0.85);
 
-    float beamIntensity = mix(1.0, 1.28, leftApproach) * mix(1.0, 0.25, rightRecede);
-    baseCol *= beamIntensity * uDiscBrightness * (1.0 + uDrainProgress * 0.35);
-    baseCol += uFlareColor * uFlareIntensity * (wInner * 1.15 + wMain * 0.65);
+    // Soft ragged outer fade over last 25% (3.75R -> 5.00R) so zero sharp pointed tips remain
+    float rRagged = r + (nBroad - 0.5) * 0.88 + (nStreak - 0.5) * 0.44;
+    float outerFade = (1.0 - smoothstep(3.65, 4.92, rRagged)) * (1.0 - smoothstep(4.30, 5.00, r));
+    float innerFade = smoothstep(1.008, 1.032, r);
+    float verticalSoft = exp(-vLayer * vLayer * 1.65);
 
-    // Solid core opacity in 1.02..2.85R so front crossing completely occludes shadow/photon ring behind it
-    float frontDiscOpacity = wInner * (0.95 + 0.05 * fineStreaks)
-      + wMain * (0.96 + 0.04 * wideBand)
-      + wOuter * outerErosion * 0.76;
-    float alpha = clamp(frontDiscOpacity * mix(0.80, 1.0, leftApproach) * uOpacity, 0.0, 1.0);
+    float coreOpacity = mix(0.92, 0.99, smoothstep(3.2, 1.1, r));
+    float alpha = clamp(innerFade * outerFade * coreOpacity * verticalSoft * uOpacity, 0.0, 1.0);
     if (alpha <= 0.004) discard;
 
     gl_FragColor = vec4(baseCol, alpha);
@@ -469,28 +519,36 @@ const emberPointsVertexShader = /* glsl */ `
 
   void main() {
     float life = fract(uTime * aSpeed * (1.0 + uDrainProgress * 0.8) + aSeed);
-    // Spiral from 5.0R accelerating inward toward photon ring R
-    float rNorm = mix(5.0, 1.01, pow(life, 0.82));
+    bool isOuterHaloEmber = aSeed > 0.66;
+
+    // Outer scattered embers drift gently just beyond the ragged outer edge (4.45R -> 5.65R)
+    float rNorm = isOuterHaloEmber
+      ? mix(4.45, 5.65, pow(life, 0.72))
+      : mix(4.85, 1.01, pow(life, 0.82));
     float rad = rNorm * uRadius;
 
-    // Increasing angular velocity inward + differential twist
-    float theta = aAngle0 + uTime * (0.35 + aSeed * 0.25) * uSpinSpeed + 9.2 * (1.0 / rNorm);
+    // Increasing angular velocity inward + gentle outer orbital drift
+    float theta = isOuterHaloEmber
+      ? aAngle0 + uTime * (0.14 + aSeed * 0.08) * uSpinSpeed + life * 0.45
+      : aAngle0 + uTime * (0.35 + aSeed * 0.25) * uSpinSpeed + 9.2 * (1.0 / rNorm);
+    float vertSpan = isOuterHaloEmber ? 0.045 : 0.15;
     vec3 pos = vec3(
       cos(theta) * rad,
       sin(theta) * rad,
-      aHeight * (1.0 - life * 0.85) * 0.16 * uRadius
+      aHeight * (1.0 - life * 0.65) * vertSpan * uRadius
     );
 
-    vHeat = smoothstep(0.25, 0.92, life);
-    // Fade in softly at 5R edge, vanish cleanly before hitting R (1.02R -> 1.0R)
-    float spawnFade = smoothstep(0.0, 0.10, life);
-    float vanishFade = 1.0 - smoothstep(0.91, 1.0, life);
-    vAlpha = spawnFade * vanishFade * (0.55 + 0.45 * aSeed);
+    vHeat = isOuterHaloEmber ? 0.08 : smoothstep(0.25, 0.92, life);
+    // Outer embers fade in and out smoothly as they drift beyond the rim
+    float spawnFade = smoothstep(0.0, 0.16, life);
+    float vanishFade = isOuterHaloEmber ? (1.0 - smoothstep(0.68, 1.0, life)) : (1.0 - smoothstep(0.91, 1.0, life));
+    vAlpha = spawnFade * vanishFade * (isOuterHaloEmber ? 0.88 : (0.55 + 0.45 * aSeed));
 
     vec4 mvPos = modelViewMatrix * vec4(pos, 1.0);
     gl_Position = projectionMatrix * mvPos;
     float distAtten = 22.0 / max(1.0, -mvPos.z);
-    gl_PointSize = clamp(aSize * (1.0 + vHeat * 0.35) * distAtten * uPixelRatio, 1.5, 11.0);
+    float outerSizeBoost = isOuterHaloEmber ? 1.32 : 1.0;
+    gl_PointSize = clamp(aSize * outerSizeBoost * (1.0 + vHeat * 0.35) * distAtten * uPixelRatio, 1.5, 12.0);
   }
 `
 
@@ -543,8 +601,8 @@ export default function BlackHole() {
     const lensedArchGeo = new THREE.PlaneGeometry(R * 5.6, R * 5.6)
     // Layer 2 & 3: Camera-facing quad covering up to 1.35R cleanly
     const photonRingsGeo = new THREE.PlaneGeometry(R * 2.7, R * 2.7)
-    // Layer 4, 5, 6: Tilted accretion disc geometry touching photon ring cleanly (1.01R -> 4.05R)
-    const discGeo = new THREE.RingGeometry(1.01 * R, 4.05 * R, 128, 3)
+    // Volumetric tapered accretion disc geometry touching photon ring cleanly (1.01R -> 5.0R)
+    const discGeo = createTaperedDiscGeometry(1.01 * R, 5.0 * R, 128, 6)
     // Gravitational star-bending quad covering 1.04R -> 3.45R behind shadow & disc
     const lensedStarsGeo = new THREE.PlaneGeometry(R * 7.2, R * 7.2)
     // Layer 7: Tight warm orange halo clamped around the disc (5.3R)
@@ -579,8 +637,8 @@ export default function BlackHole() {
     embersGeo.setAttribute('aSpeed', new THREE.BufferAttribute(speeds, 1))
     embersGeo.setAttribute('aHeight', new THREE.BufferAttribute(heights, 1))
     embersGeo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1))
-    // Keep frustum bounding sphere generous so rotated GPU embers never frustum-cull prematurely
-    embersGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), R * 6.0)
+    // Keep frustum bounding sphere generous so rotated & outer GPU embers never frustum-cull prematurely
+    embersGeo.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0, 0), R * 6.5)
 
     const flareColorInit = new THREE.Color('#38bdf8')
 
@@ -855,10 +913,10 @@ export default function BlackHole() {
         </mesh>
       </group>
 
-      {/* Tilted 75° Accretion Disc (Layers 4, 5, 6) + 180 Inward-Spiraling Embers */}
-      {/* -DISC_TILT_RAD brings front rim lower-front (+Z) so the top lensed arch rises clearly above */}
+      {/* Tilted 73° Volumetric Accretion Disc (1.01R -> 5.0R) + 220 Inner & Outer Drifting Embers */}
+      {/* Y scale 0.48 balances perspective magnification so ellipse reads at ~14%-17% height-to-width ratio */}
       <group rotation={[0, 0, DISC_ROLL_RAD]}>
-        <group rotation={[-DISC_TILT_RAD, 0, 0]}>
+        <group rotation={[-DISC_TILT_RAD, 0, 0]} scale={[1, 0.48, 1]}>
           <mesh geometry={resources.discGeo} renderOrder={5}>
             <shaderMaterial
               ref={discMatRef}
