@@ -12,7 +12,7 @@ import {
 export const R = 2.684
 
 const EMBER_COUNT = 180
-const DISC_TILT_RAD = THREE.MathUtils.degToRad(75)
+const DISC_TILT_RAD = THREE.MathUtils.degToRad(84.2)
 const DISC_ROLL_RAD = THREE.MathUtils.degToRad(-7)
 
 // Non-sine deterministic Dave Hoskins hashes & fBm for WebGL2 compatibility
@@ -64,8 +64,8 @@ const planeVertexShader = /* glsl */ `
   }
 `
 
-// Layer 1b: Thin narrow Lensed Accretion Arch tightly hugging the top & bottom of #000000 shadow
-// Shares the same turbulent streak character as the main disc with strong left/right Doppler shift
+// Layer 1b: Continuous Relativistic Lensed Accretion Arches (Top dominant + Bottom thinner/dimmer)
+// Wraps 360deg smoothly around the shadow and flares horizontally into the main disc wings (no helmet cut)
 const lensedArchFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
@@ -80,30 +80,53 @@ const lensedArchFragmentShader = /* glsl */ `
   ${GLSL_NOISE}
 
   void main() {
-    if (uOpacity <= 0.004) discard;
-
     // Quad spans [-2.8R .. +2.8R], normalized in units of R
     vec2 p = (vUv - vec2(0.5)) * 5.6;
     float r = length(p);
-    if (r < 0.98 || r > 1.48) discard;
+    float ang = atan(p.y, p.x);
 
-    // Top arch is dominant and narrow (1.00R -> 1.24R); bottom arch is thinner & dimmer (1.00R -> 1.13R)
-    float isTop = smoothstep(-0.08, 0.14, p.y);
+    // Uniform fwidth outside any conditional discard for clean WebGL2 derivatives
+    float fwR = fwidth(r);
+    if (uOpacity <= 0.004 || r < 0.99 || r > 2.25) discard;
+
+    // Smooth top/bottom dominance: upper arch brighter & thicker, lower arch thinner & dimmer
+    float isTop = smoothstep(-0.18, 0.22, p.y);
     float absY = abs(p.y) / max(r, 0.001);
-    float poleWeight = smoothstep(0.05, 0.42, absY);
 
-    float outerR = mix(1.13, 1.24, isTop);
-    float innerEdge = smoothstep(0.99, 1.02, r);
-    float outerEdge = 1.0 - smoothstep(mix(1.03, 1.08, isTop), outerR, r);
+    // Smooth concave funnel flare toward horizontal equator (0 deg & 180 deg) blending seamlessly into disc wings
+    float eqBlend = pow(1.0 - smoothstep(0.0, 0.88, absY), 1.35);
+    float topOuterR = mix(1.23, 1.92, eqBlend);
+    float botOuterR = mix(1.12, 1.72, eqBlend);
+    float outerR = mix(botOuterR, topOuterR, isTop);
+
+    // Bounded cyclic advection sharing exact streak character as main disc (no infinite spiral wind-up)
+    float flowClock = uTime * 0.14 * uSpinSpeed * (1.0 + uDrainProgress * 0.65);
+    float ph0 = fract(flowClock);
+    float ph1 = fract(flowClock + 0.5);
+    float blend = abs(ph0 * 2.0 - 1.0);
+    float dirSign = sign(p.y + 0.0001);
+    float shear0 = ph0 * 0.75 * dirSign;
+    float shear1 = ph1 * 0.75 * dirSign;
+
+    vec2 fDir0 = vec2(cos(ang - shear0), sin(ang - shear0));
+    vec2 fDir1 = vec2(cos(ang - shear1), sin(ang - shear1));
+
+    float nWob0 = fbm4(fDir0 * 1.45 + vec2(r * 0.55, 1.2));
+    float nWob1 = fbm4(fDir1 * 1.45 + vec2(r * 0.55, 1.2));
+    float nWobble = mix(nWob0, nWob1, blend);
+
+    float bandCoord = r * 5.2 + nWobble * 2.2;
+    float nStr0 = fbm4(fDir0 * 2.35 + vec2(r * 0.85 + nWob0 * 1.1, nWob0));
+    float nStr1 = fbm4(fDir1 * 2.35 + vec2(r * 0.85 + nWob1 * 1.1, nWob1));
+    float fStreak = mix(nStr0, nStr1, blend);
+    float aaStreak = 1.0 - smoothstep(0.05, 0.16, fwR * 5.2);
+    float streaks = mix(0.55, smoothstep(0.24, 0.84, fStreak) * (0.78 + 0.22 * sin(bandCoord)), aaStreak);
+
+    float innerEdge = smoothstep(0.995, 1.018, r);
+    float outerSoft = mix(1.035, 1.085, isTop) + eqBlend * 0.25 + (nWobble - 0.5) * 0.04;
+    float outerEdge = 1.0 - smoothstep(outerSoft, outerR + (nWobble - 0.5) * 0.06, r);
     float archBand = innerEdge * outerEdge;
     if (archBand <= 0.004) discard;
-
-    // Smooth circumferential streaks matching the main disc (zero blotchy cloudy patches)
-    float ang = atan(p.y, p.x);
-    float swirlPhase = uTime * (1.75 * uSpinSpeed * (1.0 + uDrainProgress * 0.7));
-    vec2 flowDir = vec2(cos(ang - swirlPhase * sign(p.y + 0.001)), sin(ang - swirlPhase));
-    float fStreak = fbm4(flowDir * 3.8 + vec2((r - 1.0) * 6.5, uTime * 0.06));
-    float streaks = smoothstep(0.24, 0.84, fStreak);
 
     // Strong Doppler asymmetry matching the main disc
     float doppler = clamp(-p.x / max(r, 0.001), -1.0, 1.0);
@@ -115,16 +138,21 @@ const lensedArchFragmentShader = /* glsl */ `
     vec3 archWhite = vec3(1.0, 0.945, 0.816);   // #FFF1D0
     vec3 archRed = vec3(0.722, 0.227, 0.039);   // #B83A0A
 
-    vec3 baseCol = mix(archGold, archAmber, smoothstep(1.02, outerR * 0.95, r));
-    baseCol = mix(baseCol, archWhite, leftApproach * 0.62);
-    baseCol = mix(baseCol, archRed, rightRecede * 0.75);
+    vec3 baseCol = mix(archGold, archAmber, smoothstep(1.02, outerR * 0.92, r));
+    baseCol = mix(baseCol, archWhite, leftApproach * 0.58);
+    baseCol = mix(baseCol, archRed, rightRecede * 0.76);
 
-    float dopplerPower = mix(1.0, 1.65, leftApproach) * mix(1.0, 0.30, rightRecede);
-    float topVsBottom = mix(0.26, 1.32, isTop);
-    vec3 col = baseCol * topVsBottom * dopplerPower * (0.68 + 0.62 * streaks) * uDiscBrightness;
+    // Lower arc dimmer (~38% of top brightness) while equatorial wings merge cleanly into disc intensity
+    float dopplerPower = mix(1.0, 1.55, leftApproach) * mix(1.0, 0.30, rightRecede);
+    float arcWeight = mix(0.46, 1.24, isTop);
+    arcWeight = mix(arcWeight, 0.95, eqBlend * 0.65);
+
+    vec3 col = baseCol * arcWeight * dopplerPower * (0.64 + 0.62 * streaks) * uDiscBrightness;
     col += uFlareColor * uFlareIntensity * archBand * 1.1;
 
-    float alpha = clamp(archBand * poleWeight * mix(0.45, 0.94, isTop) * (0.65 + 0.35 * streaks) * uOpacity, 0.0, 1.0);
+    float alphaScale = mix(0.56, 0.94, isTop);
+    alphaScale = mix(alphaScale, 0.85, eqBlend * 0.75);
+    float alpha = clamp(archBand * alphaScale * uOpacity, 0.0, 1.0);
     if (alpha <= 0.004) discard;
 
     gl_FragColor = vec4(col, alpha);
@@ -185,8 +213,8 @@ const photonRingsFragmentShader = /* glsl */ `
   }
 `
 
-// Layer 4, 5, 6: Tilted 75° Accretion Disc (1.2R -> 5.0R)
-// Soft fBm bands (zero moiré), wispy ragged outer edge, strong Doppler left/right contrast
+// Layer 4, 5, 6: Tilted Accretion Disc (1.01R -> 4.05R) touching photon ring cleanly
+// Fewer wide fBm-wobbled bands + fwidth() derivative antialiasing (zero moiré) + wispy outer fade
 const accretionDiscFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
@@ -202,48 +230,74 @@ const accretionDiscFragmentShader = /* glsl */ `
   ${GLSL_NOISE}
 
   void main() {
-    if (uOpacity <= 0.004) discard;
-
     float r = length(vLocalPos) / uRadius;
-    if (r < 1.18 || r > 4.48) discard;
-
     float ang = atan(vLocalPos.y, vLocalPos.x);
 
-    // Differential Keplerian rotation: inner gas rotates markedly faster than outer gas
-    float omega = (2.6 / pow(max(r, 1.05), 1.38)) * uSpinSpeed * (1.0 + uDrainProgress * 0.85);
-    float aRot = ang - uTime * omega;
-    vec2 rotDir = vec2(cos(aRot), sin(aRot));
+    // Uniform fwidth() derivative outside conditional discard for WebGL2 quad safety
+    float fwRadius = fwidth(r);
+    if (uOpacity <= 0.004 || r < 1.008 || r > 4.08) discard;
 
-    // Organic non-periodic fBm filaments (zero sin() concentric moiré or foreshortened stippling)
-    float nMacro = fbm4(rotDir * 1.35 + vec2(r * 0.42, -uTime * 0.05));
-    float nStreaks = fbm4(rotDir * 2.40 + vec2(r * 0.62 + nMacro * 1.35, nMacro * 0.85));
-    float fineStreaks = smoothstep(0.26, 0.82, fbm4(rotDir * 3.10 + vec2(r * 0.52 + nStreaks * 0.85, 0.0)));
-    float organicWave = 0.74 + 0.42 * fbm4(rotDir * 1.15 + vec2(r * 0.34 + nMacro * 1.1, -nStreaks * 0.5));
+    // Bounded two-phase cyclic flow: inner gas moves faster than outer without ever winding into vinyl rings
+    float kepler = 1.0 / pow(max(r, 1.02), 1.18);
+    float flowClock = uTime * 0.13 * uSpinSpeed * (1.0 + uDrainProgress * 0.75);
+    float ph0 = fract(flowClock);
+    float ph1 = fract(flowClock + 0.5);
+    float cycleBlend = abs(ph0 * 2.0 - 1.0);
 
-    // Layer 4: Inner Disc (1.2R -> 1.8R) fastest fine bright streaks (#EAF6FF -> #FFE9B0)
-    float wInner = smoothstep(1.18, 1.32, r) * (1.0 - smoothstep(1.62, 1.92, r));
+    float twist0 = ph0 * (0.65 + 1.15 * kepler);
+    float twist1 = ph1 * (0.65 + 1.15 * kepler);
+    vec2 dir0 = vec2(cos(ang - twist0), sin(ang - twist0));
+    vec2 dir1 = vec2(cos(ang - twist1), sin(ang - twist1));
+
+    // Multi-octave organic fBm perturbations so bands wobble, break up, and vary smoothly
+    float nMacro0 = fbm4(dir0 * 1.15 + vec2(r * 0.36, 1.4));
+    float nMacro1 = fbm4(dir1 * 1.15 + vec2(r * 0.36, 1.4));
+    float nMacro = mix(nMacro0, nMacro1, cycleBlend);
+
+    float nWobble0 = fbm4(dir0 * 2.05 + vec2(r * 0.52 + nMacro0 * 1.45, -nMacro0 * 0.8));
+    float nWobble1 = fbm4(dir1 * 2.05 + vec2(r * 0.52 + nMacro1 * 1.45, -nMacro1 * 0.8));
+    float nStreaks = mix(nWobble0, nWobble1, cycleBlend);
+
+    // Fewer, wider perturbed radial gas bands with fwidth() antialiasing on foreshortened edges
+    float bandFreq = 2.65;
+    float perturbedPhase = r * bandFreq + (nMacro - 0.5) * 3.1 + (nStreaks - 0.5) * 1.5;
+    float rawBand = 0.5 + 0.5 * sin(perturbedPhase);
+    float aaBandContrast = 1.0 - smoothstep(0.32, 0.88, fwRadius * bandFreq);
+    float wideBand = mix(0.68, 0.50 + 0.50 * smoothstep(0.12, 0.88, rawBand), aaBandContrast);
+
+    // Fine inner gas shimmer filtered out cleanly where screen-space radial width compresses
+    float fineRaw = smoothstep(0.22, 0.84, mix(
+      fbm4(dir0 * 2.8 + vec2(r * 0.60 + nWobble0 * 0.9, 0.3)),
+      fbm4(dir1 * 2.8 + vec2(r * 0.60 + nWobble1 * 0.9, 0.3)),
+      cycleBlend
+    ));
+    float aaFine = 1.0 - smoothstep(0.24, 0.68, fwRadius * 2.4);
+    float fineStreaks = mix(0.62, fineRaw, aaFine);
+
+    // Layer 4: Inner Disc starting cleanly at 1.01R..1.03R right against photon ring (zero dark gap!)
+    float wInner = smoothstep(1.010, 1.042, r) * (1.0 - smoothstep(1.52, 1.86, r));
     vec3 innerBlueWhite = vec3(0.918, 0.965, 1.0); // #EAF6FF
     vec3 innerPaleGold = vec3(1.0, 0.914, 0.690);  // #FFE9B0
-    vec3 colInner = mix(innerBlueWhite, innerPaleGold, smoothstep(1.24, 1.80, r))
-      * (0.76 + 0.58 * fineStreaks);
+    vec3 colInner = mix(innerBlueWhite, innerPaleGold, smoothstep(1.05, 1.72, r))
+      * (0.78 + 0.52 * fineStreaks);
 
-    // Layer 5: Main Disc (1.8R -> 3.2R) thick glowing body (#FFC24A -> #FF9A1F -> #E8590C)
-    float wMain = smoothstep(1.60, 1.92, r) * (1.0 - smoothstep(2.92, 3.38, r));
+    // Layer 5: Main Disc (1.7R -> 3.0R) thick glowing body (#FFC24A -> #FF9A1F -> #E8590C)
+    float wMain = smoothstep(1.48, 1.84, r) * (1.0 - smoothstep(2.72, 3.18, r));
     vec3 mainGold = vec3(1.0, 0.761, 0.290);    // #FFC24A
     vec3 mainAmber = vec3(1.0, 0.604, 0.122);   // #FF9A1F
     vec3 mainBurnt = vec3(0.910, 0.349, 0.047); // #E8590C
-    float tMain = smoothstep(1.80, 3.20, r);
+    float tMain = smoothstep(1.65, 3.05, r);
     vec3 colMain = mix(mainGold, mainAmber, smoothstep(0.0, 0.52, tMain));
     colMain = mix(colMain, mainBurnt, smoothstep(0.45, 1.0, tMain));
-    colMain *= (0.64 + 0.56 * nStreaks) * organicWave;
+    colMain *= wideBand * (0.72 + 0.48 * nStreaks);
 
-    // Layer 6: Outer Disc (3.0R -> 4.35R) ragged wispy dissolving gas (#8A1F0A -> #3B0D12 -> 0)
-    float outerErosion = smoothstep(0.28, 0.78, nMacro * 0.55 + nStreaks * 0.45);
+    // Layer 6: Outer Disc (2.9R -> 4.0R) ragged noise-driven wispy dissolving gas (#8A1F0A -> #3B0D12 -> 0)
+    float outerErosion = smoothstep(0.26, 0.80, nMacro * 0.58 + nStreaks * 0.42);
     float outerEdgePerturb = r + (nMacro - 0.5) * 1.15 + (nStreaks - 0.5) * 0.55;
-    float wOuter = smoothstep(2.75, 3.20, r) * (1.0 - smoothstep(3.15, 4.35, outerEdgePerturb));
+    float wOuter = smoothstep(2.65, 3.05, r) * (1.0 - smoothstep(2.95, 4.00, outerEdgePerturb));
     vec3 outerDeepRed = vec3(0.541, 0.122, 0.039); // #8A1F0A
     vec3 outerMaroon = vec3(0.231, 0.051, 0.071);  // #3B0D12
-    vec3 colOuter = mix(outerDeepRed, outerMaroon, smoothstep(3.20, 4.75, r)) * (0.56 + 0.72 * outerErosion);
+    vec3 colOuter = mix(outerDeepRed, outerMaroon, smoothstep(2.95, 4.00, r)) * (0.52 + 0.78 * outerErosion) * wideBand;
 
     float wSum = max(0.0001, wInner + wMain + wOuter);
     vec3 baseCol = (colInner * wInner + colMain * wMain + colOuter * wOuter) / wSum;
@@ -256,19 +310,19 @@ const accretionDiscFragmentShader = /* glsl */ `
     vec3 dopplerWhiteBlue = mix(vec3(1.0, 0.945, 0.816), vec3(0.918, 0.965, 1.0), 0.42); // #FFF1D0 / #EAF6FF
     vec3 dopplerRed = vec3(0.722, 0.227, 0.039); // #B83A0A
 
-    float streakHighlights = mix(fineStreaks, nStreaks, smoothstep(1.3, 2.8, r));
-    baseCol = mix(baseCol, max(baseCol, dopplerWhiteBlue), leftApproach * (0.34 + 0.36 * streakHighlights));
+    float streakHighlights = mix(fineStreaks, nStreaks, smoothstep(1.15, 2.7, r));
+    baseCol = mix(baseCol, max(baseCol, dopplerWhiteBlue), leftApproach * (0.24 + 0.32 * streakHighlights));
     baseCol = mix(baseCol, dopplerRed * 0.88, rightRecede * 0.80);
 
-    float beamIntensity = mix(1.0, 1.42, leftApproach) * mix(1.0, 0.25, rightRecede);
+    float beamIntensity = mix(1.0, 1.28, leftApproach) * mix(1.0, 0.25, rightRecede);
     baseCol *= beamIntensity * uDiscBrightness * (1.0 + uDrainProgress * 0.35);
     baseCol += uFlareColor * uFlareIntensity * (wInner * 1.15 + wMain * 0.65);
 
-    // Solid core opacity in 1.25..2.9R so front crossing completely occludes shadow/photon ring behind it
+    // Solid core opacity in 1.02..2.85R so front crossing completely occludes shadow/photon ring behind it
     float frontDiscOpacity = wInner * (0.95 + 0.05 * fineStreaks)
-      + wMain * (0.96 + 0.04 * organicWave)
-      + wOuter * outerErosion * 0.80;
-    float alpha = clamp(frontDiscOpacity * mix(0.78, 1.0, leftApproach) * uOpacity, 0.0, 1.0);
+      + wMain * (0.96 + 0.04 * wideBand)
+      + wOuter * outerErosion * 0.76;
+    float alpha = clamp(frontDiscOpacity * mix(0.80, 1.0, leftApproach) * uOpacity, 0.0, 1.0);
     if (alpha <= 0.004) discard;
 
     gl_FragColor = vec4(baseCol, alpha);
@@ -308,18 +362,18 @@ const lensedStarsFragmentShader = /* glsl */ `
           float starU = (rawA + 0.14 + 0.72 * jitter.x) / nAngCells;
           float starR = (cellR + 0.16 + 0.68 * jitter.y) / nRadCells;
 
-          // Tangent arc length scaled at observed radius, keeping radial width razor-crisp
+          // Delicate razor-thin radial stroke stretched smoothly along tangent arc near the horizon
           float dR = rSrc - starR;
           float dAng = (starU - uAng) * 6.2831853 * max(rObs, 1.0);
-          float d = length(vec2(dR / 0.013, dAng / (0.014 * arcStretch)));
-          float glow = exp(-d * d * 3.1);
+          float d = length(vec2(dR / 0.0078, dAng / (0.011 * arcStretch)));
+          float glow = exp(-d * d * 2.9);
 
-          float twinkle = 0.85 + 0.15 * sin(uTime * (1.2 + jitter.x * 1.6) + jitter.y * 6.28);
-          float bright = (0.48 + 0.78 * rnd.y) * twinkle;
+          float twinkle = 0.86 + 0.14 * sin(uTime * (1.1 + jitter.x * 1.4) + jitter.y * 6.28);
+          float bright = (0.42 + 0.68 * rnd.y) * twinkle;
 
           vec3 starCol = mix(vec3(0.945, 0.961, 0.976), vec3(0.729, 0.902, 0.992), jitter.x);
           starCol = mix(starCol, vec3(0.220, 0.741, 0.973), smoothstep(0.65, 0.95, rnd.y));
-          starCol = mix(starCol, vec3(0.769, 0.710, 0.992), smoothstep(0.78, 0.98, jitter.y) * 0.65);
+          starCol = mix(starCol, vec3(0.769, 0.710, 0.992), smoothstep(0.78, 0.98, jitter.y) * 0.60);
 
           acc = max(acc, starCol * glow * bright);
         }
@@ -334,21 +388,20 @@ const lensedStarsFragmentShader = /* glsl */ `
     // Quad spans [-3.6R .. +3.6R]
     vec2 p = (vUv - vec2(0.5)) * 7.2;
     float r = length(p);
-    if (r <= 1.03 || r >= 3.45) discard;
+    if (r <= 1.03 || r >= 3.35) discard;
 
-    // Smooth entry/exit across 1.1R -> 3.2R Einstein ring zone
-    float zoneMask = smoothstep(1.04, 1.14, r) * (1.0 - smoothstep(2.85, 3.40, r));
+    // Smooth entry/exit across 1.08R -> 3.2R Einstein zone (no confetti clutter)
+    float zoneMask = smoothstep(1.04, 1.12, r) * (1.0 - smoothstep(2.65, 3.30, r));
     if (zoneMask <= 0.004) discard;
 
-    // Radial 1 / r gravitational deflection + smooth curved tangential stretch
-    float rSrc = r - (0.68 / max(r, 1.08)) * smoothstep(1.03, 1.25, r);
+    // Radial 1 / r deflection + fewer, longer delicate curved arcs close to the shadow returning to crisp points
+    float rSrc = r - (0.62 / max(r, 1.08)) * smoothstep(1.03, 1.24, r);
     float ang = atan(p.y, p.x);
-    float arcStretch = 1.0 + 5.2 * pow(smoothstep(3.25, 1.10, r), 1.28);
+    float arcStretch = 1.0 + 13.5 * pow(smoothstep(2.95, 1.08, r), 1.85);
 
     vec3 stars = vec3(0.0);
-    stars = max(stars, starArcOctave(ang, r, rSrc, 20.0, 3.2, arcStretch, 0.72, 1.3));
-    stars = max(stars, starArcOctave(ang, r, rSrc, 31.0, 4.8, arcStretch * 0.95, 0.76, 4.7));
-    stars = max(stars, starArcOctave(ang, r, rSrc, 44.0, 6.9, arcStretch * 0.90, 0.80, 9.1));
+    stars = max(stars, starArcOctave(ang, r, rSrc, 11.0, 2.5, arcStretch, 0.66, 1.9));
+    stars = max(stars, starArcOctave(ang, r, rSrc, 17.0, 3.6, arcStretch * 0.92, 0.73, 5.4));
 
     vec3 col = stars * zoneMask * uOpacity;
     float alpha = clamp(max(col.r, max(col.g, col.b)), 0.0, 1.0);
@@ -490,8 +543,8 @@ export default function BlackHole() {
     const lensedArchGeo = new THREE.PlaneGeometry(R * 5.6, R * 5.6)
     // Layer 2 & 3: Camera-facing quad covering up to 1.35R cleanly
     const photonRingsGeo = new THREE.PlaneGeometry(R * 2.7, R * 2.7)
-    // Layer 4, 5, 6: Tilted accretion disc geometry (1.16R -> 4.45R)
-    const discGeo = new THREE.RingGeometry(1.16 * R, 4.45 * R, 128, 2)
+    // Layer 4, 5, 6: Tilted accretion disc geometry touching photon ring cleanly (1.01R -> 4.05R)
+    const discGeo = new THREE.RingGeometry(1.01 * R, 4.05 * R, 128, 3)
     // Gravitational star-bending quad covering 1.04R -> 3.45R behind shadow & disc
     const lensedStarsGeo = new THREE.PlaneGeometry(R * 7.2, R * 7.2)
     // Layer 7: Tight warm orange halo clamped around the disc (5.3R)
@@ -765,6 +818,7 @@ export default function BlackHole() {
             fragmentShader={lensedArchFragmentShader}
             transparent
             depthWrite={false}
+            blending={THREE.AdditiveBlending}
             toneMapped={false}
           />
         </mesh>

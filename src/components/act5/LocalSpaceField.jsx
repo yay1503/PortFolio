@@ -209,9 +209,9 @@ export default function LocalSpaceField() {
           -196 - rand() * 78,
         )
       } else {
-        // Rich cluster strictly behind Stop 5's Black Hole lensing cone (1.1R -> 3.5R) so Einstein arcs pop cleanly
+        // Outer pinpoint stars smoothly transitioning outward past the curved Einstein zone (> 2.3R)
         const theta = rand() * Math.PI * 2
-        const rad = 3.0 + Math.sqrt(rand()) * 14.5
+        const rad = 6.2 + Math.sqrt(rand()) * 13.5
         candidate.set(
           58.0 + Math.cos(theta) * rad,
           7.2 + Math.sin(theta) * rad,
