@@ -47,7 +47,7 @@ export default function TopNav() {
           : '-translate-y-1.5 opacity-0'
       }`}
     >
-      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-y-2 px-5 pt-[max(1rem,env(safe-area-inset-top))] pb-2 sm:px-9 sm:pt-[max(1.5rem,env(safe-area-inset-top))] sm:pb-3">
+      <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-y-2 px-5 pt-[max(1.25rem,env(safe-area-inset-top))] pb-2 sm:px-8 sm:pt-[max(1.25rem,env(safe-area-inset-top))] sm:pb-3">
         {/* Left: Editorial name wordmark */}
         <button
           type="button"

@@ -142,10 +142,10 @@ const lensedArchFragmentShader = /* glsl */ `
     baseCol = mix(baseCol, archWhite, leftApproach * 0.58);
     baseCol = mix(baseCol, archRed, rightRecede * 0.76);
 
-    // Lower arc dimmer (~38% of top brightness) while equatorial wings merge cleanly into disc intensity
-    float dopplerPower = mix(1.0, 1.55, leftApproach) * mix(1.0, 0.30, rightRecede);
-    float arcWeight = mix(0.46, 1.24, isTop);
-    arcWeight = mix(arcWeight, 0.95, eqBlend * 0.65);
+    // Lower arc dimmer (< bloom threshold) while top lensed arc pushes cleanly past 1.22 HDR bloom
+    float dopplerPower = mix(1.0, 1.48, leftApproach) * mix(1.0, 0.30, rightRecede);
+    float arcWeight = mix(0.40, 1.32, isTop);
+    arcWeight = mix(arcWeight, 0.85, eqBlend * 0.68);
 
     vec3 col = baseCol * arcWeight * dopplerPower * (0.64 + 0.62 * streaks) * uDiscBrightness;
     col += uFlareColor * uFlareIntensity * archBand * 1.1;
@@ -274,22 +274,22 @@ const accretionDiscFragmentShader = /* glsl */ `
     float aaFine = 1.0 - smoothstep(0.24, 0.68, fwRadius * 2.4);
     float fineStreaks = mix(0.62, fineRaw, aaFine);
 
-    // Layer 4: Inner Disc starting cleanly at 1.01R..1.03R right against photon ring (zero dark gap!)
-    float wInner = smoothstep(1.010, 1.042, r) * (1.0 - smoothstep(1.52, 1.86, r));
+    // Layer 4: Inner Disc (1.01R -> 1.55R) white-hot HDR streaks pushing past 1.22 Bloom threshold
+    float wInner = smoothstep(1.010, 1.040, r) * (1.0 - smoothstep(1.38, 1.68, r));
     vec3 innerBlueWhite = vec3(0.918, 0.965, 1.0); // #EAF6FF
     vec3 innerPaleGold = vec3(1.0, 0.914, 0.690);  // #FFE9B0
-    vec3 colInner = mix(innerBlueWhite, innerPaleGold, smoothstep(1.05, 1.72, r))
-      * (0.78 + 0.52 * fineStreaks);
+    vec3 colInner = mix(innerBlueWhite, innerPaleGold, smoothstep(1.04, 1.56, r))
+      * (0.98 + 0.56 * fineStreaks);
 
-    // Layer 5: Main Disc (1.7R -> 3.0R) thick glowing body (#FFC24A -> #FF9A1F -> #E8590C)
-    float wMain = smoothstep(1.48, 1.84, r) * (1.0 - smoothstep(2.72, 3.18, r));
+    // Layer 5: Main Disc (1.6R -> 3.0R) stays cleanly below Bloom threshold for crisp outer detail
+    float wMain = smoothstep(1.36, 1.70, r) * (1.0 - smoothstep(2.72, 3.18, r));
     vec3 mainGold = vec3(1.0, 0.761, 0.290);    // #FFC24A
     vec3 mainAmber = vec3(1.0, 0.604, 0.122);   // #FF9A1F
     vec3 mainBurnt = vec3(0.910, 0.349, 0.047); // #E8590C
-    float tMain = smoothstep(1.65, 3.05, r);
+    float tMain = smoothstep(1.55, 3.05, r);
     vec3 colMain = mix(mainGold, mainAmber, smoothstep(0.0, 0.52, tMain));
     colMain = mix(colMain, mainBurnt, smoothstep(0.45, 1.0, tMain));
-    colMain *= wideBand * (0.72 + 0.48 * nStreaks);
+    colMain *= wideBand * (0.58 + 0.36 * nStreaks);
 
     // Layer 6: Outer Disc (2.9R -> 4.0R) ragged noise-driven wispy dissolving gas (#8A1F0A -> #3B0D12 -> 0)
     float outerErosion = smoothstep(0.26, 0.80, nMacro * 0.58 + nStreaks * 0.42);

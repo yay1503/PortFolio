@@ -5,6 +5,7 @@ import {
   ChromaticAberration,
   EffectComposer,
   LensDistortion,
+  Noise,
   Vignette,
 } from '@react-three/postprocessing'
 import * as THREE from 'three'
@@ -119,10 +120,10 @@ function PostEffects() {
       <GravitationalLensing />
       <Bloom
         mipmapBlur
-        luminanceThreshold={1.18}
-        luminanceSmoothing={0.2}
-        intensity={0.82}
-        radius={0.42}
+        luminanceThreshold={1.22}
+        luminanceSmoothing={0.12}
+        intensity={0.76}
+        radius={0.36}
       />
       <LensDistortion
         ref={lensRef}
@@ -136,6 +137,7 @@ function PostEffects() {
         modulationOffset={0.18}
         offset={[0.0003, 0.0003]}
       />
+      <Noise opacity={0.025} premultiply />
       <Vignette ref={vignetteRef} offset={0.45} darkness={0.32} />
     </EffectComposer>
   )

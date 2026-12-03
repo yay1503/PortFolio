@@ -79,13 +79,13 @@ export function createFlightCurves() {
   const rightSweepCam = new THREE.CubicBezierCurve3(
     eduStop.cameraPos.clone(),
     new THREE.Vector3(eduStop.cameraPos.x + 29, THREE.MathUtils.lerp(eduStop.cameraPos.y, contactStop.cameraPos.y, 0.35), eduStop.cameraPos.z + 2.5),
-    new THREE.Vector3(contactStop.cameraPos.x - 16, THREE.MathUtils.lerp(eduStop.cameraPos.y, contactStop.cameraPos.y, 0.68), contactStop.cameraPos.z + 11.0),
+    new THREE.Vector3(contactStop.cameraPos.x - 14, THREE.MathUtils.lerp(eduStop.cameraPos.y, contactStop.cameraPos.y, 0.68), contactStop.cameraPos.z + 11.0),
     contactStop.cameraPos.clone(),
   )
   const rightSweepLook = new THREE.CubicBezierCurve3(
     eduStop.lookAt.clone(),
     new THREE.Vector3(THREE.MathUtils.lerp(eduStop.lookAt.x, contactStop.lookAt.x, 0.38), THREE.MathUtils.lerp(eduStop.lookAt.y, contactStop.lookAt.y, 0.35), eduStop.lookAt.z - 4.0),
-    new THREE.Vector3(THREE.MathUtils.lerp(eduStop.lookAt.x, contactStop.lookAt.x, 0.72), THREE.MathUtils.lerp(eduStop.lookAt.y, contactStop.lookAt.y, 0.68), contactStop.lookAt.z + 12.0),
+    new THREE.Vector3(contactStop.lookAt.x - 14, THREE.MathUtils.lerp(eduStop.lookAt.y, contactStop.lookAt.y, 0.68), contactStop.lookAt.z + 12.0),
     contactStop.lookAt.clone(),
   )
 
