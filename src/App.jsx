@@ -120,10 +120,10 @@ function PostEffects() {
       <GravitationalLensing />
       <Bloom
         mipmapBlur
-        luminanceThreshold={1.22}
-        luminanceSmoothing={0.12}
-        intensity={0.76}
-        radius={0.36}
+        luminanceThreshold={0.72}
+        luminanceSmoothing={0.22}
+        intensity={0.9}
+        radius={0.38}
       />
       <LensDistortion
         ref={lensRef}

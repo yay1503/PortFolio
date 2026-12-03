@@ -8,8 +8,8 @@ import {
 import { createFlightCurves } from './flightPath'
 
 const BASE_CORRIDOR_STARS = 4600
-const STOP5_BACKDROP_STARS = 2400
-const STOP5_LENS_FIELD_STARS = 650
+const STOP5_BACKDROP_STARS = 1350
+const STOP5_LENS_FIELD_STARS = 220
 const LOCAL_STAR_COUNT = BASE_CORRIDOR_STARS + STOP5_BACKDROP_STARS + STOP5_LENS_FIELD_STARS
 
 function createSeededRandom(seed) {
