@@ -1,11 +1,13 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
+import { STOP_BY_ID } from '../../config/flightStops'
 import {
   journeyTimelineRef,
+  plungeProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
-import { createFlightCurves } from './flightPath'
+import { createSeededRandom } from './flightPath'
 
 const BASE_CORRIDOR_STARS = 4600
 const STOP5_BACKDROP_STARS = 1350
@@ -26,6 +28,8 @@ const localStarVertexShader = /* glsl */ `
   uniform float uTime;
   uniform float uPixelRatio;
   uniform float uFade;
+  uniform float uPlungeProgress;
+  uniform vec3 uBlackHolePos;
 
   attribute vec3 aColor;
   attribute float aSize;
@@ -38,7 +42,17 @@ const localStarVertexShader = /* glsl */ `
   varying float vAlpha;
 
   void main() {
-    vec4 mvPosition = modelViewMatrix * vec4(position, 1.0);
+    vec3 starPos = position;
+    float pullT = smoothstep(0.08, 0.35, uPlungeProgress);
+    if (pullT > 0.001) {
+      vec3 fromHole = starPos - uBlackHolePos;
+      float radialDist = length(fromHole);
+      float outerMask = smoothstep(8.0, 95.0, radialDist);
+      float compress = mix(1.0, 0.62, pullT * outerMask);
+      starPos = uBlackHolePos + fromHole * compress;
+    }
+
+    vec4 mvPosition = modelViewMatrix * vec4(starPos, 1.0);
     float depth = max(-mvPosition.z, 1.0);
 
     float twinkle = 1.0 + aTwinkle * sin(uTime * (1.8 + aTwinkle * 1.2) + aPhase);
@@ -46,7 +60,7 @@ const localStarVertexShader = /* glsl */ `
     float distFade = 1.0 - smoothstep(145.0, 290.0, depth);
 
     vColor = aColor;
-    vBrightness = aBrightness * twinkle;
+    vBrightness = aBrightness * twinkle * (1.0 + pullT * 0.25);
     vAlpha = uFade * distFade;
 
     float ptSize = (aSize * 138.0 * uPixelRatio) / depth;
@@ -283,6 +297,8 @@ export default function LocalSpaceField() {
       uTime: { value: 0 },
       uPixelRatio: { value: Math.min(gl.getPixelRatio(), 1.5) },
       uFade: { value: 0 },
+      uPlungeProgress: { value: 0 },
+      uBlackHolePos: { value: STOP_BY_ID.contact.sectionPos.clone() },
     }),
     [gl],
   )
@@ -333,6 +349,8 @@ export default function LocalSpaceField() {
       starMatRef.current.uniforms.uTime.value = time
       starMatRef.current.uniforms.uPixelRatio.value = pr
       starMatRef.current.uniforms.uFade.value = fade
+      starMatRef.current.uniforms.uPlungeProgress.value =
+        act >= 5 ? plungeProgressRef.current : 0
     }
 
     for (let i = 0; i < wispMatRefs.current.length; i++) {

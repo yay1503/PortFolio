@@ -5,6 +5,7 @@ import {
   activityFocusTargetRef,
   educationFocusTargetRef,
   educationMissionRef,
+  plungeProgressRef,
   scrollProgressRef,
   skillsFocusTargetRef,
   usePortfolioStore,
@@ -13,17 +14,23 @@ import {
   createFlightCurves,
   FLIGHT_STOPS,
   SECTION_IDS,
+  STOP_BY_ID,
 } from '../../config/flightStops'
 
 const BASE_FOV = 45
+const WHIRLPOOL_FOV = 110
+const PLUNGE_SCROLL_SPAN = 1.0
+const MAX_SCROLL = 1.0 + PLUNGE_SCROLL_SPAN
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
+const CAMERA_Z_AXIS = new THREE.Vector3(0, 0, -1)
 const CAM_POS_SCRATCH = new THREE.Vector3()
 const LOOK_AT_SCRATCH = new THREE.Vector3()
 const FORWARD_SCRATCH = new THREE.Vector3()
 const RIGHT_SCRATCH = new THREE.Vector3()
 const UP_SCRATCH = new THREE.Vector3()
 const SCRATCH_MATRIX = new THREE.Matrix4()
+const ROLL_QUAT_SCRATCH = new THREE.Quaternion()
 const ZERO_VEC = new THREE.Vector3(0, 0, 0)
 
 export default function FlightController() {
@@ -33,6 +40,20 @@ export default function FlightController() {
   )
 
   const { cameraCurve, lookCurve } = useMemo(() => createFlightCurves(), [])
+  const plungeCamCurve = useMemo(() => {
+    const contactCam = STOP_BY_ID.contact.cameraPos
+    return new THREE.CatmullRomCurve3(
+      [
+        contactCam.clone(),
+        new THREE.Vector3(59.2, 7.8, -166.2),
+        new THREE.Vector3(58.6, 11.4, -172.0),
+        new THREE.Vector3(58.5, 13.5, -178.0),
+      ],
+      false,
+      'centripetal',
+      0.5,
+    )
+  }, [])
 
   const scrollTargetRef = useRef(0)
   const scrollCurrentRef = useRef(0)
@@ -48,6 +69,7 @@ export default function FlightController() {
     scrollTargetRef.current = 0
     scrollCurrentRef.current = 0
     scrollProgressRef.current = 0
+    plungeProgressRef.current = 0
     lastSectionIdxRef.current = 0
 
     cameraCurve.getPoint(0, CAM_POS_SCRATCH)
@@ -57,10 +79,14 @@ export default function FlightController() {
     camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
   }, [camera, cameraCurve, lookCurve])
 
-  // Sync TopNav section jump clicks into target scroll ref
+  // Sync TopNav section jump clicks & horizon trigger into target scroll ref
   useEffect(() => {
     if (targetScrollProgress === null) return
-    scrollTargetRef.current = THREE.MathUtils.clamp(targetScrollProgress, 0, 1)
+    scrollTargetRef.current = THREE.MathUtils.clamp(
+      targetScrollProgress,
+      0,
+      MAX_SCROLL,
+    )
     usePortfolioStore.getState().setTargetScrollProgress(null)
   }, [targetScrollProgress])
 
@@ -84,7 +110,7 @@ export default function FlightController() {
       const next = THREE.MathUtils.clamp(
         scrollTargetRef.current + clampedDelta * 0.00048,
         0,
-        1,
+        MAX_SCROLL,
       )
       scrollTargetRef.current = next
     }
@@ -104,7 +130,7 @@ export default function FlightController() {
       scrollTargetRef.current = THREE.MathUtils.clamp(
         scrollTargetRef.current + deltaY * 0.0014,
         0,
-        1,
+        MAX_SCROLL,
       )
     }
 
@@ -126,7 +152,7 @@ export default function FlightController() {
       scrollTargetRef.current = THREE.MathUtils.clamp(
         scrollTargetRef.current + step,
         0,
-        1,
+        MAX_SCROLL,
       )
     }
 
@@ -160,23 +186,35 @@ export default function FlightController() {
     // Pause camera flight updates when a project modal is open
     if (selectedPlanet !== null) return
 
-    // Explicitly restore base FOV (45) whenever Act 5 is active and not diving
-    if (act === 5 && Math.abs(camera.fov - BASE_FOV) > 0.01) {
-      camera.fov = THREE.MathUtils.damp(camera.fov, BASE_FOV, 7, dt)
-      if (Math.abs(camera.fov - BASE_FOV) <= 0.01) {
-        camera.fov = BASE_FOV
-      }
-      camera.updateProjectionMatrix()
-    }
-
     scrollCurrentRef.current = THREE.MathUtils.damp(
       scrollCurrentRef.current,
       scrollTargetRef.current,
       3.8,
       dt,
     )
-    const u = THREE.MathUtils.clamp(scrollCurrentRef.current, 0, 1)
+    const rawU = THREE.MathUtils.clamp(scrollCurrentRef.current, 0, MAX_SCROLL)
+    const u = Math.min(1, rawU)
+    const p = THREE.MathUtils.clamp((rawU - 1.0) / PLUNGE_SCROLL_SPAN, 0, 1)
     scrollProgressRef.current = u
+    plungeProgressRef.current = p
+
+    const whirlT = THREE.MathUtils.smoothstep(p, 0.10, 0.35)
+
+    // Smoothly widen FOV (45 -> 110) during Whirlpool Approach, restoring 45 on exit
+    if (act === 5) {
+      const targetFov =
+        p > 0 ? BASE_FOV + (WHIRLPOOL_FOV - BASE_FOV) * whirlT : BASE_FOV
+      const nextFov =
+        p > 0
+          ? targetFov
+          : Math.abs(camera.fov - BASE_FOV) <= 0.01
+            ? BASE_FOV
+            : THREE.MathUtils.damp(camera.fov, BASE_FOV, 7, dt)
+      if (Math.abs(camera.fov - nextFov) > 0.01) {
+        camera.fov = nextFov
+        camera.updateProjectionMatrix()
+      }
+    }
 
     const skillsT = FLIGHT_STOPS[1].t
     const activityT = FLIGHT_STOPS[3].t
@@ -216,9 +254,22 @@ export default function FlightController() {
       usePortfolioStore.getState().setActiveSection(SECTION_IDS[nearestIdx])
     }
 
-    // Uniform curve sampling guarantees t = 0.0, 0.2, 0.4, 0.6, 0.8, 1.0 hits exact stop coordinates
-    cameraCurve.getPoint(u, CAM_POS_SCRATCH)
-    lookCurve.getPoint(u, LOOK_AT_SCRATCH)
+    // Uniform curve sampling guarantees t = 0.0, 0.2, 0.4, 0.6, 0.8, 1.0 hits exact stop coordinates;
+    // past Stop 5 (p > 0), dive over the tilted accretion disc looking down into the whirlpool.
+    if (p > 0.0001) {
+      const diveCurveT = THREE.MathUtils.clamp(p / 0.35, 0, 1)
+      plungeCamCurve.getPointAt(diveCurveT, CAM_POS_SCRATCH)
+
+      const centerBlend = THREE.MathUtils.smoothstep(p, 0.0, 0.10)
+      LOOK_AT_SCRATCH.lerpVectors(
+        STOP_BY_ID.contact.lookAt,
+        STOP_BY_ID.contact.sectionPos,
+        centerBlend,
+      )
+    } else {
+      cameraCurve.getPoint(u, CAM_POS_SCRATCH)
+      lookCurve.getPoint(u, LOOK_AT_SCRATCH)
+    }
 
     // Smoothly apply local camera offsets for Skills, Activity, or Education without corrupting global stops
     const isSkillsFocus =
@@ -283,16 +334,17 @@ export default function FlightController() {
     CAM_POS_SCRATCH.add(focusCamOffsetRef.current)
     LOOK_AT_SCRATCH.add(focusLookOffsetRef.current)
 
-    // Subtle weighty pointer parallax along camera basis
+    // Subtle weighty pointer parallax along camera basis (fades out across Commitment 0.0 -> 0.10)
+    const parallaxWeight = p > 0 ? 1 - THREE.MathUtils.smoothstep(p, 0.0, 0.10) : 1
     parallaxXRef.current = THREE.MathUtils.damp(
       parallaxXRef.current,
-      state.pointer.x * 0.28,
+      state.pointer.x * 0.28 * parallaxWeight,
       3.2,
       dt,
     )
     parallaxYRef.current = THREE.MathUtils.damp(
       parallaxYRef.current,
-      state.pointer.y * 0.18,
+      state.pointer.y * 0.18 * parallaxWeight,
       3.2,
       dt,
     )
@@ -304,9 +356,30 @@ export default function FlightController() {
     CAM_POS_SCRATCH.addScaledVector(RIGHT_SCRATCH, parallaxXRef.current)
     CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, parallaxYRef.current)
 
+    // Faint high-frequency gravitational micro-shake during Whirlpool Approach (0.10 -> 0.35)
+    if (whirlT > 0.005) {
+      const elapsed = state.clock.elapsedTime
+      const shakeAmp = 0.022 * Math.pow(whirlT, 1.35)
+      const shakeX =
+        (Math.sin(elapsed * 37.3) * 0.6 + Math.cos(elapsed * 61.9) * 0.4) *
+        shakeAmp
+      const shakeY =
+        (Math.cos(elapsed * 43.1) * 0.6 + Math.sin(elapsed * 71.7) * 0.4) *
+        shakeAmp
+      CAM_POS_SCRATCH.addScaledVector(RIGHT_SCRATCH, shakeX)
+      CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, shakeY)
+    }
+
     camera.position.copy(CAM_POS_SCRATCH)
     SCRATCH_MATRIX.lookAt(camera.position, LOOK_AT_SCRATCH, UP_VECTOR)
     camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
+
+    // Slow growing camera roll (0 -> ~18 deg) across Whirlpool Approach (0.10 -> 0.35)
+    if (whirlT > 0.0001) {
+      const rollRad = THREE.MathUtils.degToRad(18) * whirlT
+      ROLL_QUAT_SCRATCH.setFromAxisAngle(CAMERA_Z_AXIS, rollRad)
+      camera.quaternion.multiply(ROLL_QUAT_SCRATCH)
+    }
   })
 
   return null

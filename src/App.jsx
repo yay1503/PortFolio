@@ -41,6 +41,7 @@ import TopNav from './components/ui/TopNav'
 import {
   journeyTimelineRef,
   liveHoldProgressRef,
+  plungeProgressRef,
   supernovaTimelineRef,
   usePortfolioStore,
 } from './store/usePortfolioStore'
@@ -87,6 +88,15 @@ function PostEffects() {
       } else {
         targetIntensity = 0
       }
+      intensityRef.current = THREE.MathUtils.damp(
+        intensityRef.current,
+        targetIntensity,
+        10,
+        dt,
+      )
+    } else if (activeAct === 5) {
+      const whirlT = THREE.MathUtils.smoothstep(plungeProgressRef.current, 0.10, 0.35)
+      targetIntensity = whirlT * 0.88
       intensityRef.current = THREE.MathUtils.damp(
         intensityRef.current,
         targetIntensity,

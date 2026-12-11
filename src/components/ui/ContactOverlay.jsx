@@ -3,6 +3,7 @@ import { portfolioData } from '../../data/portfolioData'
 import {
   blackHoleScreenRef,
   blackHoleUniformsRef,
+  plungeProgressRef,
   scrollProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
@@ -21,11 +22,14 @@ export default function ContactOverlay() {
   const setTargetScrollProgress = usePortfolioStore(
     (state) => state.setTargetScrollProgress,
   )
+  const startPlunge = usePortfolioStore((state) => state.startPlunge)
 
   const [entered, setEntered] = useState(false)
   const [copied, setCopied] = useState(false)
 
   const panelRef = useRef(null)
+  const plungeWrapRef = useRef(null)
+  const plungeBtnRef = useRef(null)
   const emailBeaconRef = useRef(null)
   const githubSatelliteRef = useRef(null)
   const beamSvgRef = useRef(null)
@@ -100,14 +104,41 @@ export default function ContactOverlay() {
       const dt = Math.min((now - lastTs) / 1000, 0.1)
       lastTs = now
       const u = scrollProgressRef.current
+      const p = plungeProgressRef.current
+      const commitT = p <= 0.001 ? 0 : Math.min(1, p / 0.10)
+      const commitEase = commitT * commitT * (3 - 2 * commitT)
 
-      // Smoothly reveal Contact UI as camera sweeps into Stop 5 (0.88 -> 0.96)
+      const revealFade =
+        u <= 0.88 ? 0 : Math.max(0, Math.min(1, (u - 0.88) / 0.08))
+
+      // Smoothly reveal at Stop 5 (0.88 -> 0.96) and dim/slide away during Commitment (0.0 -> 0.10)
       if (panelRef.current) {
-        const fade =
-          u <= 0.88 ? 0 : Math.max(0, Math.min(1, (u - 0.88) / 0.08))
-        const slideY = (1 - fade) * 16
-        panelRef.current.style.opacity = String(fade)
+        const fade = revealFade * (1 - commitEase)
+        const slideY = (1 - revealFade) * 16 + commitEase * 24
+        panelRef.current.style.opacity = fade.toFixed(3)
         panelRef.current.style.transform = `translate3d(0, ${slideY.toFixed(2)}px, 0)`
+      }
+
+      if (plungeWrapRef.current) {
+        const promptFade = revealFade * (1 - Math.min(1, p / 0.06))
+        plungeWrapRef.current.style.opacity = promptFade.toFixed(3)
+        plungeWrapRef.current.style.transform = `translate3d(0, ${(Math.min(1, p / 0.08) * 14).toFixed(2)}px, 0)`
+      }
+
+      const restInteractive = isContactActive && u >= 0.88 && commitEase < 0.45
+      if (emailBeaconRef.current) {
+        emailBeaconRef.current.style.pointerEvents = restInteractive ? 'auto' : 'none'
+      }
+      if (githubSatelliteRef.current) {
+        githubSatelliteRef.current.style.pointerEvents = restInteractive ? 'auto' : 'none'
+      }
+      if (plungeBtnRef.current) {
+        plungeBtnRef.current.style.pointerEvents =
+          isContactActive && u >= 0.88 && p <= 0.02 ? 'auto' : 'none'
+      }
+      if (!restInteractive && hoveredChannelRef.current) {
+        hoveredChannelRef.current = null
+        blackHoleUniformsRef.current.discBrightness = 1.0
       }
 
       // Continuous violet dot orbiting the GitHub Satellite perimeter
@@ -124,7 +155,8 @@ export default function ContactOverlay() {
       // Hover Light Beam connecting hovered channel rim to live Black Hole center
       const hovered = hoveredChannelRef.current
       const bh = blackHoleScreenRef.current
-      const targetBeamOp = hovered && bh.visible && u >= 0.88 ? 1 : 0
+      const targetBeamOp =
+        hovered && bh.visible && u >= 0.88 && commitEase < 0.45 ? 1 : 0
       beamOpacityRef.current +=
         (targetBeamOp - beamOpacityRef.current) * Math.min(1, dt * 12)
 
@@ -172,7 +204,7 @@ export default function ContactOverlay() {
 
     rafId = requestAnimationFrame(tick)
     return () => cancelAnimationFrame(rafId)
-  }, [])
+  }, [isContactActive])
 
   const handleChannelEnter = (channel) => {
     if (!isContactActive) return
@@ -421,6 +453,28 @@ export default function ContactOverlay() {
             </div>
           </div>
         </section>
+      </div>
+
+      {/* Bottom-center subtle trigger at rest (`plungeProgress === 0`) */}
+      <div
+        ref={plungeWrapRef}
+        className="pointer-events-none fixed inset-x-0 bottom-7 flex justify-center"
+        style={{ opacity: 0 }}
+      >
+        <button
+          ref={plungeBtnRef}
+          type="button"
+          data-testid="cross-horizon-btn"
+          onClick={() => {
+            if (!isContactActive) return
+            spaceAudio.playChime(293, 0.45)
+            startPlunge()
+          }}
+          tabIndex={showSection ? 0 : -1}
+          className="pointer-events-none cursor-pointer rounded-full border border-slate-300/20 bg-[#040712]/65 px-5 py-2 text-[11px] font-medium uppercase tracking-[0.22em] text-slate-300/80 backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8]/50 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
+        >
+          Cross the event horizon ↓
+        </button>
       </div>
 
       {/* Subtle Skip / Return control — shown only during Phases 2–4 */}

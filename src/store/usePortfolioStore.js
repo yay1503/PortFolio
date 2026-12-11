@@ -25,6 +25,8 @@ export const galaxyTargetRef = {
 
 export const scrollProgressRef = { current: 0 }
 
+export const plungeProgressRef = { current: 0 }
+
 export const skillsFocusTargetRef = {
   current: {
     camOffset: new THREE.Vector3(),
@@ -138,6 +140,7 @@ export const usePortfolioStore = create((set) => ({
       journeyTimelineRef.current.phase = 'departure'
       journeyTimelineRef.current.time = 0
       scrollProgressRef.current = 0
+      plungeProgressRef.current = 0
       skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
       skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
       activityFocusTargetRef.current.camOffset.set(0, 0, 0)
@@ -173,6 +176,7 @@ export const usePortfolioStore = create((set) => ({
     }
     if (act === 5) {
       scrollProgressRef.current = 0
+      plungeProgressRef.current = 0
       skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
       skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
       activityFocusTargetRef.current.camOffset.set(0, 0, 0)
@@ -229,7 +233,7 @@ export const usePortfolioStore = create((set) => ({
     }
     set({
       targetScrollProgress:
-        progress === null ? null : Math.max(0, Math.min(1, progress)),
+        progress === null ? null : Math.max(0, Math.min(2, progress)),
       ...(progress !== null
         ? {
             selectedPlanet: null,
@@ -244,6 +248,18 @@ export const usePortfolioStore = create((set) => ({
         : {}),
     })
   },
+  startPlunge: () =>
+    set({
+      targetScrollProgress: 1.35,
+      selectedPlanet: null,
+      focusedConstellation: null,
+      focusedActivityMonth: null,
+      hoveredDistantRepo: null,
+      hoveredEducationIdx: null,
+      hoveredStage: null,
+      hoveredSatelliteIdx: null,
+      focusedEducationStage: null,
+    }),
   setSelectedPlanet: (selectedPlanet) => set({ selectedPlanet }),
   setPendingPlanetId: (pendingPlanetId) => set({ pendingPlanetId }),
   setFocusedConstellation: (focusedConstellation) =>
@@ -322,6 +338,7 @@ export const usePortfolioStore = create((set) => ({
     journeyTimelineRef.current.phase = 'idle'
     journeyTimelineRef.current.time = 0
     scrollProgressRef.current = 0
+    plungeProgressRef.current = 0
     set({
       act: 3,
       isHolding: false,

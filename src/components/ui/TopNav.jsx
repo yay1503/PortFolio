@@ -1,6 +1,10 @@
+import { useEffect, useRef } from 'react'
 import { FLIGHT_STOPS } from '../../config/flightStops'
 import { portfolioData } from '../../data/portfolioData'
-import { usePortfolioStore } from '../../store/usePortfolioStore'
+import {
+  plungeProgressRef,
+  usePortfolioStore,
+} from '../../store/usePortfolioStore'
 import { spaceAudio } from '../../utils/spaceAudio'
 
 const NAV_SECTIONS = FLIGHT_STOPS.map((stop) => ({
@@ -18,6 +22,35 @@ export default function TopNav() {
   const setTargetScrollProgress = usePortfolioStore(
     (state) => state.setTargetScrollProgress,
   )
+  const headerRef = useRef(null)
+
+  useEffect(() => {
+    const el = headerRef.current
+    if (!el) return
+    if (act !== 5 || activeSection !== 'contact') {
+      el.style.opacity = ''
+      el.style.visibility = ''
+      return
+    }
+
+    let rafId = 0
+    const syncOpacity = () => {
+      const p = plungeProgressRef.current
+      const t = p <= 0.001 ? 0 : Math.min(1, p / 0.10)
+      const ease = t * t * (3 - 2 * t)
+      const alpha = Math.max(0, 1 - ease)
+      el.style.opacity = alpha.toFixed(3)
+      el.style.visibility = alpha <= 0.01 ? 'hidden' : 'visible'
+      rafId = requestAnimationFrame(syncOpacity)
+    }
+
+    rafId = requestAnimationFrame(syncOpacity)
+    return () => {
+      cancelAnimationFrame(rafId)
+      el.style.opacity = ''
+      el.style.visibility = ''
+    }
+  }, [act, activeSection])
 
   if (act < 4) {
     return null
@@ -40,6 +73,7 @@ export default function TopNav() {
 
   return (
     <header
+      ref={headerRef}
       aria-label="Primary portfolio navigation"
       className={`pointer-events-none fixed inset-x-0 top-0 z-50 select-none bg-gradient-to-b from-[#02030a]/95 via-[#02030a]/75 to-transparent pb-5 transition-all duration-[800ms] ease-out ${
         isVisible
