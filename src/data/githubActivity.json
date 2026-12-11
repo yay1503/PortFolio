@@ -1,63 +1,15 @@
 {
   "username": "yay1503",
   "source": "live",
-  "totalContributions": 746,
-  "totalCommitContributions": 714,
+  "totalContributions": 804,
+  "totalCommitContributions": 770,
   "restrictedContributionsCount": 0,
-  "longestStreak": 195,
+  "longestStreak": 203,
   "busiestDay": {
     "date": "2026-06-11",
     "count": 40
   },
   "days": [
-    {
-      "date": "2025-12-04",
-      "count": 0,
-      "weekday": 4,
-      "monthLabel": "Dec"
-    },
-    {
-      "date": "2025-12-05",
-      "count": 0,
-      "weekday": 5,
-      "monthLabel": "Dec"
-    },
-    {
-      "date": "2025-12-06",
-      "count": 0,
-      "weekday": 6,
-      "monthLabel": "Dec"
-    },
-    {
-      "date": "2025-12-07",
-      "count": 0,
-      "weekday": 0,
-      "monthLabel": "Dec"
-    },
-    {
-      "date": "2025-12-08",
-      "count": 0,
-      "weekday": 1,
-      "monthLabel": "Dec"
-    },
-    {
-      "date": "2025-12-09",
-      "count": 0,
-      "weekday": 2,
-      "monthLabel": "Dec"
-    },
-    {
-      "date": "2025-12-10",
-      "count": 0,
-      "weekday": 3,
-      "monthLabel": "Dec"
-    },
-    {
-      "date": "2025-12-11",
-      "count": 0,
-      "weekday": 4,
-      "monthLabel": "Dec"
-    },
     {
       "date": "2025-12-12",
       "count": 0,
@@ -2196,12 +2148,81 @@
     },
     {
       "date": "2026-12-03",
-      "count": 19,
+      "count": 20,
       "weekday": 4,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-04",
+      "count": 3,
+      "weekday": 5,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-05",
+      "count": 13,
+      "weekday": 6,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-06",
+      "count": 10,
+      "weekday": 0,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-07",
+      "count": 1,
+      "weekday": 1,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-08",
+      "count": 5,
+      "weekday": 2,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-09",
+      "count": 6,
+      "weekday": 3,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-10",
+      "count": 7,
+      "weekday": 4,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-11",
+      "count": 12,
+      "weekday": 5,
       "monthLabel": "Dec"
     }
   ],
   "otherRepos": [
+    {
+      "name": "Plague_detector",
+      "description": "C++ AST-based code plagiarism detector powered by Tree-sitter, Rabin-Karp rolling hashes, Winnowing, and Jaccard/LCS scoring with an Express API and React/Vite dashboard.",
+      "language": "TypeScript",
+      "stargazerCount": 1,
+      "url": "https://github.com/yay1503/Plague_detector"
+    },
+    {
+      "name": "HEIMDALL",
+      "description": "Public repository on GitHub.",
+      "language": "JavaScript",
+      "stargazerCount": 0,
+      "url": "https://github.com/yay1503/HEIMDALL"
+    },
+    {
+      "name": "Switcheroo",
+      "description": "When Ollama ghosts you or Gemini hits 429, this zero-dep TypeScript router smoothly passes the mic.",
+      "language": "TypeScript",
+      "stargazerCount": 0,
+      "url": "https://github.com/yay1503/Switcheroo"
+    },
     {
       "name": "ResearchGraph",
       "description": "Public repository on GitHub.",
