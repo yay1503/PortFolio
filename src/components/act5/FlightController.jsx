@@ -40,7 +40,7 @@ export default function FlightController() {
   )
 
   const { cameraCurve, lookCurve } = useMemo(() => createFlightCurves(), [])
-  const plungeCamCurve = useMemo(() => {
+    const plungeCamCurve = useMemo(() => {
     const contactCam = STOP_BY_ID.contact.cameraPos
     return new THREE.CatmullRomCurve3(
       [
@@ -48,6 +48,7 @@ export default function FlightController() {
         new THREE.Vector3(59.2, 7.8, -166.2),
         new THREE.Vector3(58.6, 10.6, -170.8),
         new THREE.Vector3(58.4, 12.1, -175.6),
+        new THREE.Vector3(58.2, 10.9, -177.2),
       ],
       false,
       'centripetal',
@@ -255,10 +256,11 @@ export default function FlightController() {
     }
 
     // Uniform curve sampling guarantees t = 0.0, 0.2, 0.4, 0.6, 0.8, 1.0 hits exact stop coordinates;
-    // past Stop 5 (p > 0), dive over the tilted accretion disc looking down into the whirlpool.
+    // past Stop 5 (p > 0), dive over the tilted accretion disc (0.0 -> 0.35) then closer into the photon sphere (0.35 -> 0.60).
     if (p > 0.0001) {
-      const diveCurveT = THREE.MathUtils.clamp(p / 0.35, 0, 1)
-      plungeCamCurve.getPointAt(diveCurveT, CAM_POS_SCRATCH)
+      const approachT = THREE.MathUtils.clamp(p / 0.35, 0, 1) * 0.76
+      const ringDiveT = THREE.MathUtils.clamp((p - 0.35) / 0.25, 0, 1) * 0.24
+      plungeCamCurve.getPointAt(THREE.MathUtils.clamp(approachT + ringDiveT, 0, 1), CAM_POS_SCRATCH)
 
       const centerBlend = THREE.MathUtils.smoothstep(p, 0.0, 0.10)
       LOOK_AT_SCRATCH.lerpVectors(
@@ -374,9 +376,10 @@ export default function FlightController() {
     SCRATCH_MATRIX.lookAt(camera.position, LOOK_AT_SCRATCH, UP_VECTOR)
     camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
 
-    // Slow growing camera roll (0 -> ~18 deg) across Whirlpool Approach (0.10 -> 0.35)
+    // Slow growing camera roll (0 -> ~18 deg across Approach, softly continuing to ~26 deg during Ring Replay)
     if (whirlT > 0.0001) {
-      const rollRad = THREE.MathUtils.degToRad(18) * whirlT
+      const ringRoll = THREE.MathUtils.smoothstep(p, 0.35, 0.60) * 8
+      const rollRad = THREE.MathUtils.degToRad(18 * whirlT + ringRoll)
       ROLL_QUAT_SCRATCH.setFromAxisAngle(CAMERA_Z_AXIS, rollRad)
       camera.quaternion.multiply(ROLL_QUAT_SCRATCH)
     }

@@ -27,6 +27,16 @@ export const scrollProgressRef = { current: 0 }
 
 export const plungeProgressRef = { current: 0 }
 
+export const ringReplayHudRef = {
+  current: {
+    visible: false,
+    opacity: 0,
+    label: '',
+    color: '#FFFFFF',
+    topPx: 96,
+  },
+}
+
 export const skillsFocusTargetRef = {
   current: {
     camOffset: new THREE.Vector3(),
@@ -141,6 +151,8 @@ export const usePortfolioStore = create((set) => ({
       journeyTimelineRef.current.time = 0
       scrollProgressRef.current = 0
       plungeProgressRef.current = 0
+      ringReplayHudRef.current.visible = false
+      ringReplayHudRef.current.opacity = 0
       skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
       skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
       activityFocusTargetRef.current.camOffset.set(0, 0, 0)
@@ -177,6 +189,8 @@ export const usePortfolioStore = create((set) => ({
     if (act === 5) {
       scrollProgressRef.current = 0
       plungeProgressRef.current = 0
+      ringReplayHudRef.current.visible = false
+      ringReplayHudRef.current.opacity = 0
       skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
       skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
       activityFocusTargetRef.current.camOffset.set(0, 0, 0)
@@ -339,6 +353,8 @@ export const usePortfolioStore = create((set) => ({
     journeyTimelineRef.current.time = 0
     scrollProgressRef.current = 0
     plungeProgressRef.current = 0
+    ringReplayHudRef.current.visible = false
+    ringReplayHudRef.current.opacity = 0
     set({
       act: 3,
       isHolding: false,

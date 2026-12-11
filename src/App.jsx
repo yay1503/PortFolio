@@ -24,6 +24,7 @@ import FlightController from './components/act5/FlightController'
 import GravitationalLensing from './components/act5/GravitationalLensing'
 import LocalSpaceField from './components/act5/LocalSpaceField'
 import OrbitOfWork from './components/act5/OrbitOfWork'
+import PlungeRingReplay from './components/act5/PlungeRingReplay'
 import ProjectWorlds from './components/act5/ProjectWorlds'
 import SkillsConstellations from './components/act5/SkillsConstellations'
 import StellarNursery from './components/act5/StellarNursery'
@@ -34,6 +35,7 @@ import AboutOverlay from './components/ui/AboutOverlay'
 import ActivityOverlay from './components/ui/ActivityOverlay'
 import ContactOverlay from './components/ui/ContactOverlay'
 import EducationOverlay from './components/ui/EducationOverlay'
+import PlungeRingHud from './components/ui/PlungeRingHud'
 import ProjectPanel from './components/ui/ProjectPanel'
 import ProjectsOverlay from './components/ui/ProjectsOverlay'
 import SkillsOverlay from './components/ui/SkillsOverlay'
@@ -221,6 +223,7 @@ export default function App() {
             <StellarNursery />
             <BlackHoleForeshadow />
             <BlackHole />
+            <PlungeRingReplay />
           </>
         )}
 
@@ -238,6 +241,7 @@ export default function App() {
           <ActivityOverlay />
           <EducationOverlay />
           <ContactOverlay />
+          <PlungeRingHud />
           <ProjectPanel />
         </>
       )}
