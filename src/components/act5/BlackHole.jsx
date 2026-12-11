@@ -5,6 +5,7 @@ import { STOP_BY_ID } from '../../config/flightStops'
 import {
   blackHoleScreenRef,
   blackHoleUniformsRef,
+  plungeProgressRef,
   scrollProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
@@ -169,6 +170,7 @@ const lensedArchFragmentShader = /* glsl */ `
   uniform vec3 uFlareColor;
   uniform float uFlareIntensity;
   uniform float uDrainProgress;
+  uniform float uBlueshift;
 
   varying vec2 vUv;
 
@@ -241,6 +243,15 @@ const lensedArchFragmentShader = /* glsl */ `
     vec3 col = baseCol * 0.62 * topVsBottom * poleCurve * dopplerPower * streaks * uDiscBrightness;
     col += uFlareColor * uFlareIntensity * archBand * 1.1;
 
+    if (uBlueshift > 0.001) {
+      vec3 cPureWhite = vec3(1.0);
+      vec3 cIceBlue = vec3(0.624, 0.816, 1.0); // #9FD0FF
+      float lum = max(col.r, max(col.g, col.b));
+      vec3 shifted = mix(col, cPureWhite * max(lum, 0.72), smoothstep(0.0, 0.52, uBlueshift));
+      shifted = mix(shifted, cIceBlue * max(lum * 1.25, 0.92), smoothstep(0.42, 1.0, uBlueshift));
+      col = mix(col, shifted * (1.0 + uBlueshift * 0.78), uBlueshift);
+    }
+
     float alpha = clamp(archBand * mix(0.52, 0.88, isTop) * uOpacity, 0.0, 1.0);
     if (alpha <= 0.004) discard;
 
@@ -258,6 +269,7 @@ const photonRingsFragmentShader = /* glsl */ `
   uniform vec3 uFlareColor;
   uniform float uFlareIntensity;
   uniform float uDrainProgress;
+  uniform float uBlueshift;
 
   varying vec2 vUv;
 
@@ -295,6 +307,15 @@ const photonRingsFragmentShader = /* glsl */ `
     combined *= shimmer * (1.0 + uDrainProgress * 0.45);
     combined += uFlareColor * (ring1 + ring2) * uFlareIntensity * 1.4;
 
+    if (uBlueshift > 0.001) {
+      vec3 cPureWhite = vec3(1.0);
+      vec3 cIceBlue = vec3(0.624, 0.816, 1.0); // #9FD0FF
+      float lum = max(combined.r, max(combined.g, combined.b));
+      vec3 shifted = mix(combined, cPureWhite * max(lum, 0.85), smoothstep(0.0, 0.52, uBlueshift));
+      shifted = mix(shifted, cIceBlue * max(lum * 1.22, 1.08), smoothstep(0.42, 1.0, uBlueshift));
+      combined = mix(combined, shifted * (1.0 + uBlueshift * 0.65), uBlueshift);
+    }
+
     float alpha = clamp((ring1 * 0.98 + ring2 * 0.65) * topBrightness * uOpacity, 0.0, 1.0);
     if (alpha <= 0.004) discard;
 
@@ -314,6 +335,7 @@ const accretionDiscFragmentShader = /* glsl */ `
   uniform vec3 uFlareColor;
   uniform float uFlareIntensity;
   uniform float uDrainProgress;
+  uniform float uBlueshift;
 
   varying vec2 vLocalPos;
   varying float vLayer;
@@ -390,6 +412,15 @@ const accretionDiscFragmentShader = /* glsl */ `
     float discEnergy = mix(0.56, 1.15, innerZone);
     baseCol *= discEnergy * beamIntensity * uDiscBrightness * (1.0 + uDrainProgress * 0.35);
     baseCol += uFlareColor * uFlareIntensity * (0.35 + innerZone * 0.85);
+
+    if (uBlueshift > 0.001) {
+      vec3 cPureWhite = vec3(1.0);
+      vec3 cIceBlue = vec3(0.624, 0.816, 1.0); // #9FD0FF
+      float lum = max(baseCol.r, max(baseCol.g, baseCol.b));
+      vec3 shifted = mix(baseCol, cPureWhite * max(lum, 0.85), smoothstep(0.0, 0.52, uBlueshift));
+      shifted = mix(shifted, cIceBlue * max(lum * 1.28, 1.02), smoothstep(0.42, 1.0, uBlueshift));
+      baseCol = mix(baseCol, shifted * (1.0 + uBlueshift * 0.85), uBlueshift);
+    }
 
     // Ragged, wispy noise-perturbed outer tips (no plain smooth uniform oval fade)
     float rRagged = r + (nBroad - 0.5) * 1.15 + (nStreak - 0.5) * 0.65;
@@ -697,6 +728,7 @@ export default function BlackHole() {
         uFlareColor: { value: flareColorInit.clone() },
         uFlareIntensity: { value: 0.0 },
         uDrainProgress: { value: 0.0 },
+        uBlueshift: { value: 0.0 },
       },
       photonUniforms: {
         uTime: { value: 0 },
@@ -706,6 +738,7 @@ export default function BlackHole() {
         uFlareColor: { value: flareColorInit.clone() },
         uFlareIntensity: { value: 0.0 },
         uDrainProgress: { value: 0.0 },
+        uBlueshift: { value: 0.0 },
       },
       discUniforms: {
         uTime: { value: 0 },
@@ -716,6 +749,7 @@ export default function BlackHole() {
         uFlareColor: { value: flareColorInit.clone() },
         uFlareIntensity: { value: 0.0 },
         uDrainProgress: { value: 0.0 },
+        uBlueshift: { value: 0.0 },
       },
       halosUniforms: {
         uTime: { value: 0 },
@@ -825,6 +859,14 @@ export default function BlackHole() {
     const dpr = Math.min(state.viewport.dpr || 1, 1.5)
     const liveDiscBrightness = smoothDiscBrightnessRef.current
 
+    // Relativistic blueshift across 0.60 -> 0.67, cleanly 0.0 below 0.60 and after 0.70 cut
+    const p = plungeProgressRef.current
+    const blueshiftVal =
+      p >= 0.60 && p < 0.70
+        ? THREE.MathUtils.smoothstep(p, 0.60, 0.67)
+        : 0.0
+    ctrl.blueshift = blueshiftVal
+
     if (shadowMatRef.current) {
       shadowMatRef.current.uniforms.uOpacity.value = visibility
     }
@@ -841,6 +883,7 @@ export default function BlackHole() {
       uni.uFlareColor.value.copy(ctrl.flareColor)
       uni.uFlareIntensity.value = ctrl.flareIntensity
       uni.uDrainProgress.value = ctrl.drainProgress
+      uni.uBlueshift.value = blueshiftVal
     }
     if (photonRingsMatRef.current) {
       const uni = photonRingsMatRef.current.uniforms
@@ -851,6 +894,7 @@ export default function BlackHole() {
       uni.uFlareColor.value.copy(ctrl.flareColor)
       uni.uFlareIntensity.value = ctrl.flareIntensity
       uni.uDrainProgress.value = ctrl.drainProgress
+      uni.uBlueshift.value = blueshiftVal
     }
     if (discMatRef.current) {
       const uni = discMatRef.current.uniforms
@@ -861,6 +905,7 @@ export default function BlackHole() {
       uni.uFlareColor.value.copy(ctrl.flareColor)
       uni.uFlareIntensity.value = ctrl.flareIntensity
       uni.uDrainProgress.value = ctrl.drainProgress
+      uni.uBlueshift.value = blueshiftVal
     }
     if (halosMatRef.current) {
       const uni = halosMatRef.current.uniforms

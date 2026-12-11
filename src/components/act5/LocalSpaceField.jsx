@@ -346,11 +346,12 @@ export default function LocalSpaceField() {
     }
 
     if (starMatRef.current) {
+      const p = plungeProgressRef.current
       starMatRef.current.uniforms.uTime.value = time
       starMatRef.current.uniforms.uPixelRatio.value = pr
       starMatRef.current.uniforms.uFade.value = fade
       starMatRef.current.uniforms.uPlungeProgress.value =
-        act >= 5 ? plungeProgressRef.current : 0
+        act >= 5 && p < 0.685 ? p : 0
     }
 
     for (let i = 0; i < wispMatRefs.current.length; i++) {

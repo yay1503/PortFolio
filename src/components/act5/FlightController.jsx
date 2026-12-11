@@ -19,8 +19,10 @@ import {
 
 const BASE_FOV = 45
 const WHIRLPOOL_FOV = 110
+const PEAK_HORIZON_FOV = 118
 const PLUNGE_SCROLL_SPAN = 1.0
 const MAX_SCROLL = 1.0 + PLUNGE_SCROLL_SPAN
+const ENDING_A_CAM_POS = new THREE.Vector3(58.0, 9.2, -136.0)
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const CAMERA_Z_AXIS = new THREE.Vector3(0, 0, -1)
@@ -49,6 +51,7 @@ export default function FlightController() {
         new THREE.Vector3(58.6, 10.6, -170.8),
         new THREE.Vector3(58.4, 12.1, -175.6),
         new THREE.Vector3(58.2, 10.9, -177.2),
+        new THREE.Vector3(58.05, 8.9, -178.7),
       ],
       false,
       'centripetal',
@@ -199,15 +202,22 @@ export default function FlightController() {
     scrollProgressRef.current = u
     plungeProgressRef.current = p
 
+    const isCutEndingA = p >= 0.685
     const whirlT = THREE.MathUtils.smoothstep(p, 0.10, 0.35)
+    const crossT = THREE.MathUtils.smoothstep(p, 0.60, 0.67)
 
-    // Smoothly widen FOV (45 -> 110) during Whirlpool Approach, restoring 45 on exit
+    // Smoothly widen FOV (45 -> 110 -> 118 peak at 0.67), resetting instantly to 45 behind the 0.685 white-out peak
     if (act === 5) {
-      const targetFov =
-        p > 0 ? BASE_FOV + (WHIRLPOOL_FOV - BASE_FOV) * whirlT : BASE_FOV
+      const desiredFov = isCutEndingA
+        ? BASE_FOV
+        : p > 0
+          ? BASE_FOV +
+            (WHIRLPOOL_FOV - BASE_FOV) * whirlT +
+            (PEAK_HORIZON_FOV - WHIRLPOOL_FOV) * crossT
+          : BASE_FOV
       const nextFov =
         p > 0
-          ? targetFov
+          ? desiredFov
           : Math.abs(camera.fov - BASE_FOV) <= 0.01
             ? BASE_FOV
             : THREE.MathUtils.damp(camera.fov, BASE_FOV, 7, dt)
@@ -256,11 +266,18 @@ export default function FlightController() {
     }
 
     // Uniform curve sampling guarantees t = 0.0, 0.2, 0.4, 0.6, 0.8, 1.0 hits exact stop coordinates;
-    // past Stop 5 (p > 0), dive over the tilted accretion disc (0.0 -> 0.35) then closer into the photon sphere (0.35 -> 0.60).
-    if (p > 0.0001) {
-      const approachT = THREE.MathUtils.clamp(p / 0.35, 0, 1) * 0.76
-      const ringDiveT = THREE.MathUtils.clamp((p - 0.35) / 0.25, 0, 1) * 0.24
-      plungeCamCurve.getPointAt(THREE.MathUtils.clamp(approachT + ringDiveT, 0, 1), CAM_POS_SCRATCH)
+    // past Stop 5 (p > 0), dive over the disc (0..0.60), cross horizon (0.60..0.685), then snap to Ending A at 0.685.
+    if (isCutEndingA) {
+      CAM_POS_SCRATCH.copy(ENDING_A_CAM_POS)
+      LOOK_AT_SCRATCH.copy(STOP_BY_ID.contact.sectionPos)
+    } else if (p > 0.0001) {
+      const approachT = THREE.MathUtils.clamp(p / 0.35, 0, 1) * 0.64
+      const ringDiveT = THREE.MathUtils.clamp((p - 0.35) / 0.25, 0, 1) * 0.20
+      const crossDiveT = THREE.MathUtils.clamp((p - 0.60) / 0.085, 0, 1) * 0.16
+      plungeCamCurve.getPointAt(
+        THREE.MathUtils.clamp(approachT + ringDiveT + crossDiveT, 0, 1),
+        CAM_POS_SCRATCH,
+      )
 
       const centerBlend = THREE.MathUtils.smoothstep(p, 0.0, 0.10)
       LOOK_AT_SCRATCH.lerpVectors(
@@ -358,10 +375,10 @@ export default function FlightController() {
     CAM_POS_SCRATCH.addScaledVector(RIGHT_SCRATCH, parallaxXRef.current)
     CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, parallaxYRef.current)
 
-    // Faint high-frequency gravitational micro-shake during Whirlpool Approach (0.10 -> 0.35)
-    if (whirlT > 0.005) {
+    // Faint high-frequency gravitational micro-shake peaking at 0.67 and cleared at 0.685 cut
+    if (!isCutEndingA && whirlT > 0.005) {
       const elapsed = state.clock.elapsedTime
-      const shakeAmp = 0.022 * Math.pow(whirlT, 1.35)
+      const shakeAmp = 0.022 * Math.pow(whirlT, 1.35) + 0.016 * crossT
       const shakeX =
         (Math.sin(elapsed * 37.3) * 0.6 + Math.cos(elapsed * 61.9) * 0.4) *
         shakeAmp
@@ -376,10 +393,11 @@ export default function FlightController() {
     SCRATCH_MATRIX.lookAt(camera.position, LOOK_AT_SCRATCH, UP_VECTOR)
     camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
 
-    // Slow growing camera roll (0 -> ~18 deg across Approach, softly continuing to ~26 deg during Ring Replay)
-    if (whirlT > 0.0001) {
+    // Slow growing camera roll (0 -> ~18 deg -> ~26 deg -> ~32 deg peak), cleared cleanly at 0.685 cut
+    if (!isCutEndingA && whirlT > 0.0001) {
       const ringRoll = THREE.MathUtils.smoothstep(p, 0.35, 0.60) * 8
-      const rollRad = THREE.MathUtils.degToRad(18 * whirlT + ringRoll)
+      const crossRoll = crossT * 6
+      const rollRad = THREE.MathUtils.degToRad(18 * whirlT + ringRoll + crossRoll)
       ROLL_QUAT_SCRATCH.setFromAxisAngle(CAMERA_Z_AXIS, rollRad)
       camera.quaternion.multiply(ROLL_QUAT_SCRATCH)
     }

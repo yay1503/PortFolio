@@ -69,6 +69,8 @@ const SLIVER_ITEMS = [
 
 const ORBIT_SPACING = (Math.PI * 2) / SLIVER_ITEMS.length
 const TOP_WORLD_SCRATCH = new THREE.Vector3()
+const ICE_BLUE_COLOR = new THREE.Color('#9FD0FF')
+const SLIVER_COLOR_SCRATCH = new THREE.Color()
 
 function createArcRibbonGeometry(uSegs = 48, vSegs = 6) {
   const cols = uSegs + 1
@@ -337,7 +339,7 @@ export default function PlungeRingReplay() {
 
     const act = usePortfolioStore.getState().act
     const p = plungeProgressRef.current
-    const isActive = act === 5 && p >= 0.32 && p <= 0.65
+    const isActive = act === 5 && p >= 0.32 && p <= 0.68
 
     root.visible = isActive
     if (!isActive) {
@@ -349,16 +351,18 @@ export default function PlungeRingReplay() {
     bb.quaternion.copy(state.camera.quaternion)
 
     const envIn = THREE.MathUtils.smoothstep(p, 0.32, 0.36)
-    const envOut = 1 - THREE.MathUtils.smoothstep(p, 0.60, 0.65)
+    const envOut = 1 - THREE.MathUtils.smoothstep(p, 0.635, 0.665)
     const envelope = envIn * envOut
 
     const replayT = THREE.MathUtils.clamp((p - 0.35) / 0.25, 0, 1)
-    // Progressively faster spin as camera plunges deeper into photon sphere
-    const accelPhase = 0.72 * replayT + 0.28 * replayT * replayT
+    const collapseT = THREE.MathUtils.smoothstep(p, 0.60, 0.665)
+    // Progressively faster spin, accelerating cleanly during inward collapse (0.60 -> 0.665)
+    const accelPhase = 0.72 * replayT + 0.28 * replayT * replayT + collapseT * 0.28
     const focusIndex = accelPhase * (SLIVER_ITEMS.length - 1)
 
     const expandT = THREE.MathUtils.smoothstep(p, 0.34, 0.61)
-    const liveRadius = THREE.MathUtils.lerp(3.7, 5.55, expandT)
+    const expandedRadius = THREE.MathUtils.lerp(3.7, 5.55, expandT)
+    const liveRadius = THREE.MathUtils.lerp(expandedRadius, 2.85, collapseT)
 
     let bestTopProximity = 0
     let bestTopItem = SLIVER_ITEMS[0]
@@ -396,10 +400,12 @@ export default function PlungeRingReplay() {
       const uni = mat.uniforms
       uni.uCenterAngle.value = angle
       uni.uRingRadius.value = liveRadius
-      uni.uArcSpan.value = arcSpan
-      uni.uHalfWidth.value = halfWidth
+      uni.uArcSpan.value = arcSpan * (1 + collapseT * 0.6)
+      uni.uHalfWidth.value = halfWidth * (1 - collapseT * 0.45)
       uni.uStreakFactor.value = streakFactor
-      uni.uTopBoost.value = topProximity
+      uni.uTopBoost.value = Math.max(topProximity, collapseT * 0.85)
+      SLIVER_COLOR_SCRATCH.set(SLIVER_ITEMS[i].color).lerp(ICE_BLUE_COLOR, collapseT * 0.9)
+      uni.uColor.value.copy(SLIVER_COLOR_SCRATCH)
       uni.uOpacity.value = envelope * (0.38 + 0.62 * angularWindow)
       uni.uTime.value = time
     }
@@ -407,9 +413,10 @@ export default function PlungeRingReplay() {
     if (ringTrackMatRef.current) {
       const rUni = ringTrackMatRef.current.uniforms
       rUni.uRingNorm.value = liveRadius / 7.0
-      rUni.uColor.value.set(bestTopItem.color)
+      SLIVER_COLOR_SCRATCH.set(bestTopItem.color).lerp(ICE_BLUE_COLOR, collapseT * 0.9)
+      rUni.uColor.value.copy(SLIVER_COLOR_SCRATCH)
       rUni.uOpacity.value = envelope
-      rUni.uTopFlash.value = bestTopProximity
+      rUni.uTopFlash.value = Math.max(bestTopProximity, collapseT)
     }
 
     // Project cleanly ABOVE the glowing ring rim so the crisp one-word label never collides with the halo
@@ -424,9 +431,10 @@ export default function PlungeRingReplay() {
       Math.max(120, state.size.height * 0.30),
     )
 
+    const hudFadeOut = 1 - THREE.MathUtils.smoothstep(p, 0.59, 0.625)
     const hud = ringReplayHudRef.current
-    hud.visible = envelope > 0.02 && bestTopProximity > 0.12
-    hud.opacity = envelope * Math.pow(bestTopProximity, 0.65)
+    hud.visible = envelope * hudFadeOut > 0.02 && bestTopProximity > 0.12
+    hud.opacity = envelope * hudFadeOut * Math.pow(bestTopProximity, 0.65)
     hud.label = bestTopItem.label
     hud.color = bestTopItem.color
     hud.topPx = clampedTopPx

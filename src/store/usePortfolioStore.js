@@ -107,6 +107,7 @@ export const blackHoleUniformsRef = {
     spinSpeed: 1.0,
     discBrightness: 1.0,
     massScale: 1.2,
+    blueshift: 0.0,
     flareColor: new THREE.Color('#38bdf8'),
     flareIntensity: 0.0,
     drainProgress: 0.0,
