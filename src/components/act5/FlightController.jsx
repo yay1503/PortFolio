@@ -46,8 +46,8 @@ export default function FlightController() {
       [
         contactCam.clone(),
         new THREE.Vector3(59.2, 7.8, -166.2),
-        new THREE.Vector3(58.6, 11.4, -172.0),
-        new THREE.Vector3(58.5, 13.5, -178.0),
+        new THREE.Vector3(58.6, 10.6, -170.8),
+        new THREE.Vector3(58.4, 12.1, -175.6),
       ],
       false,
       'centripetal',

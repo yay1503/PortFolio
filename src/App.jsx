@@ -110,14 +110,22 @@ function PostEffects() {
     const hold = intensityRef.current
     const holdSq = hold * hold
 
+    const plungeWhirl =
+      activeAct === 5
+        ? THREE.MathUtils.smoothstep(plungeProgressRef.current, 0.10, 0.35)
+        : 0
+
     if (chromaticRef.current) {
-      const ca = 0.0003 + holdSq * 0.0085
+      const ca =
+        activeAct === 5 && plungeWhirl > 0
+          ? 0.0003 + plungeWhirl * plungeWhirl * 0.002
+          : 0.0003 + holdSq * 0.0085
       chromaticRef.current.offset.set(ca, ca)
     }
 
     if (vignetteRef.current) {
-      vignetteRef.current.offset = Math.max(0.16, 0.45 - hold * 0.22)
-      vignetteRef.current.darkness = Math.min(0.88, 0.32 + hold * 0.48)
+      vignetteRef.current.offset = Math.max(0.14, 0.45 - hold * 0.34)
+      vignetteRef.current.darkness = Math.min(0.88, 0.32 + hold * 0.62)
     }
 
     if (lensRef.current) {

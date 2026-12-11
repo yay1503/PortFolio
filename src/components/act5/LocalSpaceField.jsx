@@ -7,7 +7,7 @@ import {
   plungeProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
-import { createSeededRandom } from './flightPath'
+import { createFlightCurves } from './flightPath'
 
 const BASE_CORRIDOR_STARS = 4600
 const STOP5_BACKDROP_STARS = 1350
