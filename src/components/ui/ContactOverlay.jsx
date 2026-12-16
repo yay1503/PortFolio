@@ -7,6 +7,7 @@ import {
   scrollProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
+import { plungeAudio } from '../../utils/plungeAudio'
 import { spaceAudio } from '../../utils/spaceAudio'
 
 const BEAM_COLORS = {
@@ -26,10 +27,13 @@ export default function ContactOverlay() {
 
   const [entered, setEntered] = useState(false)
   const [copied, setCopied] = useState(false)
+  const [plungeSoundOn, setPlungeSoundOn] = useState(false)
 
   const panelRef = useRef(null)
   const plungeWrapRef = useRef(null)
   const plungeBtnRef = useRef(null)
+  const audioWrapRef = useRef(null)
+  const audioBtnRef = useRef(null)
   const emailBeaconRef = useRef(null)
   const githubSatelliteRef = useRef(null)
   const beamSvgRef = useRef(null)
@@ -86,6 +90,7 @@ export default function ContactOverlay() {
         clearTimeout(copyTimerRef.current)
       }
       blackHoleUniformsRef.current.discBrightness = 1.0
+      plungeAudio.dispose()
     }
   }, [])
 
@@ -125,6 +130,11 @@ export default function ContactOverlay() {
         plungeWrapRef.current.style.transform = `translate3d(0, ${(Math.min(1, p / 0.08) * 14).toFixed(2)}px, 0)`
       }
 
+      if (audioWrapRef.current) {
+        const soundFade = revealFade * (1 - Math.min(1, p / 0.06))
+        audioWrapRef.current.style.opacity = soundFade.toFixed(3)
+      }
+
       const restInteractive = isContactActive && u >= 0.88 && commitEase < 0.45
       if (emailBeaconRef.current) {
         emailBeaconRef.current.style.pointerEvents = restInteractive ? 'auto' : 'none'
@@ -136,6 +146,11 @@ export default function ContactOverlay() {
         plungeBtnRef.current.style.pointerEvents =
           isContactActive && u >= 0.88 && p <= 0.02 ? 'auto' : 'none'
       }
+      if (audioBtnRef.current) {
+        audioBtnRef.current.style.pointerEvents =
+          isContactActive && u >= 0.88 && p <= 0.02 ? 'auto' : 'none'
+      }
+      plungeAudio.update(p)
       if (!restInteractive && hoveredChannelRef.current) {
         hoveredChannelRef.current = null
         blackHoleUniformsRef.current.discBrightness = 1.0
@@ -453,6 +468,29 @@ export default function ContactOverlay() {
             </div>
           </div>
         </section>
+      </div>
+
+      {/* Bottom-left unobtrusive Web Audio plunge soundscape toggle (OFF by default) */}
+      <div
+        ref={audioWrapRef}
+        className="pointer-events-none fixed bottom-7 left-5 sm:left-9"
+        style={{ opacity: 0 }}
+      >
+        <button
+          ref={audioBtnRef}
+          type="button"
+          data-testid="plunge-audio-toggle"
+          aria-pressed={plungeSoundOn}
+          onClick={() => {
+            if (!isContactActive) return
+            const next = plungeAudio.toggle()
+            setPlungeSoundOn(next)
+          }}
+          tabIndex={showSection ? 0 : -1}
+          className="pointer-events-none cursor-pointer rounded-full border border-slate-300/18 bg-[#040712]/65 px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-slate-300/75 backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8]/45 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
+        >
+          Sound: {plungeSoundOn ? 'On' : 'Off'}
+        </button>
       </div>
 
       {/* Bottom-center subtle trigger at rest (`plungeProgress === 0`) */}

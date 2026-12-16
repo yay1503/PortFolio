@@ -5,6 +5,7 @@ import { STOP_BY_ID } from '../../config/flightStops'
 import {
   journeyTimelineRef,
   plungeProgressRef,
+  replayReturnActiveRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import { createFlightCurves } from './flightPath'
@@ -335,23 +336,28 @@ export default function LocalSpaceField() {
     const act = usePortfolioStore.getState().act
     const jt = journeyTimelineRef.current.time
 
-    // Cross-fade smoothly into local space during the final 1.2s of Dive (7.6s -> 8.8s)
-    const fade =
+    // Cross-fade into local space at Dive end; dim smoothly to 0% during Ending A (0.70 -> 1.00) for pitch-black void
+    const baseFade =
       act >= 5
         ? 1
         : THREE.MathUtils.clamp((jt - 7.6) / 1.2, 0, 1)
+    const p = plungeProgressRef.current
+    const endingDim =
+      act >= 5 && !replayReturnActiveRef.current && p >= 0.695
+        ? 1 - THREE.MathUtils.smoothstep(p, 0.695, 0.74)
+        : 1
+    const fade = baseFade * endingDim
 
     if (groupRef.current) {
       groupRef.current.visible = fade > 0.002
     }
 
     if (starMatRef.current) {
-      const p = plungeProgressRef.current
       starMatRef.current.uniforms.uTime.value = time
       starMatRef.current.uniforms.uPixelRatio.value = pr
       starMatRef.current.uniforms.uFade.value = fade
       starMatRef.current.uniforms.uPlungeProgress.value =
-        act >= 5 && p < 0.685 ? p : 0
+        act >= 5 && p < 0.685 && !replayReturnActiveRef.current ? p : 0
     }
 
     for (let i = 0; i < wispMatRefs.current.length; i++) {

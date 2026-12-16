@@ -4,6 +4,8 @@ import * as THREE from 'three'
 import { STOP_BY_ID } from '../../config/flightStops'
 import {
   plungeProgressRef,
+  prefersReducedMotion,
+  replayReturnActiveRef,
   ringReplayHudRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
@@ -339,7 +341,10 @@ export default function PlungeRingReplay() {
 
     const act = usePortfolioStore.getState().act
     const p = plungeProgressRef.current
-    const isActive = act === 5 && p >= 0.32 && p <= 0.68
+    const isMobile = state.size.width < 768
+    const skip =
+      isMobile || replayReturnActiveRef.current || prefersReducedMotion()
+    const isActive = !skip && act === 5 && p >= 0.32 && p <= 0.68
 
     root.visible = isActive
     if (!isActive) {

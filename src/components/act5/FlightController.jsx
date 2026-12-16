@@ -6,6 +6,8 @@ import {
   educationFocusTargetRef,
   educationMissionRef,
   plungeProgressRef,
+  prefersReducedMotion,
+  replayReturnActiveRef,
   scrollProgressRef,
   skillsFocusTargetRef,
   usePortfolioStore,
@@ -22,7 +24,9 @@ const WHIRLPOOL_FOV = 110
 const PEAK_HORIZON_FOV = 118
 const PLUNGE_SCROLL_SPAN = 1.0
 const MAX_SCROLL = 1.0 + PLUNGE_SCROLL_SPAN
-const ENDING_A_CAM_POS = new THREE.Vector3(58.0, 9.2, -136.0)
+// D ~ 111 units -> diameter of horizon sphere = 3.22 / (111.15 * tan(22.5)) = ~7.0% of viewport height
+const ENDING_A_CAM_POS = new THREE.Vector3(58.0, 8.8, -71.0)
+const ENDING_A_LOOK_AT = new THREE.Vector3(58.0, 3.0, -182.0)
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const CAMERA_Z_AXIS = new THREE.Vector3(0, 0, -1)
@@ -67,6 +71,18 @@ export default function FlightController() {
   const focusCamOffsetRef = useRef(new THREE.Vector3())
   const focusLookOffsetRef = useRef(new THREE.Vector3())
   const lastSectionIdxRef = useRef(0)
+  const reducedMotionRef = useRef(false)
+
+  useEffect(() => {
+    reducedMotionRef.current = prefersReducedMotion()
+    if (typeof window === 'undefined' || !window.matchMedia) return undefined
+    const mq = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const onChange = (e) => {
+      reducedMotionRef.current = e.matches
+    }
+    mq.addEventListener?.('change', onChange)
+    return () => mq.removeEventListener?.('change', onChange)
+  }, [])
 
   // Initialize camera smoothly at Stop 0 (About) without snapping
   useEffect(() => {
@@ -190,25 +206,40 @@ export default function FlightController() {
     // Pause camera flight updates when a project modal is open
     if (selectedPlanet !== null) return
 
+    const isReplayingBack = replayReturnActiveRef.current
+    const dampSpeed = isReplayingBack ? 4.6 : 3.8
+
+    // On prefers-reduced-motion: reduce, scrolling past Stop 5 skips dive & goes calmly to Ending A
+    if (reducedMotionRef.current && scrollTargetRef.current > 1.02 && !isReplayingBack) {
+      scrollTargetRef.current = MAX_SCROLL
+    }
+
     scrollCurrentRef.current = THREE.MathUtils.damp(
       scrollCurrentRef.current,
       scrollTargetRef.current,
-      3.8,
+      dampSpeed,
       dt,
     )
     const rawU = THREE.MathUtils.clamp(scrollCurrentRef.current, 0, MAX_SCROLL)
+    if (isReplayingBack && rawU <= 0.03) {
+      replayReturnActiveRef.current = false
+    }
     const u = Math.min(1, rawU)
-    const p = THREE.MathUtils.clamp((rawU - 1.0) / PLUNGE_SCROLL_SPAN, 0, 1)
+    const p = isReplayingBack
+      ? 0
+      : THREE.MathUtils.clamp((rawU - 1.0) / PLUNGE_SCROLL_SPAN, 0, 1)
     scrollProgressRef.current = u
     plungeProgressRef.current = p
 
-    const isCutEndingA = p >= 0.685
-    const whirlT = THREE.MathUtils.smoothstep(p, 0.10, 0.35)
-    const crossT = THREE.MathUtils.smoothstep(p, 0.60, 0.67)
+    const isMobile = state.size.width < 768
+    const skipWarp = isReplayingBack || reducedMotionRef.current
+    const isCutEndingA = !skipWarp && p >= 0.685
+    const whirlT = skipWarp ? 0 : THREE.MathUtils.smoothstep(p, 0.10, 0.35)
+    const crossT = skipWarp ? 0 : THREE.MathUtils.smoothstep(p, 0.60, 0.67)
 
     // Smoothly widen FOV (45 -> 110 -> 118 peak at 0.67), resetting instantly to 45 behind the 0.685 white-out peak
     if (act === 5) {
-      const desiredFov = isCutEndingA
+      const desiredFov = isCutEndingA || skipWarp
         ? BASE_FOV
         : p > 0
           ? BASE_FOV +
@@ -216,7 +247,7 @@ export default function FlightController() {
             (PEAK_HORIZON_FOV - WHIRLPOOL_FOV) * crossT
           : BASE_FOV
       const nextFov =
-        p > 0
+        p > 0 && !skipWarp
           ? desiredFov
           : Math.abs(camera.fov - BASE_FOV) <= 0.01
             ? BASE_FOV
@@ -266,11 +297,11 @@ export default function FlightController() {
     }
 
     // Uniform curve sampling guarantees t = 0.0, 0.2, 0.4, 0.6, 0.8, 1.0 hits exact stop coordinates;
-    // past Stop 5 (p > 0), dive over the disc (0..0.60), cross horizon (0.60..0.685), then snap to Ending A at 0.685.
-    if (isCutEndingA) {
+    // past Stop 5 (p > 0), dive over the disc (0..0.60), cross horizon (0.60..0.685), then frame Ending A at 0.685+.
+    if (isCutEndingA || (reducedMotionRef.current && p > 0.05 && !isReplayingBack)) {
       CAM_POS_SCRATCH.copy(ENDING_A_CAM_POS)
-      LOOK_AT_SCRATCH.copy(STOP_BY_ID.contact.sectionPos)
-    } else if (p > 0.0001) {
+      LOOK_AT_SCRATCH.copy(ENDING_A_LOOK_AT)
+    } else if (p > 0.0001 && !isReplayingBack) {
       const approachT = THREE.MathUtils.clamp(p / 0.35, 0, 1) * 0.64
       const ringDiveT = THREE.MathUtils.clamp((p - 0.35) / 0.25, 0, 1) * 0.20
       const crossDiveT = THREE.MathUtils.clamp((p - 0.60) / 0.085, 0, 1) * 0.16
@@ -353,8 +384,12 @@ export default function FlightController() {
     CAM_POS_SCRATCH.add(focusCamOffsetRef.current)
     LOOK_AT_SCRATCH.add(focusLookOffsetRef.current)
 
-    // Subtle weighty pointer parallax along camera basis (fades out across Commitment 0.0 -> 0.10)
-    const parallaxWeight = p > 0 ? 1 - THREE.MathUtils.smoothstep(p, 0.0, 0.10) : 1
+    // Subtle weighty pointer parallax along camera basis (disabled during plunge/Ending A & reduced motion)
+    const parallaxWeight =
+      p > 0 || reducedMotionRef.current
+        ? Math.max(0, 1 - THREE.MathUtils.smoothstep(p, 0.0, 0.10)) *
+          (reducedMotionRef.current ? 0 : 1)
+        : 1
     parallaxXRef.current = THREE.MathUtils.damp(
       parallaxXRef.current,
       state.pointer.x * 0.28 * parallaxWeight,
@@ -375,8 +410,8 @@ export default function FlightController() {
     CAM_POS_SCRATCH.addScaledVector(RIGHT_SCRATCH, parallaxXRef.current)
     CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, parallaxYRef.current)
 
-    // Faint high-frequency gravitational micro-shake peaking at 0.67 and cleared at 0.685 cut
-    if (!isCutEndingA && whirlT > 0.005) {
+    // Faint high-frequency gravitational micro-shake peaking at 0.67 (disabled on mobile, reduced motion, and Ending A)
+    if (!isMobile && !skipWarp && !isCutEndingA && whirlT > 0.005) {
       const elapsed = state.clock.elapsedTime
       const shakeAmp = 0.022 * Math.pow(whirlT, 1.35) + 0.016 * crossT
       const shakeX =
@@ -393,8 +428,8 @@ export default function FlightController() {
     SCRATCH_MATRIX.lookAt(camera.position, LOOK_AT_SCRATCH, UP_VECTOR)
     camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
 
-    // Slow growing camera roll (0 -> ~18 deg -> ~26 deg -> ~32 deg peak), cleared cleanly at 0.685 cut
-    if (!isCutEndingA && whirlT > 0.0001) {
+    // Slow growing camera roll (0 -> ~18 deg -> ~26 deg -> ~32 deg peak), disabled on reduced motion and cleared at 0.685 cut
+    if (!skipWarp && !isCutEndingA && whirlT > 0.0001) {
       const ringRoll = THREE.MathUtils.smoothstep(p, 0.35, 0.60) * 8
       const crossRoll = crossT * 6
       const rollRad = THREE.MathUtils.degToRad(18 * whirlT + ringRoll + crossRoll)

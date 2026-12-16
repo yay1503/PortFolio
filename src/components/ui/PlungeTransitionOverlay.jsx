@@ -1,6 +1,8 @@
 import { useEffect, useRef } from 'react'
 import {
   plungeProgressRef,
+  prefersReducedMotion,
+  replayReturnActiveRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 
@@ -24,8 +26,21 @@ export default function PlungeTransitionOverlay() {
     let rafId = 0
     const syncOverlay = () => {
       const p = plungeProgressRef.current
+      const reduced = prefersReducedMotion()
 
-      if (p < 0.66) {
+      if (replayReturnActiveRef.current) {
+        whiteEl.style.opacity = '0'
+        blackEl.style.opacity = '0'
+      } else if (reduced) {
+        // Reduced motion: skip white-out flash cleanly and cross-fade gently to pitch black into Ending A
+        whiteEl.style.opacity = '0'
+        if (p <= 0.02 || p >= 0.80) {
+          blackEl.style.opacity = '0'
+        } else {
+          const fadeBlack = Math.sin(Math.min(1, p / 0.80) * Math.PI)
+          blackEl.style.opacity = (fadeBlack * 0.85).toFixed(4)
+        }
+      } else if (p < 0.66) {
         whiteEl.style.opacity = '0'
         blackEl.style.opacity = '0'
       } else if (p < 0.70) {
@@ -34,10 +49,16 @@ export default function PlungeTransitionOverlay() {
         const smooth = t * t * (3 - 2 * t)
         whiteEl.style.opacity = smooth.toFixed(4)
         blackEl.style.opacity = '0'
-      } else {
-        // Crisp hard cut to pure #000000 silence at 0.70
+      } else if (p < 0.75) {
+        // Crisp hard cut to pure #000000 silence at 0.70 held across 0.70 -> 0.75
         whiteEl.style.opacity = '0'
         blackEl.style.opacity = '1'
+      } else {
+        // 0.75 -> 0.82: gently reveal the lonely dimmed Black Hole out of the pitch-black void
+        whiteEl.style.opacity = '0'
+        const reveal = Math.max(0, Math.min(1, (p - 0.75) / 0.07))
+        const blackOpacity = 1 - reveal * reveal * (3 - 2 * reveal)
+        blackEl.style.opacity = blackOpacity.toFixed(4)
       }
 
       rafId = requestAnimationFrame(syncOverlay)

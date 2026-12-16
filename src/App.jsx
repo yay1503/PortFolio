@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { Canvas, useFrame } from '@react-three/fiber'
+import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import {
   Bloom,
   ChromaticAberration,
@@ -35,6 +35,7 @@ import AboutOverlay from './components/ui/AboutOverlay'
 import ActivityOverlay from './components/ui/ActivityOverlay'
 import ContactOverlay from './components/ui/ContactOverlay'
 import EducationOverlay from './components/ui/EducationOverlay'
+import PlungeEndingOverlay from './components/ui/PlungeEndingOverlay'
 import PlungeRingHud from './components/ui/PlungeRingHud'
 import PlungeTransitionOverlay from './components/ui/PlungeTransitionOverlay'
 import ProjectPanel from './components/ui/ProjectPanel'
@@ -45,19 +46,27 @@ import {
   journeyTimelineRef,
   liveHoldProgressRef,
   plungeProgressRef,
+  prefersReducedMotion,
+  replayReturnActiveRef,
   supernovaTimelineRef,
   usePortfolioStore,
 } from './store/usePortfolioStore'
 
 function PostEffects() {
+  const size = useThree((state) => state.size)
+  const isMobile = size.width < 768
   const chromaticRef = useRef(null)
   const vignetteRef = useRef(null)
   const lensRef = useRef(null)
   const intensityRef = useRef(0)
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05)
     const activeAct = usePortfolioStore.getState().act
+    const reduced = prefersReducedMotion()
+    const mobileViewport = state.size.width < 768
+    const skipHeavyPlungeFx =
+      mobileViewport || reduced || replayReturnActiveRef.current
 
     let targetIntensity = 0
     if (activeAct === 1) {
@@ -99,7 +108,7 @@ function PostEffects() {
       )
     } else if (activeAct === 5) {
       const p = plungeProgressRef.current
-      if (p >= 0.685) {
+      if (skipHeavyPlungeFx || p >= 0.685) {
         targetIntensity = 0
         intensityRef.current = 0
       } else {
@@ -121,7 +130,7 @@ function PostEffects() {
     const holdSq = hold * hold
 
     const pAct5 = activeAct === 5 ? plungeProgressRef.current : 0
-    const isCutEndingA = activeAct === 5 && pAct5 >= 0.685
+    const isCutEndingA = activeAct === 5 && (pAct5 >= 0.685 || skipHeavyPlungeFx)
     const plungeWhirl =
       activeAct === 5 && !isCutEndingA
         ? THREE.MathUtils.smoothstep(pAct5, 0.10, 0.35)
@@ -157,7 +166,7 @@ function PostEffects() {
   })
 
   return (
-    <EffectComposer>
+    <EffectComposer multisampling={0} resolutionScale={isMobile ? 0.5 : 1}>
       <GravitationalLensing />
       <Bloom
         mipmapBlur
@@ -262,6 +271,7 @@ export default function App() {
           <EducationOverlay />
           <ContactOverlay />
           <PlungeRingHud />
+          <PlungeEndingOverlay />
           <PlungeTransitionOverlay />
           <ProjectPanel />
         </>

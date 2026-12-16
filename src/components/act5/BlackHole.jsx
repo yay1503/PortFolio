@@ -857,10 +857,23 @@ export default function BlackHole() {
     blackHoleScreenRef.current.visible = CENTER_PROJ_SCRATCH.z < 1
 
     const dpr = Math.min(state.viewport.dpr || 1, 1.5)
+    const p = plungeProgressRef.current
+    const isEndingA = p >= 0.70
+
+    // Quiet lonely dimmed Black Hole state in Ending A (0.70 -> 1.00)
+    const endingT = isEndingA ? THREE.MathUtils.smoothstep(p, 0.70, 0.80) : 0
+    const calmBrightness =
+      (ctrl.discBrightness ?? 1.0) * THREE.MathUtils.lerp(1.0, 0.38, endingT)
+    smoothDiscBrightnessRef.current = THREE.MathUtils.damp(
+      smoothDiscBrightnessRef.current,
+      calmBrightness,
+      8.0,
+      dt,
+    )
     const liveDiscBrightness = smoothDiscBrightnessRef.current
+    const calmSpin = ctrl.spinSpeed * THREE.MathUtils.lerp(1.0, 0.55, endingT)
 
     // Relativistic blueshift across 0.60 -> 0.67, cleanly 0.0 below 0.60 and after 0.70 cut
-    const p = plungeProgressRef.current
     const blueshiftVal =
       p >= 0.60 && p < 0.70
         ? THREE.MathUtils.smoothstep(p, 0.60, 0.67)
@@ -872,13 +885,13 @@ export default function BlackHole() {
     }
     if (lensedStarsMatRef.current) {
       lensedStarsMatRef.current.uniforms.uTime.value = time
-      lensedStarsMatRef.current.uniforms.uOpacity.value = visibility
+      lensedStarsMatRef.current.uniforms.uOpacity.value = visibility * (1 - endingT)
     }
     if (lensedArchMatRef.current) {
       const uni = lensedArchMatRef.current.uniforms
       uni.uTime.value = time
-      uni.uOpacity.value = visibility
-      uni.uSpinSpeed.value = ctrl.spinSpeed
+      uni.uOpacity.value = visibility * (1 - endingT * 0.72)
+      uni.uSpinSpeed.value = calmSpin
       uni.uDiscBrightness.value = liveDiscBrightness
       uni.uFlareColor.value.copy(ctrl.flareColor)
       uni.uFlareIntensity.value = ctrl.flareIntensity
@@ -888,8 +901,8 @@ export default function BlackHole() {
     if (photonRingsMatRef.current) {
       const uni = photonRingsMatRef.current.uniforms
       uni.uTime.value = time
-      uni.uOpacity.value = visibility
-      uni.uSpinSpeed.value = ctrl.spinSpeed
+      uni.uOpacity.value = visibility * (1 - endingT * 0.48)
+      uni.uSpinSpeed.value = calmSpin
       uni.uDiscBrightness.value = liveDiscBrightness
       uni.uFlareColor.value.copy(ctrl.flareColor)
       uni.uFlareIntensity.value = ctrl.flareIntensity
@@ -899,8 +912,8 @@ export default function BlackHole() {
     if (discMatRef.current) {
       const uni = discMatRef.current.uniforms
       uni.uTime.value = time
-      uni.uOpacity.value = visibility
-      uni.uSpinSpeed.value = ctrl.spinSpeed
+      uni.uOpacity.value = visibility * (1 - endingT * 0.42)
+      uni.uSpinSpeed.value = calmSpin
       uni.uDiscBrightness.value = liveDiscBrightness
       uni.uFlareColor.value.copy(ctrl.flareColor)
       uni.uFlareIntensity.value = ctrl.flareIntensity
@@ -910,7 +923,7 @@ export default function BlackHole() {
     if (halosMatRef.current) {
       const uni = halosMatRef.current.uniforms
       uni.uTime.value = time
-      uni.uOpacity.value = visibility
+      uni.uOpacity.value = visibility * (1 - endingT * 0.85)
       uni.uDiscBrightness.value = liveDiscBrightness
       uni.uFlareColor.value.copy(ctrl.flareColor)
       uni.uFlareIntensity.value = ctrl.flareIntensity
@@ -918,9 +931,9 @@ export default function BlackHole() {
     if (embersMatRef.current) {
       const uni = embersMatRef.current.uniforms
       uni.uTime.value = time
-      uni.uOpacity.value = visibility
+      uni.uOpacity.value = visibility * (1 - endingT * 0.25)
       uni.uPixelRatio.value = dpr
-      uni.uSpinSpeed.value = ctrl.spinSpeed
+      uni.uSpinSpeed.value = calmSpin
       uni.uDiscBrightness.value = liveDiscBrightness
       uni.uFlareColor.value.copy(ctrl.flareColor)
       uni.uFlareIntensity.value = ctrl.flareIntensity
