@@ -1,45 +1,15 @@
 {
   "username": "yay1503",
   "source": "live",
-  "totalContributions": 804,
-  "totalCommitContributions": 770,
+  "totalContributions": 832,
+  "totalCommitContributions": 797,
   "restrictedContributionsCount": 0,
-  "longestStreak": 203,
+  "longestStreak": 208,
   "busiestDay": {
     "date": "2026-06-11",
     "count": 40
   },
   "days": [
-    {
-      "date": "2025-12-12",
-      "count": 0,
-      "weekday": 5,
-      "monthLabel": "Dec"
-    },
-    {
-      "date": "2025-12-13",
-      "count": 0,
-      "weekday": 6,
-      "monthLabel": "Dec"
-    },
-    {
-      "date": "2025-12-14",
-      "count": 0,
-      "weekday": 0,
-      "monthLabel": "Dec"
-    },
-    {
-      "date": "2025-12-15",
-      "count": 0,
-      "weekday": 1,
-      "monthLabel": "Dec"
-    },
-    {
-      "date": "2025-12-16",
-      "count": 0,
-      "weekday": 2,
-      "monthLabel": "Dec"
-    },
     {
       "date": "2025-12-17",
       "count": 0,
@@ -2199,6 +2169,36 @@
       "count": 12,
       "weekday": 5,
       "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-12",
+      "count": 20,
+      "weekday": 6,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-13",
+      "count": 1,
+      "weekday": 0,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-14",
+      "count": 2,
+      "weekday": 1,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-15",
+      "count": 4,
+      "weekday": 2,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-16",
+      "count": 1,
+      "weekday": 3,
+      "monthLabel": "Dec"
     }
   ],
   "otherRepos": [
@@ -2274,7 +2274,7 @@
     },
     {
       "name": "DistilBERT",
-      "description": "Public repository on GitHub.",
+      "description": "DistilBERT from scratch: a compact 6-layer PyTorch student model distilled from BERT using masked language modeling, soft-logit, and hidden-state alignment losses.",
       "language": "Jupyter Notebook",
       "stargazerCount": 0,
       "url": "https://github.com/yay1503/DistilBERT"
