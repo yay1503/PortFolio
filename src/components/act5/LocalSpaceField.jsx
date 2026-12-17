@@ -4,8 +4,6 @@ import * as THREE from 'three'
 import { STOP_BY_ID } from '../../config/flightStops'
 import {
   journeyTimelineRef,
-  plungeProgressRef,
-  replayReturnActiveRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import { createFlightCurves } from './flightPath'
@@ -29,8 +27,6 @@ const localStarVertexShader = /* glsl */ `
   uniform float uTime;
   uniform float uPixelRatio;
   uniform float uFade;
-  uniform float uPlungeProgress;
-  uniform vec3 uBlackHolePos;
 
   attribute vec3 aColor;
   attribute float aSize;
@@ -44,14 +40,6 @@ const localStarVertexShader = /* glsl */ `
 
   void main() {
     vec3 starPos = position;
-    float pullT = smoothstep(0.08, 0.35, uPlungeProgress);
-    if (pullT > 0.001) {
-      vec3 fromHole = starPos - uBlackHolePos;
-      float radialDist = length(fromHole);
-      float outerMask = smoothstep(8.0, 95.0, radialDist);
-      float compress = mix(1.0, 0.62, pullT * outerMask);
-      starPos = uBlackHolePos + fromHole * compress;
-    }
 
     vec4 mvPosition = modelViewMatrix * vec4(starPos, 1.0);
     float depth = max(-mvPosition.z, 1.0);
@@ -61,7 +49,7 @@ const localStarVertexShader = /* glsl */ `
     float distFade = 1.0 - smoothstep(145.0, 290.0, depth);
 
     vColor = aColor;
-    vBrightness = aBrightness * twinkle * (1.0 + pullT * 0.25);
+    vBrightness = aBrightness * twinkle;
     vAlpha = uFade * distFade;
 
     float ptSize = (aSize * 138.0 * uPixelRatio) / depth;
@@ -298,8 +286,6 @@ export default function LocalSpaceField() {
       uTime: { value: 0 },
       uPixelRatio: { value: Math.min(gl.getPixelRatio(), 1.5) },
       uFade: { value: 0 },
-      uPlungeProgress: { value: 0 },
-      uBlackHolePos: { value: STOP_BY_ID.contact.sectionPos.clone() },
     }),
     [gl],
   )
@@ -336,17 +322,11 @@ export default function LocalSpaceField() {
     const act = usePortfolioStore.getState().act
     const jt = journeyTimelineRef.current.time
 
-    // Cross-fade into local space at Dive end; dim smoothly to 0% during Ending A (0.70 -> 1.00) for pitch-black void
-    const baseFade =
+    // Cross-fade into local space at Dive end
+    const fade =
       act >= 5
         ? 1
         : THREE.MathUtils.clamp((jt - 7.6) / 1.2, 0, 1)
-    const p = plungeProgressRef.current
-    const endingDim =
-      act >= 5 && !replayReturnActiveRef.current && p >= 0.695
-        ? 1 - THREE.MathUtils.smoothstep(p, 0.695, 0.74)
-        : 1
-    const fade = baseFade * endingDim
 
     if (groupRef.current) {
       groupRef.current.visible = fade > 0.002
@@ -356,8 +336,6 @@ export default function LocalSpaceField() {
       starMatRef.current.uniforms.uTime.value = time
       starMatRef.current.uniforms.uPixelRatio.value = pr
       starMatRef.current.uniforms.uFade.value = fade
-      starMatRef.current.uniforms.uPlungeProgress.value =
-        act >= 5 && p < 0.685 && !replayReturnActiveRef.current ? p : 0
     }
 
     for (let i = 0; i < wispMatRefs.current.length; i++) {

@@ -25,25 +25,6 @@ export const galaxyTargetRef = {
 
 export const scrollProgressRef = { current: 0 }
 
-export const plungeProgressRef = { current: 0 }
-
-export const replayReturnActiveRef = { current: false }
-
-export function prefersReducedMotion() {
-  if (typeof window === 'undefined' || !window.matchMedia) return false
-  return window.matchMedia('(prefers-reduced-motion: reduce)').matches
-}
-
-export const ringReplayHudRef = {
-  current: {
-    visible: false,
-    opacity: 0,
-    label: '',
-    color: '#FFFFFF',
-    topPx: 96,
-  },
-}
-
 export const skillsFocusTargetRef = {
   current: {
     camOffset: new THREE.Vector3(),
@@ -158,10 +139,6 @@ export const usePortfolioStore = create((set) => ({
       journeyTimelineRef.current.phase = 'departure'
       journeyTimelineRef.current.time = 0
       scrollProgressRef.current = 0
-      plungeProgressRef.current = 0
-      replayReturnActiveRef.current = false
-      ringReplayHudRef.current.visible = false
-      ringReplayHudRef.current.opacity = 0
       skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
       skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
       activityFocusTargetRef.current.camOffset.set(0, 0, 0)
@@ -197,10 +174,6 @@ export const usePortfolioStore = create((set) => ({
     }
     if (act === 5) {
       scrollProgressRef.current = 0
-      plungeProgressRef.current = 0
-      replayReturnActiveRef.current = false
-      ringReplayHudRef.current.visible = false
-      ringReplayHudRef.current.opacity = 0
       skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
       skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
       activityFocusTargetRef.current.camOffset.set(0, 0, 0)
@@ -257,7 +230,7 @@ export const usePortfolioStore = create((set) => ({
     }
     set({
       targetScrollProgress:
-        progress === null ? null : Math.max(0, Math.min(2, progress)),
+        progress === null ? null : Math.max(0, Math.min(1, progress)),
       ...(progress !== null
         ? {
             selectedPlanet: null,
@@ -270,34 +243,6 @@ export const usePortfolioStore = create((set) => ({
             focusedEducationStage: null,
           }
         : {}),
-    })
-  },
-  startPlunge: () => {
-    replayReturnActiveRef.current = false
-    set({
-      targetScrollProgress: prefersReducedMotion() ? 2.0 : 1.35,
-      selectedPlanet: null,
-      focusedConstellation: null,
-      focusedActivityMonth: null,
-      hoveredDistantRepo: null,
-      hoveredEducationIdx: null,
-      hoveredStage: null,
-      hoveredSatelliteIdx: null,
-      focusedEducationStage: null,
-    })
-  },
-  replayTransmission: () => {
-    replayReturnActiveRef.current = true
-    set({
-      targetScrollProgress: 0.0,
-      selectedPlanet: null,
-      focusedConstellation: null,
-      focusedActivityMonth: null,
-      hoveredDistantRepo: null,
-      hoveredEducationIdx: null,
-      hoveredStage: null,
-      hoveredSatelliteIdx: null,
-      focusedEducationStage: null,
     })
   },
   setSelectedPlanet: (selectedPlanet) => set({ selectedPlanet }),
@@ -378,10 +323,6 @@ export const usePortfolioStore = create((set) => ({
     journeyTimelineRef.current.phase = 'idle'
     journeyTimelineRef.current.time = 0
     scrollProgressRef.current = 0
-    plungeProgressRef.current = 0
-    replayReturnActiveRef.current = false
-    ringReplayHudRef.current.visible = false
-    ringReplayHudRef.current.opacity = 0
     set({
       act: 3,
       isHolding: false,

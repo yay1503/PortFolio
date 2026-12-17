@@ -24,7 +24,6 @@ import FlightController from './components/act5/FlightController'
 import GravitationalLensing from './components/act5/GravitationalLensing'
 import LocalSpaceField from './components/act5/LocalSpaceField'
 import OrbitOfWork from './components/act5/OrbitOfWork'
-import PlungeRingReplay from './components/act5/PlungeRingReplay'
 import ProjectWorlds from './components/act5/ProjectWorlds'
 import SkillsConstellations from './components/act5/SkillsConstellations'
 import StellarNursery from './components/act5/StellarNursery'
@@ -35,9 +34,6 @@ import AboutOverlay from './components/ui/AboutOverlay'
 import ActivityOverlay from './components/ui/ActivityOverlay'
 import ContactOverlay from './components/ui/ContactOverlay'
 import EducationOverlay from './components/ui/EducationOverlay'
-import PlungeEndingOverlay from './components/ui/PlungeEndingOverlay'
-import PlungeRingHud from './components/ui/PlungeRingHud'
-import PlungeTransitionOverlay from './components/ui/PlungeTransitionOverlay'
 import ProjectPanel from './components/ui/ProjectPanel'
 import ProjectsOverlay from './components/ui/ProjectsOverlay'
 import SkillsOverlay from './components/ui/SkillsOverlay'
@@ -45,9 +41,6 @@ import TopNav from './components/ui/TopNav'
 import {
   journeyTimelineRef,
   liveHoldProgressRef,
-  plungeProgressRef,
-  prefersReducedMotion,
-  replayReturnActiveRef,
   supernovaTimelineRef,
   usePortfolioStore,
 } from './store/usePortfolioStore'
@@ -60,13 +53,9 @@ function PostEffects() {
   const lensRef = useRef(null)
   const intensityRef = useRef(0)
 
-  useFrame((state, delta) => {
+  useFrame((_, delta) => {
     const dt = Math.min(delta, 0.05)
     const activeAct = usePortfolioStore.getState().act
-    const reduced = prefersReducedMotion()
-    const mobileViewport = state.size.width < 768
-    const skipHeavyPlungeFx =
-      mobileViewport || reduced || replayReturnActiveRef.current
 
     let targetIntensity = 0
     if (activeAct === 1) {
@@ -106,22 +95,6 @@ function PostEffects() {
         10,
         dt,
       )
-    } else if (activeAct === 5) {
-      const p = plungeProgressRef.current
-      if (skipHeavyPlungeFx || p >= 0.685) {
-        targetIntensity = 0
-        intensityRef.current = 0
-      } else {
-        const whirlT = THREE.MathUtils.smoothstep(p, 0.10, 0.35)
-        const crossT = THREE.MathUtils.smoothstep(p, 0.60, 0.67)
-        targetIntensity = whirlT * 0.88 + crossT * 0.28
-        intensityRef.current = THREE.MathUtils.damp(
-          intensityRef.current,
-          targetIntensity,
-          10,
-          dt,
-        )
-      }
     } else {
       intensityRef.current = THREE.MathUtils.damp(intensityRef.current, 0, 10, dt)
     }
@@ -129,34 +102,14 @@ function PostEffects() {
     const hold = intensityRef.current
     const holdSq = hold * hold
 
-    const pAct5 = activeAct === 5 ? plungeProgressRef.current : 0
-    const isCutEndingA = activeAct === 5 && (pAct5 >= 0.685 || skipHeavyPlungeFx)
-    const plungeWhirl =
-      activeAct === 5 && !isCutEndingA
-        ? THREE.MathUtils.smoothstep(pAct5, 0.10, 0.35)
-        : 0
-    const plungeCross =
-      activeAct === 5 && !isCutEndingA
-        ? THREE.MathUtils.smoothstep(pAct5, 0.60, 0.67)
-        : 0
-
     if (chromaticRef.current) {
-      const ca = isCutEndingA
-        ? 0.0003
-        : activeAct === 5 && (plungeWhirl > 0 || plungeCross > 0)
-          ? 0.0003 + plungeWhirl * plungeWhirl * 0.002 + plungeCross * 0.0068
-          : 0.0003 + holdSq * 0.0085
+      const ca = 0.0003 + holdSq * 0.0085
       chromaticRef.current.offset.set(ca, ca)
     }
 
     if (vignetteRef.current) {
-      if (isCutEndingA) {
-        vignetteRef.current.offset = 0.45
-        vignetteRef.current.darkness = 0.32
-      } else {
-        vignetteRef.current.offset = Math.max(0.06, 0.45 - hold * 0.34)
-        vignetteRef.current.darkness = Math.min(0.96, 0.32 + hold * 0.60)
-      }
+      vignetteRef.current.offset = Math.max(0.06, 0.45 - hold * 0.34)
+      vignetteRef.current.darkness = Math.min(0.96, 0.32 + hold * 0.60)
     }
 
     if (lensRef.current) {
@@ -252,7 +205,6 @@ export default function App() {
             <StellarNursery />
             <BlackHoleForeshadow />
             <BlackHole />
-            <PlungeRingReplay />
           </>
         )}
 
@@ -270,9 +222,6 @@ export default function App() {
           <ActivityOverlay />
           <EducationOverlay />
           <ContactOverlay />
-          <PlungeRingHud />
-          <PlungeEndingOverlay />
-          <PlungeTransitionOverlay />
           <ProjectPanel />
         </>
       )}

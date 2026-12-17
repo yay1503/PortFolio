@@ -3,11 +3,9 @@ import { portfolioData } from '../../data/portfolioData'
 import {
   blackHoleScreenRef,
   blackHoleUniformsRef,
-  plungeProgressRef,
   scrollProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
-import { plungeAudio } from '../../utils/plungeAudio'
 import { spaceAudio } from '../../utils/spaceAudio'
 
 const BEAM_COLORS = {
@@ -23,17 +21,11 @@ export default function ContactOverlay() {
   const setTargetScrollProgress = usePortfolioStore(
     (state) => state.setTargetScrollProgress,
   )
-  const startPlunge = usePortfolioStore((state) => state.startPlunge)
 
   const [entered, setEntered] = useState(false)
   const [copied, setCopied] = useState(false)
-  const [plungeSoundOn, setPlungeSoundOn] = useState(false)
 
   const panelRef = useRef(null)
-  const plungeWrapRef = useRef(null)
-  const plungeBtnRef = useRef(null)
-  const audioWrapRef = useRef(null)
-  const audioBtnRef = useRef(null)
   const emailBeaconRef = useRef(null)
   const githubSatelliteRef = useRef(null)
   const beamSvgRef = useRef(null)
@@ -90,7 +82,6 @@ export default function ContactOverlay() {
         clearTimeout(copyTimerRef.current)
       }
       blackHoleUniformsRef.current.discBrightness = 1.0
-      plungeAudio.dispose()
     }
   }, [])
 
@@ -109,48 +100,24 @@ export default function ContactOverlay() {
       const dt = Math.min((now - lastTs) / 1000, 0.1)
       lastTs = now
       const u = scrollProgressRef.current
-      const p = plungeProgressRef.current
-      const commitT = p <= 0.001 ? 0 : Math.min(1, p / 0.10)
-      const commitEase = commitT * commitT * (3 - 2 * commitT)
 
       const revealFade =
         u <= 0.88 ? 0 : Math.max(0, Math.min(1, (u - 0.88) / 0.08))
 
-      // Smoothly reveal at Stop 5 (0.88 -> 0.96) and dim/slide away during Commitment (0.0 -> 0.10)
+      // Smoothly reveal at Stop 5 (0.88 -> 0.96)
       if (panelRef.current) {
-        const fade = revealFade * (1 - commitEase)
-        const slideY = (1 - revealFade) * 16 + commitEase * 24
-        panelRef.current.style.opacity = fade.toFixed(3)
+        const slideY = (1 - revealFade) * 16
+        panelRef.current.style.opacity = revealFade.toFixed(3)
         panelRef.current.style.transform = `translate3d(0, ${slideY.toFixed(2)}px, 0)`
       }
 
-      if (plungeWrapRef.current) {
-        const promptFade = revealFade * (1 - Math.min(1, p / 0.06))
-        plungeWrapRef.current.style.opacity = promptFade.toFixed(3)
-        plungeWrapRef.current.style.transform = `translate3d(0, ${(Math.min(1, p / 0.08) * 14).toFixed(2)}px, 0)`
-      }
-
-      if (audioWrapRef.current) {
-        const soundFade = revealFade * (1 - Math.min(1, p / 0.06))
-        audioWrapRef.current.style.opacity = soundFade.toFixed(3)
-      }
-
-      const restInteractive = isContactActive && u >= 0.88 && commitEase < 0.45
+      const restInteractive = isContactActive && u >= 0.88
       if (emailBeaconRef.current) {
         emailBeaconRef.current.style.pointerEvents = restInteractive ? 'auto' : 'none'
       }
       if (githubSatelliteRef.current) {
         githubSatelliteRef.current.style.pointerEvents = restInteractive ? 'auto' : 'none'
       }
-      if (plungeBtnRef.current) {
-        plungeBtnRef.current.style.pointerEvents =
-          isContactActive && u >= 0.88 && p <= 0.02 ? 'auto' : 'none'
-      }
-      if (audioBtnRef.current) {
-        audioBtnRef.current.style.pointerEvents =
-          isContactActive && u >= 0.88 && p <= 0.02 ? 'auto' : 'none'
-      }
-      plungeAudio.update(p)
       if (!restInteractive && hoveredChannelRef.current) {
         hoveredChannelRef.current = null
         blackHoleUniformsRef.current.discBrightness = 1.0
@@ -170,8 +137,7 @@ export default function ContactOverlay() {
       // Hover Light Beam connecting hovered channel rim to live Black Hole center
       const hovered = hoveredChannelRef.current
       const bh = blackHoleScreenRef.current
-      const targetBeamOp =
-        hovered && bh.visible && u >= 0.88 && commitEase < 0.45 ? 1 : 0
+      const targetBeamOp = hovered && bh.visible && u >= 0.88 ? 1 : 0
       beamOpacityRef.current +=
         (targetBeamOp - beamOpacityRef.current) * Math.min(1, dt * 12)
 
@@ -468,51 +434,6 @@ export default function ContactOverlay() {
             </div>
           </div>
         </section>
-      </div>
-
-      {/* Bottom-left unobtrusive Web Audio plunge soundscape toggle (OFF by default) */}
-      <div
-        ref={audioWrapRef}
-        className="pointer-events-none fixed bottom-7 left-5 sm:left-9"
-        style={{ opacity: 0 }}
-      >
-        <button
-          ref={audioBtnRef}
-          type="button"
-          data-testid="plunge-audio-toggle"
-          aria-pressed={plungeSoundOn}
-          onClick={() => {
-            if (!isContactActive) return
-            const next = plungeAudio.toggle()
-            setPlungeSoundOn(next)
-          }}
-          tabIndex={showSection ? 0 : -1}
-          className="pointer-events-none cursor-pointer rounded-full border border-slate-300/18 bg-[#040712]/65 px-3.5 py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] text-slate-300/75 backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8]/45 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
-        >
-          Sound: {plungeSoundOn ? 'On' : 'Off'}
-        </button>
-      </div>
-
-      {/* Bottom-center subtle trigger at rest (`plungeProgress === 0`) */}
-      <div
-        ref={plungeWrapRef}
-        className="pointer-events-none fixed inset-x-0 bottom-7 flex justify-center"
-        style={{ opacity: 0 }}
-      >
-        <button
-          ref={plungeBtnRef}
-          type="button"
-          data-testid="cross-horizon-btn"
-          onClick={() => {
-            if (!isContactActive) return
-            spaceAudio.playChime(293, 0.45)
-            startPlunge()
-          }}
-          tabIndex={showSection ? 0 : -1}
-          className="pointer-events-none cursor-pointer rounded-full border border-slate-300/20 bg-[#040712]/65 px-5 py-2 text-[11px] font-medium uppercase tracking-[0.22em] text-slate-300/80 backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8]/50 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
-        >
-          Cross the event horizon ↓
-        </button>
       </div>
 
       {/* Subtle Skip / Return control — shown only during Phases 2–4 */}
