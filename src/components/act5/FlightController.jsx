@@ -27,6 +27,7 @@ import {
   SECTION_IDS,
   STOP_BY_ID,
 } from '../../config/flightStops'
+import { getPrefersReducedMotion } from '../../utils/reducedMotion'
 
 const BASE_FOV = 45
 const SLINGSHOT_BURN_FOV = 60
@@ -124,11 +125,24 @@ export default function FlightController() {
   // Sync TopNav section jump clicks & departure triggers into target scroll ref
   useEffect(() => {
     if (targetScrollProgress === null) return
-    scrollTargetRef.current = THREE.MathUtils.clamp(
+    const clamped = THREE.MathUtils.clamp(
       targetScrollProgress,
       0,
       MAX_SCROLL,
     )
+    if (getPrefersReducedMotion()) {
+      if (clamped > 1.01) {
+        scrollTargetRef.current = 1.96
+        scrollCurrentRef.current = 1.96
+      } else if (scrollCurrentRef.current > 1.05 && clamped <= 1.0) {
+        scrollTargetRef.current = clamped
+        scrollCurrentRef.current = clamped
+      } else {
+        scrollTargetRef.current = clamped
+      }
+    } else {
+      scrollTargetRef.current = clamped
+    }
     usePortfolioStore.getState().setTargetScrollProgress(null)
   }, [targetScrollProgress])
 
@@ -144,6 +158,29 @@ export default function FlightController() {
       }
     }
 
+    const computeNextScroll = (prev, rawDelta, direction) => {
+      let next = THREE.MathUtils.clamp(prev + rawDelta, 0, MAX_SCROLL)
+      if (getPrefersReducedMotion()) {
+        if (prev <= 1.005 && next > 1.005) {
+          scrollCurrentRef.current = 1.96
+          return 1.96
+        }
+        if (prev >= 1.90 && direction < 0) {
+          scrollCurrentRef.current = 1.0
+          detentLockUntilRef.current = performance.now() + 450
+          return 1.0
+        }
+      }
+      const now = performance.now()
+      if (prev > 1.0005 && next <= 1.0) {
+        next = 1.0
+        detentLockUntilRef.current = now + 450
+      } else if (prev <= 1.0 && direction < 0 && now < detentLockUntilRef.current) {
+        next = 1.0
+      }
+      return next
+    }
+
     const handleWheel = (event) => {
       if (usePortfolioStore.getState().selectedPlanet !== null) return
       if (Math.abs(event.deltaY) > 0.5) {
@@ -152,20 +189,11 @@ export default function FlightController() {
       }
       const clampedDelta =
         Math.sign(event.deltaY) * Math.min(Math.abs(event.deltaY), 120)
-      const prev = scrollTargetRef.current
-      let next = THREE.MathUtils.clamp(
-        prev + clampedDelta * 0.00048,
-        0,
-        MAX_SCROLL,
+      scrollTargetRef.current = computeNextScroll(
+        scrollTargetRef.current,
+        clampedDelta * 0.00048,
+        event.deltaY,
       )
-      const now = performance.now()
-      if (prev > 1.0005 && next <= 1.0) {
-        next = 1.0
-        detentLockUntilRef.current = now + 450
-      } else if (prev <= 1.0 && event.deltaY < 0 && now < detentLockUntilRef.current) {
-        next = 1.0
-      }
-      scrollTargetRef.current = next
     }
 
     const handleTouchStart = (event) => {
@@ -183,20 +211,11 @@ export default function FlightController() {
         interruptEducationIntro()
         departureAutoPlayRef.current = false
       }
-      const prev = scrollTargetRef.current
-      let next = THREE.MathUtils.clamp(
-        prev + deltaY * 0.0014,
-        0,
-        MAX_SCROLL,
+      scrollTargetRef.current = computeNextScroll(
+        scrollTargetRef.current,
+        deltaY * 0.0014,
+        deltaY,
       )
-      const now = performance.now()
-      if (prev > 1.0005 && next <= 1.0) {
-        next = 1.0
-        detentLockUntilRef.current = now + 450
-      } else if (prev <= 1.0 && deltaY < 0 && now < detentLockUntilRef.current) {
-        next = 1.0
-      }
-      scrollTargetRef.current = next
     }
 
     const handleTouchEnd = () => {
@@ -215,20 +234,11 @@ export default function FlightController() {
 
       interruptEducationIntro()
       departureAutoPlayRef.current = false
-      const prev = scrollTargetRef.current
-      let next = THREE.MathUtils.clamp(
-        prev + step,
-        0,
-        MAX_SCROLL,
+      scrollTargetRef.current = computeNextScroll(
+        scrollTargetRef.current,
+        step,
+        step,
       )
-      const now = performance.now()
-      if (prev > 1.0005 && next <= 1.0) {
-        next = 1.0
-        detentLockUntilRef.current = now + 450
-      } else if (prev <= 1.0 && step < 0 && now < detentLockUntilRef.current) {
-        next = 1.0
-      }
-      scrollTargetRef.current = next
     }
 
     window.addEventListener('wheel', handleWheel, { passive: true })
@@ -281,27 +291,33 @@ export default function FlightController() {
     scrollProgressRef.current = u
     departureProgressRef.current = dep
 
+    const reducedMotion = getPrefersReducedMotion()
+
     // Phase 3 burn FOV (45 -> 60 across 0.26..0.31), Phase 4 release (60 -> 75 across 0.31..0.47),
     // Phase 5 Look Back cut (52 deg across 0.47..0.54), cutting back cleanly to 75 deg at 0.54+
-    const burnCamT = smoothstep(0.26, DEPARTURE_PHASE4_START, dep)
-    const releaseT = THREE.MathUtils.clamp(
-      (dep - DEPARTURE_PHASE4_START) / 0.25,
-      0,
-      1,
-    )
-    const isLookBack = dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
+    const burnCamT = reducedMotion ? 0 : smoothstep(0.26, DEPARTURE_PHASE4_START, dep)
+    const releaseT = reducedMotion
+      ? 0
+      : THREE.MathUtils.clamp(
+          (dep - DEPARTURE_PHASE4_START) / 0.25,
+          0,
+          1,
+        )
+    const isLookBack = !reducedMotion && dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
 
     if (act === 5) {
       let targetFov = BASE_FOV
-      if (isLookBack) {
-        targetFov = REAR_CAM_FOV
-      } else if (dep >= DEPARTURE_PHASE5_END) {
-        targetFov = RELEASE_CHASE_FOV
-      } else if (dep >= DEPARTURE_PHASE4_START) {
-        const chaseFovT = smoothstep(DEPARTURE_PHASE4_START, DEPARTURE_PHASE5_START, dep)
-        targetFov = SLINGSHOT_BURN_FOV + (RELEASE_CHASE_FOV - SLINGSHOT_BURN_FOV) * chaseFovT
-      } else if (dep > 0.26) {
-        targetFov = BASE_FOV + (SLINGSHOT_BURN_FOV - BASE_FOV) * burnCamT
+      if (!reducedMotion) {
+        if (isLookBack) {
+          targetFov = REAR_CAM_FOV
+        } else if (dep >= DEPARTURE_PHASE5_END) {
+          targetFov = RELEASE_CHASE_FOV
+        } else if (dep >= DEPARTURE_PHASE4_START) {
+          const chaseFovT = smoothstep(DEPARTURE_PHASE4_START, DEPARTURE_PHASE5_START, dep)
+          targetFov = SLINGSHOT_BURN_FOV + (RELEASE_CHASE_FOV - SLINGSHOT_BURN_FOV) * chaseFovT
+        } else if (dep > 0.26) {
+          targetFov = BASE_FOV + (SLINGSHOT_BURN_FOV - BASE_FOV) * burnCamT
+        }
       }
       if (Math.abs(camera.fov - targetFov) > 0.01) {
         camera.fov = targetFov
@@ -372,11 +388,13 @@ export default function FlightController() {
         .addScaledVector(BH_RIGHT_SCRATCH, 0.78)
         .addScaledVector(BH_UP_SCRATCH, 0.62)
       LOOK_AT_SCRATCH.copy(REAR_CAM_LOOK)
-    } else if (dep >= DEPARTURE_PHASE4_START) {
+    } else if (!reducedMotion && dep >= DEPARTURE_PHASE4_START) {
       chaseCamCurve.getPointAt(releaseT, CAM_POS_SCRATCH)
       chaseLookCurve.getPointAt(releaseT, LOOK_AT_SCRATCH)
       if (dep > 0.56) {
-        const extraAdvance = (dep - 0.56) * 265.0
+        // Hold camera smoothly after 0.72 so ProbeJP01 pulls deep into the Phase 8 void as a tiny pinpoint
+        const camDep = Math.min(dep, 0.72)
+        const extraAdvance = (camDep - 0.56) * 265.0
         departureCurve.getTangentAt(1, PROBE_TAN_SCRATCH).normalize()
         CAM_POS_SCRATCH.addScaledVector(PROBE_TAN_SCRATCH, extraAdvance)
         LOOK_AT_SCRATCH.addScaledVector(PROBE_TAN_SCRATCH, extraAdvance)
@@ -472,7 +490,7 @@ export default function FlightController() {
     CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, parallaxYRef.current)
 
     // Subtle engine-ignition camera micro-shake during Phase 3 full burn (0.26 -> 0.31)
-    if (dep < DEPARTURE_PHASE4_START && burnCamT > 0.002 && state.size.width >= 768) {
+    if (!reducedMotion && dep < DEPARTURE_PHASE4_START && burnCamT > 0.002 && state.size.width >= 768) {
       const elapsed = state.clock.elapsedTime
       const shakeEnv = Math.sin(burnCamT * Math.PI * 0.85) * 0.015
       const sx = (Math.sin(elapsed * 43.7) * 0.65 + Math.cos(elapsed * 73.1) * 0.35) * shakeEnv

@@ -8,6 +8,8 @@ export const DEPARTURE_PHASE5_START = 0.47
 export const DEPARTURE_PHASE5_END = 0.54
 
 export const DEPARTURE_PROBE_SCALE = 2.85
+// Forward sightline along the held Phase 6->8 chase camera (chaseLook(1) - chaseCam(1))
+export const PHASE8_RECEDE_DIR = new THREE.Vector3(11.5, 3.0, -17.0).normalize()
 
 // Distant spiral galaxy smudge beside the Black Hole representing the portfolio journey (visible in Phase 5 Look Back)
 export const HOME_GALAXY_POS = new THREE.Vector3(42.5, 4.2, -193.0)
@@ -97,7 +99,12 @@ export function sampleDepartureProbePose(curve, lut, dep, elapsedSec, outPos, ou
   curve.getPointAt(u, outPos)
   curve.getTangentAt(u, outTan).normalize()
   if (dep > DEPARTURE_PATH_END) {
-    outPos.addScaledVector(outTan, (dep - DEPARTURE_PATH_END) * 265.0)
+    const baseAdvance = (Math.min(dep, 0.72) - DEPARTURE_PATH_END) * 265.0
+    outPos.addScaledVector(outTan, baseAdvance)
+    if (dep > 0.72) {
+      const deepPull = Math.pow((dep - 0.72) / 0.16, 1.55) * 240.0
+      outPos.addScaledVector(PHASE8_RECEDE_DIR, deepPull)
+    }
   }
 
   const blackHolePos = STOP_BY_ID.contact.sectionPos

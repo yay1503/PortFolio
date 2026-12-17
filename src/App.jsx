@@ -19,6 +19,7 @@ import Act4Scene from './components/act4/Act4Scene'
 import AboutPlanet from './components/act5/AboutPlanet'
 import BlackHole from './components/act5/BlackHole'
 import BlackHoleForeshadow from './components/act5/BlackHoleForeshadow'
+import DepartureEdgeHaze from './components/act5/DepartureEdgeHaze'
 import DepartureStarfield from './components/act5/DepartureStarfield'
 import DepartureSystem from './components/act5/DepartureSystem'
 import DistantRepoGalaxy from './components/act5/DistantRepoGalaxy'
@@ -35,8 +36,10 @@ import Act3Overlay from './components/ui/Act3Overlay'
 import AboutOverlay from './components/ui/AboutOverlay'
 import ActivityOverlay from './components/ui/ActivityOverlay'
 import ContactOverlay from './components/ui/ContactOverlay'
-import DepartureHud from './components/ui/DepartureHud'
+import DepartureEndingOverlay from './components/ui/DepartureEndingOverlay'
+import DepartureHUD from './components/ui/DepartureHUD'
 import DepartureRearCamOverlay from './components/ui/DepartureRearCamOverlay'
+import { usePrefersReducedMotion } from './utils/reducedMotion'
 import EducationOverlay from './components/ui/EducationOverlay'
 import ProjectPanel from './components/ui/ProjectPanel'
 import ProjectsOverlay from './components/ui/ProjectsOverlay'
@@ -50,16 +53,20 @@ import {
   usePortfolioStore,
 } from './store/usePortfolioStore'
 
+const BG_SPACE_COLOR = new THREE.Color('#02030a')
+const BG_PURE_BLACK = new THREE.Color('#000000')
+
 function PostEffects() {
   const size = useThree((state) => state.size)
   const isMobile = size.width < 768
+  const reducedMotion = usePrefersReducedMotion()
   const chromaticRef = useRef(null)
   const noiseRef = useRef(null)
   const vignetteRef = useRef(null)
   const lensRef = useRef(null)
   const intensityRef = useRef(0)
 
-  useFrame((_, delta) => {
+  useFrame((state, delta) => {
     const dt = Math.min(delta, 0.05)
     const activeAct = usePortfolioStore.getState().act
 
@@ -111,20 +118,40 @@ function PostEffects() {
     const dep = activeAct === 5 ? departureProgressRef.current : 0
     const releaseCa =
       activeAct === 5 && dep >= 0.31
-        ? THREE.MathUtils.smoothstep(dep, 0.31, 0.47) * 0.0014
+        ? THREE.MathUtils.smoothstep(dep, 0.31, 0.47) * 0.0014 * (1 - THREE.MathUtils.smoothstep(dep, 0.68, 0.80))
         : 0
     const isLookBack = activeAct === 5 && dep >= 0.47 && dep < 0.54
-    const targetNoise = isLookBack
-      ? 0.06
-      : activeAct === 5 && dep >= 0.31
-        ? 0.03
-        : 0.025
+    const silenceFade =
+      activeAct === 5 && dep >= 0.78
+        ? 1 - THREE.MathUtils.smoothstep(dep, 0.78, 0.89)
+        : 1
 
-    if (chromaticRef.current) {
+    // Transition scene background smoothly to pure #000000 across Phase 7-8 (0.68 -> 0.79) or calm reduced-motion fade
+    if (state.scene.background instanceof THREE.Color) {
+      const voidT =
+        activeAct === 5
+          ? reducedMotion
+            ? THREE.MathUtils.smoothstep(dep, 0.02, 0.25)
+            : THREE.MathUtils.smoothstep(dep, 0.68, 0.79)
+          : 0
+      state.scene.background.lerpColors(BG_SPACE_COLOR, BG_PURE_BLACK, voidT)
+    }
+
+    const baseNoise =
+      reducedMotion
+        ? 0.012
+        : isLookBack
+          ? 0.06
+          : activeAct === 5 && dep >= 0.31
+            ? 0.03
+            : 0.025
+    const targetNoise = baseNoise * silenceFade
+
+    if (chromaticRef.current && !isMobile && !reducedMotion) {
       const ca = isLookBack
         ? 0.0009
         : activeAct === 5 && dep >= 0.31
-          ? 0.0003 + releaseCa
+          ? 0.0003 * silenceFade + releaseCa
           : 0.0003 + holdSq * 0.0085
       chromaticRef.current.offset.set(ca, ca)
     }
@@ -134,13 +161,16 @@ function PostEffects() {
     }
 
     if (vignetteRef.current) {
-      if (isLookBack) {
+      if (reducedMotion) {
+        vignetteRef.current.offset = 0.45
+        vignetteRef.current.darkness = 0.32 * silenceFade
+      } else if (isLookBack) {
         vignetteRef.current.offset = 0.38
         vignetteRef.current.darkness = 0.46
       } else if (activeAct === 5 && dep >= 0.31) {
         const vigT = THREE.MathUtils.smoothstep(dep, 0.31, 0.47)
         vignetteRef.current.offset = 0.45 - vigT * 0.06
-        vignetteRef.current.darkness = 0.32 + vigT * 0.08
+        vignetteRef.current.darkness = (0.32 + vigT * 0.08) * silenceFade
       } else {
         vignetteRef.current.offset = Math.max(0.06, 0.45 - hold * 0.34)
         vignetteRef.current.darkness = Math.min(0.96, 0.32 + hold * 0.60)
@@ -148,7 +178,7 @@ function PostEffects() {
     }
 
     if (lensRef.current) {
-      const bend = -holdSq * 0.2
+      const bend = reducedMotion ? 0 : -holdSq * 0.2
       lensRef.current.distortion.set(bend, bend)
     }
   })
@@ -160,8 +190,10 @@ function PostEffects() {
         mipmapBlur
         luminanceThreshold={0.72}
         luminanceSmoothing={0.22}
-        intensity={0.9}
-        radius={0.38}
+        intensity={isMobile ? 0.72 : 0.9}
+        radius={isMobile ? 0.32 : 0.38}
+        levels={isMobile ? 4 : 8}
+        resolutionScale={isMobile ? 0.5 : 1}
       />
       <LensDistortion
         ref={lensRef}
@@ -169,12 +201,14 @@ function PostEffects() {
         principalPoint={[0, 0]}
         focalLength={[1, 1]}
       />
-      <ChromaticAberration
-        ref={chromaticRef}
-        radialModulation
-        modulationOffset={0.18}
-        offset={[0.0003, 0.0003]}
-      />
+      {!isMobile && !reducedMotion && (
+        <ChromaticAberration
+          ref={chromaticRef}
+          radialModulation
+          modulationOffset={0.18}
+          offset={[0.0003, 0.0003]}
+        />
+      )}
       <Noise ref={noiseRef} opacity={0.025} premultiply />
       <Vignette ref={vignetteRef} offset={0.45} darkness={0.32} />
     </EffectComposer>
@@ -240,6 +274,7 @@ export default function App() {
             <StellarNursery />
             <BlackHoleForeshadow />
             <BlackHole />
+            <DepartureEdgeHaze />
             <DepartureStarfield />
             <DepartureSystem />
           </>
@@ -259,8 +294,9 @@ export default function App() {
           <ActivityOverlay />
           <EducationOverlay />
           <ContactOverlay />
-          <DepartureHud />
+          <DepartureHUD />
           <DepartureRearCamOverlay />
+          <DepartureEndingOverlay />
           <ProjectPanel />
         </>
       )}

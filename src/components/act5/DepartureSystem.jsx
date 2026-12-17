@@ -9,6 +9,9 @@ import {
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import {
+  getPrefersReducedMotion,
+} from '../../utils/reducedMotion'
+import {
   buildDepartureWarpedLut,
   createDepartureCurve,
   DEPARTURE_ENTRY_START,
@@ -17,6 +20,7 @@ import {
   DEPARTURE_PROBE_SCALE,
   getDepartureSpeedMultiplier,
   HOME_GALAXY_POS,
+  PHASE8_RECEDE_DIR,
   sampleDepartureProbePose,
   smoothstep,
 } from './departurePath'
@@ -138,6 +142,24 @@ const galaxySmudgeFragmentShader = /* glsl */ `
   }
 `
 
+const pinpointFragmentShader = /* glsl */ `
+  uniform float uIntensity;
+  varying vec2 vUv;
+
+  void main() {
+    if (uIntensity <= 0.004) discard;
+    vec2 p = (vUv - 0.5) * 2.0;
+    float d = length(p);
+    if (d >= 1.0) discard;
+
+    float core = exp(-d * d * 18.0);
+    float halo = exp(-d * d * 4.2) * 0.55;
+    vec3 col = mix(vec3(0.56, 0.78, 1.0), vec3(1.0, 0.99, 0.97), core);
+    float alpha = clamp((core + halo) * uIntensity, 0.0, 1.0);
+    gl_FragColor = vec4(col * (1.75 + uIntensity * 1.4), alpha);
+  }
+`
+
 const lightShaftFragmentShader = /* glsl */ `
   uniform float uOpacity;
   varying vec2 vUv;
@@ -173,6 +195,10 @@ export default function DepartureSystem() {
   const galaxyMatRef = useRef(null)
   const shaftMeshRef = useRef(null)
   const shaftMatRef = useRef(null)
+  const pinpointMeshRef = useRef(null)
+  const pinpointMatRef = useRef(null)
+  const vanishTrailMeshRef = useRef(null)
+  const vanishTrailMatRef = useRef(null)
   const prevDepRef = useRef(0)
 
   const blackHolePos = STOP_BY_ID.contact.sectionPos
@@ -262,20 +288,38 @@ export default function DepartureSystem() {
     [],
   )
 
+  const pinpointUniforms = useMemo(
+    () => ({
+      uIntensity: { value: 0 },
+    }),
+    [],
+  )
+
+  const vanishTrailGeo = useMemo(() => {
+    const geom = new THREE.BufferGeometry()
+    const pos = new Float32Array(6)
+    geom.setAttribute('position', new THREE.BufferAttribute(pos, 3))
+    return geom
+  }, [])
+
   useEffect(() => {
     return () => {
       trailGeometry.dispose()
+      vanishTrailGeo.dispose()
       trailMatRef.current?.dispose()
       galaxyMatRef.current?.dispose()
       shaftMatRef.current?.dispose()
+      pinpointMatRef.current?.dispose()
+      vanishTrailMatRef.current?.dispose()
       blackHoleUniformsRef.current.spinSpeed = 1.0
       homeGalaxyScreenRef.current.visible = false
     }
-  }, [trailGeometry])
+  }, [trailGeometry, vanishTrailGeo])
 
   useFrame((state) => {
     const act = usePortfolioStore.getState().act
-    const dep = act === 5 ? departureProgressRef.current : 0
+    const reduced = getPrefersReducedMotion()
+    const dep = act === 5 && !reduced ? departureProgressRef.current : 0
     const prevDep = prevDepRef.current
     prevDepRef.current = dep
 
@@ -283,14 +327,14 @@ export default function DepartureSystem() {
     const wakeT = smoothstep(0.0, DEPARTURE_ENTRY_START, dep)
     blackHoleUniformsRef.current.spinSpeed = 1.0 + 0.10 * wakeT
 
-    const isProbeVisible = dep >= DEPARTURE_ENTRY_START - 0.005
+    const isProbeVisible = !reduced && dep >= DEPARTURE_ENTRY_START - 0.005 && dep < 0.882
     if (probeGroupRef.current) {
       probeGroupRef.current.visible = isProbeVisible
     }
 
     const isLookBack = dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
     if (trailMeshRef.current) {
-      trailMeshRef.current.visible = dep > DEPARTURE_ENTRY_START + 0.002 && !isLookBack
+      trailMeshRef.current.visible = dep > DEPARTURE_ENTRY_START + 0.002 && !isLookBack && dep < 0.675
     }
 
     // Update distant spiral galaxy smudge & diagonal lens scatter shaft during Phase 5 Look Back (0.47 -> 0.54)
@@ -329,6 +373,8 @@ export default function DepartureSystem() {
       probeStateRef.current.throttle = 0
       probeStateRef.current.recordGlint = 0
       probeStateRef.current.timeScale = 1.0
+      if (pinpointMeshRef.current) pinpointMeshRef.current.visible = false
+      if (vanishTrailMeshRef.current) vanishTrailMeshRef.current.visible = false
       return
     }
 
@@ -379,15 +425,59 @@ export default function DepartureSystem() {
       probeStateRef.current.triggerPuffMask |= 8
     }
 
-    // Thruster plume: 0.0 coast -> 1.0 full burn (0.267..0.31) -> smooth settle to 0.35 cruise plume (0.31..0.38+)
+    // Thruster plume: 0.0 coast -> 1.0 full burn (0.267..0.31) -> 0.35 cruise (0.385..0.79) -> shrink to zero (0.81..0.875)
     let liveThrottle = 0.0
     if (dep >= 0.267 && dep < 0.31) {
       liveThrottle = smoothstep(0.267, 0.282, dep)
-    } else if (dep >= 0.31) {
+    } else if (dep >= 0.31 && dep < 0.79) {
       const releaseEase = smoothstep(0.31, 0.385, dep)
       liveThrottle = THREE.MathUtils.lerp(1.0, 0.35, releaseEase)
+    } else if (dep >= 0.79) {
+      liveThrottle = 0.35 * (1.0 - smoothstep(0.81, 0.875, dep))
     }
     probeStateRef.current.throttle = liveThrottle
+
+    // Phase 8 Last Light (0.76 -> 0.88): blue-white pinpoint with one subtle flicker before full extinction at 0.88
+    if (pinpointMeshRef.current && pinpointMatRef.current) {
+      const pinFadeIn = smoothstep(0.75, 0.80, dep)
+      const pinDim = 1.0 - smoothstep(0.81, 0.878, dep) * 0.82
+      const pinCut = 1.0 - smoothstep(0.872, 0.880, dep)
+      const flickerDip = Math.exp(-Math.pow((dep - 0.858) / 0.0045, 2))
+      const flickerRebound = Math.exp(-Math.pow((dep - 0.867) / 0.0035, 2))
+      const flickerMult = 1.0 - 0.76 * flickerDip + 0.38 * flickerRebound
+      const pinIntensity = Math.max(0, pinFadeIn * pinDim * pinCut * flickerMult)
+
+      pinpointMeshRef.current.visible = pinIntensity > 0.005
+      if (pinpointMeshRef.current.visible) {
+        const dist = SCRATCH_POS.distanceTo(state.camera.position)
+        const baseScale = dist * 0.022 * (0.45 + 0.55 * pinCut)
+        pinpointMeshRef.current.position.copy(SCRATCH_POS)
+        pinpointMeshRef.current.quaternion.copy(state.camera.quaternion)
+        pinpointMeshRef.current.scale.set(baseScale, baseScale, 1)
+        pinpointMatRef.current.uniforms.uIntensity.value = pinIntensity
+      }
+    }
+
+    // Faint short vanishing trail behind the Phase 8 pinpoint (0.77 -> 0.872)
+    if (vanishTrailMeshRef.current && vanishTrailMatRef.current) {
+      const vtFade = smoothstep(0.77, 0.805, dep) * (1.0 - smoothstep(0.835, 0.872, dep))
+      vanishTrailMeshRef.current.visible = vtFade > 0.005
+      if (vanishTrailMeshRef.current.visible) {
+        const posAttr = vanishTrailGeo.getAttribute('position')
+        const tailLen = 22.0 * (1.0 - smoothstep(0.81, 0.87, dep))
+        const dirMix = smoothstep(0.72, 0.78, dep)
+        SCRATCH_FORWARD.copy(SCRATCH_TAN).lerp(PHASE8_RECEDE_DIR, dirMix).normalize()
+        posAttr.setXYZ(0, SCRATCH_POS.x, SCRATCH_POS.y, SCRATCH_POS.z)
+        posAttr.setXYZ(
+          1,
+          SCRATCH_POS.x - SCRATCH_FORWARD.x * tailLen,
+          SCRATCH_POS.y - SCRATCH_FORWARD.y * tailLen,
+          SCRATCH_POS.z - SCRATCH_FORWARD.z * tailLen,
+        )
+        posAttr.needsUpdate = true
+        vanishTrailMatRef.current.opacity = vtFade * 0.62
+      }
+    }
 
     // Reversible spline light trail updated cleanly via uniform up to current probe u
     if (trailMatRef.current) {
@@ -464,6 +554,32 @@ export default function DepartureSystem() {
           toneMapped={false}
         />
       </mesh>
+
+      {/* Phase 8 Last Light pinpoint & faint vanishing trail (0.76 -> 0.88) */}
+      <mesh ref={pinpointMeshRef} frustumCulled={false} renderOrder={8} visible={false}>
+        <planeGeometry args={[1, 1]} />
+        <shaderMaterial
+          ref={pinpointMatRef}
+          vertexShader={galaxySmudgeVertexShader}
+          fragmentShader={pinpointFragmentShader}
+          uniforms={pinpointUniforms}
+          transparent
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+          toneMapped={false}
+        />
+      </mesh>
+      <line ref={vanishTrailMeshRef} geometry={vanishTrailGeo} frustumCulled={false} renderOrder={7} visible={false}>
+        <lineBasicMaterial
+          ref={vanishTrailMatRef}
+          color="#9FD0FF"
+          transparent
+          opacity={0}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+          toneMapped={false}
+        />
+      </line>
 
       {/* Hero ProbeJP01 positioned and oriented in useFrame (~4% at Entry -> ~12% at 2.4R closest pass) */}
       <group ref={probeGroupRef} scale={DEPARTURE_PROBE_SCALE} visible={false}>

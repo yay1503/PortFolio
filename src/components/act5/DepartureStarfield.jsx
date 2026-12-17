@@ -5,6 +5,7 @@ import {
   departureProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
+import { getPrefersReducedMotion } from '../../utils/reducedMotion'
 import { createDepartureCurve, smoothstep } from './departurePath'
 
 const Z_SPAN = 220.0
@@ -401,7 +402,7 @@ export default function DepartureStarfield() {
   useFrame((state) => {
     const act = usePortfolioStore.getState().act
     const dep = act === 5 ? departureProgressRef.current : 0
-    const active = act === 5 && dep >= 0.305 && dep <= 0.685
+    const active = act === 5 && !getPrefersReducedMotion() && dep >= 0.305 && dep <= 0.685
 
     if (groupRef.current) {
       groupRef.current.visible = active

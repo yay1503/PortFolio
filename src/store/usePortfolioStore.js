@@ -1,6 +1,8 @@
 import * as THREE from 'three'
 import { create } from 'zustand'
 import { STOP_BY_ID } from '../config/flightStops'
+import { departureAudio } from '../utils/departureAudio'
+import { getPrefersReducedMotion } from '../utils/reducedMotion'
 import { spaceAudio } from '../utils/spaceAudio'
 
 export const liveHoldProgressRef = { current: 0 }
@@ -263,9 +265,10 @@ export const usePortfolioStore = create((set) => ({
     })
   },
   beginDeparture: () => {
-    departureAutoPlayRef.current = true
+    const reduced = getPrefersReducedMotion()
+    departureAutoPlayRef.current = !reduced
     set({
-      targetScrollProgress: 1.07,
+      targetScrollProgress: reduced ? 1.96 : 1.07,
       selectedPlanet: null,
       focusedConstellation: null,
       focusedActivityMonth: null,
@@ -290,6 +293,20 @@ export const usePortfolioStore = create((set) => ({
     set({
       targetScrollProgress: 1.0 + targetDep,
       selectedPlanet: null,
+    })
+  },
+  replayDeparture: () => {
+    departureAutoPlayRef.current = false
+    set({
+      targetScrollProgress: 1.0,
+      selectedPlanet: null,
+      focusedConstellation: null,
+      focusedActivityMonth: null,
+      hoveredDistantRepo: null,
+      hoveredEducationIdx: null,
+      hoveredStage: null,
+      hoveredSatelliteIdx: null,
+      focusedEducationStage: null,
     })
   },
   setSelectedPlanet: (selectedPlanet) => set({ selectedPlanet }),
@@ -351,6 +368,7 @@ export const usePortfolioStore = create((set) => ({
     set((state) => {
       const nextMuted = !state.isMuted
       spaceAudio.setMuted(nextMuted)
+      departureAudio.setEnabled(!nextMuted, departureProgressRef.current)
       return { isMuted: nextMuted }
     }),
   triggerSupernova: () => {
