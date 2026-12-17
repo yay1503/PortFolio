@@ -19,6 +19,7 @@ import Act4Scene from './components/act4/Act4Scene'
 import AboutPlanet from './components/act5/AboutPlanet'
 import BlackHole from './components/act5/BlackHole'
 import BlackHoleForeshadow from './components/act5/BlackHoleForeshadow'
+import DepartureSystem from './components/act5/DepartureSystem'
 import DistantRepoGalaxy from './components/act5/DistantRepoGalaxy'
 import FlightController from './components/act5/FlightController'
 import GravitationalLensing from './components/act5/GravitationalLensing'
@@ -33,6 +34,7 @@ import Act3Overlay from './components/ui/Act3Overlay'
 import AboutOverlay from './components/ui/AboutOverlay'
 import ActivityOverlay from './components/ui/ActivityOverlay'
 import ContactOverlay from './components/ui/ContactOverlay'
+import DepartureHud from './components/ui/DepartureHud'
 import EducationOverlay from './components/ui/EducationOverlay'
 import ProjectPanel from './components/ui/ProjectPanel'
 import ProjectsOverlay from './components/ui/ProjectsOverlay'
@@ -205,6 +207,7 @@ export default function App() {
             <StellarNursery />
             <BlackHoleForeshadow />
             <BlackHole />
+            <DepartureSystem />
           </>
         )}
 
@@ -222,6 +225,7 @@ export default function App() {
           <ActivityOverlay />
           <EducationOverlay />
           <ContactOverlay />
+          <DepartureHud />
           <ProjectPanel />
         </>
       )}

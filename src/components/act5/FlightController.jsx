@@ -3,6 +3,8 @@ import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
   activityFocusTargetRef,
+  departureAutoPlayRef,
+  departureProgressRef,
   educationFocusTargetRef,
   educationMissionRef,
   scrollProgressRef,
@@ -13,9 +15,14 @@ import {
   createFlightCurves,
   FLIGHT_STOPS,
   SECTION_IDS,
+  STOP_BY_ID,
 } from '../../config/flightStops'
 
-const MAX_SCROLL = 1.0
+const BASE_FOV = 45
+const SLINGSHOT_BURN_FOV = 60
+const MAX_SCROLL = 2.0
+const PHASE3_FOLLOW_CAM = new THREE.Vector3(61.85, 6.85, -162.6)
+const PHASE3_FOLLOW_LOOK = new THREE.Vector3(63.4, 9.2, -179.4)
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const CAM_POS_SCRATCH = new THREE.Vector3()
@@ -36,6 +43,7 @@ export default function FlightController() {
 
   const scrollTargetRef = useRef(0)
   const scrollCurrentRef = useRef(0)
+  const detentLockUntilRef = useRef(0)
   const lastTouchYRef = useRef(null)
   const parallaxXRef = useRef(0)
   const parallaxYRef = useRef(0)
@@ -48,6 +56,8 @@ export default function FlightController() {
     scrollTargetRef.current = 0
     scrollCurrentRef.current = 0
     scrollProgressRef.current = 0
+    departureProgressRef.current = 0
+    departureAutoPlayRef.current = false
     lastSectionIdxRef.current = 0
 
     cameraCurve.getPoint(0, CAM_POS_SCRATCH)
@@ -57,7 +67,7 @@ export default function FlightController() {
     camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
   }, [camera, cameraCurve, lookCurve])
 
-  // Sync TopNav section jump clicks & horizon trigger into target scroll ref
+  // Sync TopNav section jump clicks & departure triggers into target scroll ref
   useEffect(() => {
     if (targetScrollProgress === null) return
     scrollTargetRef.current = THREE.MathUtils.clamp(
@@ -82,14 +92,25 @@ export default function FlightController() {
 
     const handleWheel = (event) => {
       if (usePortfolioStore.getState().selectedPlanet !== null) return
-      if (Math.abs(event.deltaY) > 0.5) interruptEducationIntro()
+      if (Math.abs(event.deltaY) > 0.5) {
+        interruptEducationIntro()
+        departureAutoPlayRef.current = false
+      }
       const clampedDelta =
         Math.sign(event.deltaY) * Math.min(Math.abs(event.deltaY), 120)
-      const next = THREE.MathUtils.clamp(
-        scrollTargetRef.current + clampedDelta * 0.00048,
+      const prev = scrollTargetRef.current
+      let next = THREE.MathUtils.clamp(
+        prev + clampedDelta * 0.00048,
         0,
         MAX_SCROLL,
       )
+      const now = performance.now()
+      if (prev > 1.0005 && next <= 1.0) {
+        next = 1.0
+        detentLockUntilRef.current = now + 450
+      } else if (prev <= 1.0 && event.deltaY < 0 && now < detentLockUntilRef.current) {
+        next = 1.0
+      }
       scrollTargetRef.current = next
     }
 
@@ -104,12 +125,24 @@ export default function FlightController() {
       const currentY = event.touches[0].clientY
       const deltaY = lastTouchYRef.current - currentY
       lastTouchYRef.current = currentY
-      if (Math.abs(deltaY) > 1) interruptEducationIntro()
-      scrollTargetRef.current = THREE.MathUtils.clamp(
-        scrollTargetRef.current + deltaY * 0.0014,
+      if (Math.abs(deltaY) > 1) {
+        interruptEducationIntro()
+        departureAutoPlayRef.current = false
+      }
+      const prev = scrollTargetRef.current
+      let next = THREE.MathUtils.clamp(
+        prev + deltaY * 0.0014,
         0,
         MAX_SCROLL,
       )
+      const now = performance.now()
+      if (prev > 1.0005 && next <= 1.0) {
+        next = 1.0
+        detentLockUntilRef.current = now + 450
+      } else if (prev <= 1.0 && deltaY < 0 && now < detentLockUntilRef.current) {
+        next = 1.0
+      }
+      scrollTargetRef.current = next
     }
 
     const handleTouchEnd = () => {
@@ -122,16 +155,26 @@ export default function FlightController() {
       if (tag === 'INPUT' || tag === 'TEXTAREA') return
 
       let step = 0
-      if (event.key === 'ArrowDown' || event.key === 'PageDown') step = 0.08
-      else if (event.key === 'ArrowUp' || event.key === 'PageUp') step = -0.08
+      if (event.key === 'ArrowDown' || event.key === 'PageDown') step = 0.06
+      else if (event.key === 'ArrowUp' || event.key === 'PageUp') step = -0.06
       if (step === 0) return
 
       interruptEducationIntro()
-      scrollTargetRef.current = THREE.MathUtils.clamp(
-        scrollTargetRef.current + step,
+      departureAutoPlayRef.current = false
+      const prev = scrollTargetRef.current
+      let next = THREE.MathUtils.clamp(
+        prev + step,
         0,
         MAX_SCROLL,
       )
+      const now = performance.now()
+      if (prev > 1.0005 && next <= 1.0) {
+        next = 1.0
+        detentLockUntilRef.current = now + 450
+      } else if (prev <= 1.0 && step < 0 && now < detentLockUntilRef.current) {
+        next = 1.0
+      }
+      scrollTargetRef.current = next
     }
 
     window.addEventListener('wheel', handleWheel, { passive: true })
@@ -164,14 +207,35 @@ export default function FlightController() {
     // Pause camera flight updates when a project modal is open
     if (selectedPlanet !== null) return
 
+    // Gentle auto-scroll when "Begin departure ↓" is active (stops on manual scroll or Phase 3 end 1.31)
+    if (departureAutoPlayRef.current && act === 5) {
+      scrollTargetRef.current = Math.min(1.31, scrollTargetRef.current + dt * 0.0365)
+      if (scrollTargetRef.current >= 1.31) {
+        departureAutoPlayRef.current = false
+      }
+    }
+
     scrollCurrentRef.current = THREE.MathUtils.damp(
       scrollCurrentRef.current,
       scrollTargetRef.current,
-      3.8,
+      4.2,
       dt,
     )
-    const u = THREE.MathUtils.clamp(scrollCurrentRef.current, 0, MAX_SCROLL)
+    const rawU = THREE.MathUtils.clamp(scrollCurrentRef.current, 0, MAX_SCROLL)
+    const u = Math.min(1, rawU)
+    const dep = THREE.MathUtils.clamp(rawU - 1.0, 0, 1)
     scrollProgressRef.current = u
+    departureProgressRef.current = dep
+
+    // Phase 3 burn camera follow + FOV widening (45 -> 60 deg over 0.26 -> 0.31)
+    const burnCamT = THREE.MathUtils.smoothstep(dep, 0.26, 0.31)
+    if (act === 5) {
+      const targetFov = BASE_FOV + (SLINGSHOT_BURN_FOV - BASE_FOV) * burnCamT
+      if (Math.abs(camera.fov - targetFov) > 0.01) {
+        camera.fov = targetFov
+        camera.updateProjectionMatrix()
+      }
+    }
 
     const skillsT = FLIGHT_STOPS[1].t
     const activityT = FLIGHT_STOPS[3].t
@@ -211,9 +275,14 @@ export default function FlightController() {
       usePortfolioStore.getState().setActiveSection(SECTION_IDS[nearestIdx])
     }
 
-    // Uniform curve sampling guarantees t = 0.0, 0.2, 0.4, 0.6, 0.8, 1.0 hits exact stop coordinates
+    // Uniform curve sampling guarantees t = 0.0, 0.2, 0.4, 0.6, 0.8, 1.0 hits exact stop coordinates;
+    // during Phase 3 ignition burn (0.26 -> 0.31), gently turn & ease camera to follow upper-right escape
     cameraCurve.getPoint(u, CAM_POS_SCRATCH)
     lookCurve.getPoint(u, LOOK_AT_SCRATCH)
+    if (burnCamT > 0.0001) {
+      CAM_POS_SCRATCH.lerp(PHASE3_FOLLOW_CAM, burnCamT)
+      LOOK_AT_SCRATCH.lerp(PHASE3_FOLLOW_LOOK, burnCamT)
+    }
 
     // Smoothly apply local camera offsets for Skills, Activity, or Education without corrupting global stops
     const isSkillsFocus =
@@ -278,16 +347,17 @@ export default function FlightController() {
     CAM_POS_SCRATCH.add(focusCamOffsetRef.current)
     LOOK_AT_SCRATCH.add(focusLookOffsetRef.current)
 
-    // Subtle weighty pointer parallax along camera basis
+    // Subtle weighty pointer parallax along camera basis (softens out as departure progresses)
+    const parallaxFade = 1 - THREE.MathUtils.smoothstep(dep, 0.0, 0.08)
     parallaxXRef.current = THREE.MathUtils.damp(
       parallaxXRef.current,
-      state.pointer.x * 0.28,
+      state.pointer.x * 0.28 * parallaxFade,
       3.2,
       dt,
     )
     parallaxYRef.current = THREE.MathUtils.damp(
       parallaxYRef.current,
-      state.pointer.y * 0.18,
+      state.pointer.y * 0.18 * parallaxFade,
       3.2,
       dt,
     )
@@ -298,6 +368,16 @@ export default function FlightController() {
 
     CAM_POS_SCRATCH.addScaledVector(RIGHT_SCRATCH, parallaxXRef.current)
     CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, parallaxYRef.current)
+
+    // Subtle engine-ignition camera micro-shake during Phase 3 full burn (0.26 -> 0.31)
+    if (burnCamT > 0.002 && state.size.width >= 768) {
+      const elapsed = state.clock.elapsedTime
+      const shakeEnv = Math.sin(burnCamT * Math.PI * 0.85) * 0.015
+      const sx = (Math.sin(elapsed * 43.7) * 0.65 + Math.cos(elapsed * 73.1) * 0.35) * shakeEnv
+      const sy = (Math.cos(elapsed * 51.3) * 0.65 + Math.sin(elapsed * 67.9) * 0.35) * shakeEnv
+      CAM_POS_SCRATCH.addScaledVector(RIGHT_SCRATCH, sx)
+      CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, sy)
+    }
 
     camera.position.copy(CAM_POS_SCRATCH)
     SCRATCH_MATRIX.lookAt(camera.position, LOOK_AT_SCRATCH, UP_VECTOR)

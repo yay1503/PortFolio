@@ -25,6 +25,10 @@ export const galaxyTargetRef = {
 
 export const scrollProgressRef = { current: 0 }
 
+export const departureProgressRef = { current: 0 }
+
+export const departureAutoPlayRef = { current: false }
+
 export const skillsFocusTargetRef = {
   current: {
     camOffset: new THREE.Vector3(),
@@ -139,6 +143,8 @@ export const usePortfolioStore = create((set) => ({
       journeyTimelineRef.current.phase = 'departure'
       journeyTimelineRef.current.time = 0
       scrollProgressRef.current = 0
+      departureProgressRef.current = 0
+      departureAutoPlayRef.current = false
       skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
       skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
       activityFocusTargetRef.current.camOffset.set(0, 0, 0)
@@ -174,6 +180,8 @@ export const usePortfolioStore = create((set) => ({
     }
     if (act === 5) {
       scrollProgressRef.current = 0
+      departureProgressRef.current = 0
+      departureAutoPlayRef.current = false
       skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
       skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
       activityFocusTargetRef.current.camOffset.set(0, 0, 0)
@@ -214,6 +222,7 @@ export const usePortfolioStore = create((set) => ({
   setActiveSection: (activeSection) => set({ activeSection }),
   setTargetScrollProgress: (progress) => {
     if (progress !== null) {
+      departureAutoPlayRef.current = false
       skillsFocusTargetRef.current.camOffset.set(0, 0, 0)
       skillsFocusTargetRef.current.lookOffset.set(0, 0, 0)
       activityFocusTargetRef.current.camOffset.set(0, 0, 0)
@@ -230,7 +239,7 @@ export const usePortfolioStore = create((set) => ({
     }
     set({
       targetScrollProgress:
-        progress === null ? null : Math.max(0, Math.min(1, progress)),
+        progress === null ? null : Math.max(0, Math.min(2, progress)),
       ...(progress !== null
         ? {
             selectedPlanet: null,
@@ -243,6 +252,36 @@ export const usePortfolioStore = create((set) => ({
             focusedEducationStage: null,
           }
         : {}),
+    })
+  },
+  beginDeparture: () => {
+    departureAutoPlayRef.current = true
+    set({
+      targetScrollProgress: 1.07,
+      selectedPlanet: null,
+      focusedConstellation: null,
+      focusedActivityMonth: null,
+      hoveredDistantRepo: null,
+      hoveredEducationIdx: null,
+      hoveredStage: null,
+      hoveredSatelliteIdx: null,
+      focusedEducationStage: null,
+    })
+  },
+  skipToContact: () => {
+    departureAutoPlayRef.current = false
+    set({
+      targetScrollProgress: 1.0,
+      selectedPlanet: null,
+    })
+  },
+  stepDepartureBack: () => {
+    departureAutoPlayRef.current = false
+    const cur = departureProgressRef.current
+    const targetDep = cur <= 0.14 ? 0 : cur - 0.12
+    set({
+      targetScrollProgress: 1.0 + targetDep,
+      selectedPlanet: null,
     })
   },
   setSelectedPlanet: (selectedPlanet) => set({ selectedPlanet }),
@@ -323,6 +362,8 @@ export const usePortfolioStore = create((set) => ({
     journeyTimelineRef.current.phase = 'idle'
     journeyTimelineRef.current.time = 0
     scrollProgressRef.current = 0
+    departureProgressRef.current = 0
+    departureAutoPlayRef.current = false
     set({
       act: 3,
       isHolding: false,

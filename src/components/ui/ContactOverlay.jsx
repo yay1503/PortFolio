@@ -3,6 +3,7 @@ import { portfolioData } from '../../data/portfolioData'
 import {
   blackHoleScreenRef,
   blackHoleUniformsRef,
+  departureProgressRef,
   scrollProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
@@ -21,11 +22,14 @@ export default function ContactOverlay() {
   const setTargetScrollProgress = usePortfolioStore(
     (state) => state.setTargetScrollProgress,
   )
+  const beginDeparture = usePortfolioStore((state) => state.beginDeparture)
 
   const [entered, setEntered] = useState(false)
   const [copied, setCopied] = useState(false)
 
   const panelRef = useRef(null)
+  const departurePromptWrapRef = useRef(null)
+  const departurePromptBtnRef = useRef(null)
   const emailBeaconRef = useRef(null)
   const githubSatelliteRef = useRef(null)
   const beamSvgRef = useRef(null)
@@ -100,23 +104,37 @@ export default function ContactOverlay() {
       const dt = Math.min((now - lastTs) / 1000, 0.1)
       lastTs = now
       const u = scrollProgressRef.current
+      const dep = departureProgressRef.current
+      const wakeT = dep <= 0.001 ? 0 : Math.min(1, dep / 0.07)
+      const wakeEase = wakeT * wakeT * (3 - 2 * wakeT)
 
       const revealFade =
         u <= 0.88 ? 0 : Math.max(0, Math.min(1, (u - 0.88) / 0.08))
 
-      // Smoothly reveal at Stop 5 (0.88 -> 0.96)
+      // Smoothly reveal at Stop 5 (0.88 -> 0.96) and fade out cleanly during Phase 1 Wake (0.00 -> 0.07)
       if (panelRef.current) {
-        const slideY = (1 - revealFade) * 16
-        panelRef.current.style.opacity = revealFade.toFixed(3)
+        const fade = revealFade * (1 - wakeEase)
+        const slideY = (1 - revealFade) * 16 + wakeEase * 12
+        panelRef.current.style.opacity = fade.toFixed(3)
         panelRef.current.style.transform = `translate3d(0, ${slideY.toFixed(2)}px, 0)`
       }
 
-      const restInteractive = isContactActive && u >= 0.88
+      if (departurePromptWrapRef.current) {
+        const promptFade = revealFade * (1 - Math.min(1, dep / 0.05))
+        departurePromptWrapRef.current.style.opacity = promptFade.toFixed(3)
+        departurePromptWrapRef.current.style.transform = `translate3d(0, ${(Math.min(1, dep / 0.07) * 10).toFixed(2)}px, 0)`
+      }
+
+      const restInteractive = isContactActive && u >= 0.88 && wakeEase < 0.45
       if (emailBeaconRef.current) {
         emailBeaconRef.current.style.pointerEvents = restInteractive ? 'auto' : 'none'
       }
       if (githubSatelliteRef.current) {
         githubSatelliteRef.current.style.pointerEvents = restInteractive ? 'auto' : 'none'
+      }
+      if (departurePromptBtnRef.current) {
+        departurePromptBtnRef.current.style.pointerEvents =
+          isContactActive && u >= 0.88 && dep <= 0.02 ? 'auto' : 'none'
       }
       if (!restInteractive && hoveredChannelRef.current) {
         hoveredChannelRef.current = null
@@ -137,7 +155,7 @@ export default function ContactOverlay() {
       // Hover Light Beam connecting hovered channel rim to live Black Hole center
       const hovered = hoveredChannelRef.current
       const bh = blackHoleScreenRef.current
-      const targetBeamOp = hovered && bh.visible && u >= 0.88 ? 1 : 0
+      const targetBeamOp = hovered && bh.visible && u >= 0.88 && wakeEase < 0.45 ? 1 : 0
       beamOpacityRef.current +=
         (targetBeamOp - beamOpacityRef.current) * Math.min(1, dt * 12)
 
@@ -434,6 +452,28 @@ export default function ContactOverlay() {
             </div>
           </div>
         </section>
+      </div>
+
+      {/* Quiet bottom-center "Begin departure ↓" prompt at rest (departureProgress === 0.0) */}
+      <div
+        ref={departurePromptWrapRef}
+        className="pointer-events-none fixed inset-x-0 bottom-7 flex justify-center"
+        style={{ opacity: 0 }}
+      >
+        <button
+          ref={departurePromptBtnRef}
+          type="button"
+          data-testid="begin-departure-btn"
+          onClick={() => {
+            if (!isContactActive) return
+            spaceAudio.playChime(330, 0.4)
+            beginDeparture()
+          }}
+          tabIndex={showSection ? 0 : -1}
+          className="pointer-events-none cursor-pointer rounded-full border border-slate-300/20 bg-[#040712]/65 px-5 py-2 text-[11px] font-medium uppercase tracking-[0.22em] text-slate-300/80 backdrop-blur-md transition-colors duration-200 hover:border-[#FFB347]/50 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFB347]"
+        >
+          Begin departure ↓
+        </button>
       </div>
 
       {/* Subtle Skip / Return control — shown only during Phases 2–4 */}

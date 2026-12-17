@@ -327,10 +327,11 @@ const sharedQuadVertexShader = /* glsl */ `
 
 export function createDefaultProbeState() {
   return {
-    throttle: 0.3, // 0.0 = off, 1.0 = full burn, 0.3 = cruise
+    throttle: 0.3, // 0.0 = off, 1.0 = full burn (1.5-2.5u plume), 0.3 = cruise
     timeScale: 1.0, // slows beacon/plume/servos during time dilation
     trackBlackHole: true,
     dishTargetAngle: null, // optional radians override for gimbal azimuth
+    recordGlint: 0.0, // 0..1 specular crescent glint + thin blue anamorphic streak on Golden Record
     triggerIgnition: false,
     triggerPuffMask: 0, // 4-bit mask (1|2|4|8) firing attitude thruster quads
   }
@@ -365,6 +366,8 @@ export default function ProbeJP01({
   const shockRingMatRef = useRef(null)
   const streakMatRef = useRef(null)
   const streakMeshRef = useRef(null)
+  const recordGlintMeshRef = useRef(null)
+  const recordGlintMatRef = useRef(null)
   const trussBracingRef = useRef(null)
   const rimLightRef = useRef(null)
   const rimLightTarget = useMemo(() => new THREE.Object3D(), [])
@@ -398,7 +401,7 @@ export default function ProbeJP01({
       clearcoat: 0.3,
       clearcoatRoughness: 0.32,
       envMap: envTex,
-      envMapIntensity: 1.05,
+      envMapIntensity: 1.45,
     })
 
     const trimMat = new THREE.MeshStandardMaterial({
@@ -406,7 +409,7 @@ export default function ProbeJP01({
       metalness: 0.85,
       roughness: 0.32,
       envMap: envTex,
-      envMapIntensity: 1.15,
+      envMapIntensity: 1.5,
     })
 
     const dishMat = new THREE.MeshPhysicalMaterial({
@@ -596,6 +599,13 @@ export default function ProbeJP01({
     [],
   )
 
+  const recordGlintUniforms = useMemo(
+    () => ({
+      uIntensity: { value: 0.0 },
+    }),
+    [],
+  )
+
   const puffUniformsList = useMemo(
     () =>
       THRUSTER_QUADS.map(() => ({
@@ -711,8 +721,10 @@ export default function ProbeJP01({
       clocks.ignitionElapsed < 0.15
         ? Math.sin((clocks.ignitionElapsed / 0.15) * Math.PI)
         : 0
-    const plumeScaleZ = THREE.MathUtils.lerp(0.12, 1.45, Math.min(1.2, throttle)) + ignFlash * 0.48
-    const plumeScaleR = THREE.MathUtils.lerp(0.60, 1.20, Math.min(1.2, throttle)) + ignFlash * 0.38
+    // Throttle 0 -> off; 0.3 cruise -> compact; 1.0 full burn -> sleek 1.5-2.5 world-unit fiery plume
+    const burnEase = Math.pow(Math.min(1.2, throttle), 1.35)
+    const plumeScaleZ = THREE.MathUtils.lerp(0.05, 1.85, burnEase) + ignFlash * 0.65
+    const plumeScaleR = THREE.MathUtils.lerp(0.45, 0.96, Math.min(1.2, throttle)) + ignFlash * 0.35
 
     if (plumeGroupRef.current) {
       const active = throttle > 0.01 || ignFlash > 0.01
@@ -756,6 +768,21 @@ export default function ProbeJP01({
       }
       const wScale = 0.55 + throttle * 0.45 + ignFlash * 0.85
       streakMeshRef.current.scale.set(wScale, 1 + ignFlash * 0.6, 1)
+    }
+
+    // Golden Record crescent glint + thin blue anamorphic streak during closest pass
+    if (recordGlintMeshRef.current && recordGlintMatRef.current) {
+      const rg = THREE.MathUtils.clamp(ctrl.recordGlint ?? 0, 0, 1.5)
+      recordGlintMeshRef.current.visible = rg > 0.01
+      if (rg > 0.01) {
+        recordGlintMatRef.current.uniforms.uIntensity.value = rg * 1.15
+        recordGlintMeshRef.current.quaternion.copy(state.camera.quaternion)
+        if (rootGroupRef.current) {
+          rootGroupRef.current.getWorldQuaternion(SCRATCH_QUAT).invert()
+          recordGlintMeshRef.current.quaternion.premultiply(SCRATCH_QUAT)
+        }
+        recordGlintMeshRef.current.scale.set(0.65 + rg * 0.85, 0.75 + rg * 0.45, 1)
+      }
     }
 
     // 6. Attitude Thruster Quad Puffs (0.12s white-blue additive jet sprites)
@@ -1072,6 +1099,21 @@ export default function ProbeJP01({
               <cylinderGeometry args={[0.0022, 0.0022, 0.020, 8]} />
             </mesh>
           ))}
+          {/* Golden Record specular glint + thin blue anamorphic streak */}
+          <mesh ref={recordGlintMeshRef} position={[0.006, 0, 0]} visible={false}>
+            <planeGeometry args={[0.92, 0.044]} />
+            <shaderMaterial
+              ref={recordGlintMatRef}
+              vertexShader={sharedQuadVertexShader}
+              fragmentShader={streakFragmentShader}
+              uniforms={recordGlintUniforms}
+              transparent
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+              side={THREE.DoubleSide}
+              toneMapped={false}
+            />
+          </mesh>
         </group>
 
         {/* ============================================================

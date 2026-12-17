@@ -1,7 +1,10 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { FLIGHT_STOPS } from '../../config/flightStops'
 import { portfolioData } from '../../data/portfolioData'
-import { usePortfolioStore } from '../../store/usePortfolioStore'
+import {
+  departureProgressRef,
+  usePortfolioStore,
+} from '../../store/usePortfolioStore'
 import { spaceAudio } from '../../utils/spaceAudio'
 
 const NAV_SECTIONS = FLIGHT_STOPS.map((stop) => ({
@@ -20,6 +23,34 @@ export default function TopNav() {
     (state) => state.setTargetScrollProgress,
   )
   const headerRef = useRef(null)
+
+  useEffect(() => {
+    const el = headerRef.current
+    if (!el) return
+    if (act !== 5 || activeSection !== 'contact') {
+      el.style.opacity = ''
+      el.style.visibility = ''
+      return
+    }
+
+    let rafId = 0
+    const syncOpacity = () => {
+      const p = departureProgressRef.current
+      const t = p <= 0.001 ? 0 : Math.min(1, p / 0.07)
+      const ease = t * t * (3 - 2 * t)
+      const alpha = Math.max(0, 1 - ease)
+      el.style.opacity = alpha.toFixed(3)
+      el.style.visibility = alpha <= 0.01 ? 'hidden' : 'visible'
+      rafId = requestAnimationFrame(syncOpacity)
+    }
+
+    rafId = requestAnimationFrame(syncOpacity)
+    return () => {
+      cancelAnimationFrame(rafId)
+      el.style.opacity = ''
+      el.style.visibility = ''
+    }
+  }, [act, activeSection])
 
   if (act < 4) {
     return null
