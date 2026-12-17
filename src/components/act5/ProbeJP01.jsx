@@ -414,11 +414,12 @@ export default function ProbeJP01({
 
     const dishMat = new THREE.MeshPhysicalMaterial({
       color: '#3A4252',
-      metalness: 0.78,
-      roughness: 0.32,
-      clearcoat: 0.25,
+      metalness: 0.84,
+      roughness: 0.24,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.22,
       envMap: envTex,
-      envMapIntensity: 1.1,
+      envMapIntensity: 1.5,
       side: THREE.DoubleSide,
     })
 
@@ -665,9 +666,12 @@ export default function ProbeJP01({
       boomEl.rotation.x = flex
     }
 
-    // 3. High-Gain Dish tracking (~110 deg sweep) + tiny mechanical servo jitter
+    // 3. High-Gain Dish tracking (full 360 gimbal with YXZ order so concave dish aims cleanly at Black Hole even from rear)
     const dishEl = externalDishRef?.current || internalDishRef.current
     if (dishEl && rootGroupRef.current) {
+      if (dishEl.rotation.order !== 'YXZ') {
+        dishEl.rotation.order = 'YXZ'
+      }
       let targetYaw = ctrl.dishTargetAngle ?? 0
       let targetPitch = 0.25
 
@@ -675,7 +679,7 @@ export default function ProbeJP01({
         rootGroupRef.current.updateWorldMatrix(true, false)
         SCRATCH_INV_MAT.copy(rootGroupRef.current.matrixWorld).invert()
         SCRATCH_LOCAL_BH.copy(blackHolePosition).applyMatrix4(SCRATCH_INV_MAT)
-        const maxSweep = THREE.MathUtils.degToRad(55) // +/-55 deg = ~110 deg total sweep
+        const maxSweep = ctrl.dishMaxSweep ?? Math.PI
         targetYaw = THREE.MathUtils.clamp(
           Math.atan2(SCRATCH_LOCAL_BH.x, SCRATCH_LOCAL_BH.z),
           -maxSweep,
@@ -684,8 +688,8 @@ export default function ProbeJP01({
         const horiz = Math.max(0.001, Math.hypot(SCRATCH_LOCAL_BH.x, SCRATCH_LOCAL_BH.z))
         targetPitch = THREE.MathUtils.clamp(
           Math.atan2(SCRATCH_LOCAL_BH.y, horiz),
-          -0.35,
-          0.75,
+          -0.65,
+          0.95,
         )
       }
 
@@ -694,8 +698,10 @@ export default function ProbeJP01({
         Math.sin(clocks.servoJitterPhase) * 0.0045 *
         THREE.MathUtils.smoothstep(Math.sin(clocks.servoJitterPhase * 0.17), 0.3, 0.9)
 
-      clocks.dishAngle = THREE.MathUtils.damp(clocks.dishAngle, targetYaw, 4.5 * timeScale, dt)
-      clocks.dishPitch = THREE.MathUtils.damp(clocks.dishPitch, targetPitch, 4.5 * timeScale, dt)
+      const deltaYaw = Math.atan2(Math.sin(targetYaw - clocks.dishAngle), Math.cos(targetYaw - clocks.dishAngle))
+      const alpha = 1 - Math.exp(-5.0 * timeScale * dt)
+      clocks.dishAngle += deltaYaw * alpha
+      clocks.dishPitch = THREE.MathUtils.damp(clocks.dishPitch, targetPitch, 5.0 * timeScale, dt)
       dishEl.rotation.y = clocks.dishAngle + jitter
       dishEl.rotation.x = -clocks.dishPitch + jitter * 0.5
     }

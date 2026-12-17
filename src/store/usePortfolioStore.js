@@ -29,6 +29,14 @@ export const departureProgressRef = { current: 0 }
 
 export const departureAutoPlayRef = { current: false }
 
+export const homeGalaxyScreenRef = {
+  current: {
+    x: 520,
+    y: 450,
+    visible: false,
+  },
+}
+
 export const skillsFocusTargetRef = {
   current: {
     camOffset: new THREE.Vector3(),

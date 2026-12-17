@@ -1,66 +1,34 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { STOP_BY_ID } from '../../config/flightStops'
 import {
   blackHoleUniformsRef,
   departureProgressRef,
+  homeGalaxyScreenRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
+import {
+  buildDepartureWarpedLut,
+  createDepartureCurve,
+  DEPARTURE_ENTRY_START,
+  DEPARTURE_PHASE5_END,
+  DEPARTURE_PHASE5_START,
+  DEPARTURE_PROBE_SCALE,
+  getDepartureSpeedMultiplier,
+  HOME_GALAXY_POS,
+  sampleDepartureProbePose,
+  smoothstep,
+} from './departurePath'
 import ProbeJP01, { createDefaultProbeState } from './ProbeJP01'
 
-const ENTRY_START = 0.07
-const SLINGSHOT_END = 0.31
-const TRAIL_SAMPLES = 220
+const TRAIL_SAMPLES = 360
 
 const SCRATCH_POS = new THREE.Vector3()
 const SCRATCH_TAN = new THREE.Vector3()
-const SCRATCH_TO_BH = new THREE.Vector3()
-const SCRATCH_UP = new THREE.Vector3()
-const SCRATCH_RIGHT = new THREE.Vector3()
-const SCRATCH_MAT = new THREE.Matrix4()
 const SCRATCH_QUAT = new THREE.Quaternion()
-const ROLL_AXIS_Z = new THREE.Vector3(0, 0, 1)
-const ROLL_QUAT = new THREE.Quaternion()
-
-function smoothstep(edge0, edge1, x) {
-  const t = THREE.MathUtils.clamp((x - edge0) / (edge1 - edge0), 0, 1)
-  return t * t * (3 - 2 * t)
-}
-
-function getSpeedMultiplier(dep) {
-  // Compress time progression to ~40% during closest pass (0.22 -> 0.26)
-  const slowBump = smoothstep(0.20, 0.22, dep) * (1 - smoothstep(0.26, 0.28, dep))
-  return 1.0 - 0.60 * slowBump
-}
-
-function buildWarpedCurveLut(startP, endP, steps = 256) {
-  const lut = new Float32Array(steps + 1)
-  let accum = 0
-  let prevSpeed = getSpeedMultiplier(startP)
-  for (let i = 1; i <= steps; i++) {
-    const p = THREE.MathUtils.lerp(startP, endP, i / steps)
-    const speed = getSpeedMultiplier(p)
-    accum += 0.5 * (prevSpeed + speed)
-    lut[i] = accum
-    prevSpeed = speed
-  }
-  const total = Math.max(accum, 1e-6)
-  for (let i = 0; i <= steps; i++) {
-    lut[i] /= total
-  }
-  return lut
-}
-
-function sampleWarpedU(lut, dep) {
-  if (dep <= ENTRY_START) return 0
-  if (dep >= SLINGSHOT_END) return 1
-  const norm = (dep - ENTRY_START) / (SLINGSHOT_END - ENTRY_START)
-  const fIdx = norm * (lut.length - 1)
-  const i0 = Math.floor(fIdx)
-  const i1 = Math.min(lut.length - 1, i0 + 1)
-  return THREE.MathUtils.lerp(lut[i0], lut[i1], fIdx - i0)
-}
+const SCRATCH_PROJ = new THREE.Vector3()
+const SCRATCH_FORWARD = new THREE.Vector3()
 
 const trailVertexShader = /* glsl */ `
   attribute float aPathU;
@@ -88,20 +56,17 @@ const trailFragmentShader = /* glsl */ `
   void main() {
     if (uOpacity <= 0.002) discard;
 
-    // Trail exists strictly behind uHeadU and fades cleanly as age increases
     float deltaBehind = uHeadU - vPathU;
     if (deltaBehind < 0.0 || deltaBehind > uTrailSpan) discard;
 
     float ageNorm = clamp(deltaBehind / max(uTrailSpan, 0.0001), 0.0, 1.0);
     float crossDist = abs(vSide);
 
-    // Crisp narrow luminous core with feathered glow halo
     float core = exp(-crossDist * crossDist * 26.0);
     float halo = exp(-crossDist * crossDist * 4.5) * 0.45;
-    float headFade = smoothstep(0.0, 0.018, deltaBehind);
+    float headFade = smoothstep(0.0, 0.015, deltaBehind);
     float tailFade = pow(max(0.0001, 1.0 - ageNorm), mix(1.45, 2.1, 1.0 - uIgnitionBoost));
 
-    // Faint orbital arc during cold coast -> bright white/ice-blue/amber exhaust during burn
     vec3 coastCol = mix(vec3(0.45, 0.68, 1.0), vec3(1.0, 0.72, 0.30), 1.0 - ageNorm * 0.6);
     vec3 burnCore = mix(vec3(0.76, 0.90, 1.0), vec3(1.0, 0.98, 0.94), exp(-ageNorm * 4.5));
     vec3 burnTail = mix(vec3(1.0, 0.68, 0.28), vec3(0.48, 0.38, 1.0), smoothstep(0.25, 0.9, ageNorm));
@@ -115,38 +80,107 @@ const trailFragmentShader = /* glsl */ `
   }
 `
 
+const galaxySmudgeVertexShader = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+const galaxySmudgeFragmentShader = /* glsl */ `
+  uniform float uOpacity;
+  varying vec2 vUv;
+
+  float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  float noise2D(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash12(i);
+    float b = hash12(i + vec2(1.0, 0.0));
+    float c = hash12(i + vec2(0.0, 1.0));
+    float d = hash12(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
+  void main() {
+    if (uOpacity <= 0.002) discard;
+
+    // Slight elliptical inclination for faint distant spiral smudge
+    vec2 centered = (vUv - 0.5) * 2.0;
+    vec2 p = vec2(centered.x * 0.85, centered.y * 1.65);
+    float r = length(p);
+    if (r >= 1.0) discard;
+
+    float ang = atan(p.y, p.x);
+    float logR = log(max(r, 0.025));
+    float spiralPhase = sin(ang * 2.0 - logR * 4.8 + 0.6);
+    float armMask = pow(clamp(spiralPhase * 0.5 + 0.5, 0.0, 1.0), 2.2);
+
+    float n = noise2D(p * 6.5 + vec2(1.7, 3.1)) * 0.55 + noise2D(p * 13.0) * 0.45;
+    float radialEnv = exp(-r * r * 5.2) * (1.0 - smoothstep(0.65, 1.0, r));
+    float coreGlow = exp(-r * r * 36.0);
+
+    vec3 coreCol = vec3(1.0, 0.90, 0.72);
+    vec3 armCol = mix(vec3(0.45, 0.68, 0.98), vec3(0.65, 0.52, 0.95), r);
+    vec3 col = mix(armCol * (0.35 + 0.75 * armMask) * (0.7 + 0.5 * n), coreCol, clamp(coreGlow * 1.4, 0.0, 1.0));
+
+    float alpha = clamp((coreGlow * 0.75 + radialEnv * (0.18 + 0.45 * armMask)) * uOpacity, 0.0, 1.0);
+    if (alpha <= 0.004) discard;
+
+    gl_FragColor = vec4(col * 0.78, alpha);
+  }
+`
+
+const lightShaftFragmentShader = /* glsl */ `
+  uniform float uOpacity;
+  varying vec2 vUv;
+
+  void main() {
+    if (uOpacity <= 0.002) discard;
+
+    vec2 p = (vUv - 0.5) * 2.0;
+    // Soft diagonal Voyager lens scatter beam (top-left toward bottom-right)
+    float diag = (p.x * 0.62 + p.y * 0.78 - 0.06);
+    float along = (p.x * 0.78 - p.y * 0.62);
+
+    float beamCore = exp(-diag * diag * 16.0);
+    float beamHalo = exp(-diag * diag * 3.8) * 0.42;
+    float endFade = exp(-along * along * 0.85) * (1.0 - smoothstep(0.75, 1.0, length(p)));
+
+    float alpha = clamp((beamCore * 0.65 + beamHalo) * endFade * uOpacity, 0.0, 1.0);
+    vec3 col = mix(vec3(0.72, 0.82, 0.98), vec3(1.0, 0.90, 0.68), beamCore);
+
+    gl_FragColor = vec4(col * 0.85, alpha);
+  }
+`
+
 export default function DepartureSystem() {
+  const size = useThree((state) => state.size)
   const probeGroupRef = useRef(null)
   const dishRef = useRef(null)
   const scienceBoomRef = useRef(null)
   const probeStateRef = useRef(createDefaultProbeState())
   const trailMatRef = useRef(null)
   const trailMeshRef = useRef(null)
+  const galaxyMeshRef = useRef(null)
+  const galaxyMatRef = useRef(null)
+  const shaftMeshRef = useRef(null)
+  const shaftMatRef = useRef(null)
   const prevDepRef = useRef(0)
 
   const blackHolePos = STOP_BY_ID.contact.sectionPos
 
-  // Curved hyperbolic entry & 2.4R slingshot spline (Phases 2-3: 0.07 -> 0.31)
-  const departureCurve = useMemo(() => {
-    return new THREE.CatmullRomCurve3(
-      [
-        new THREE.Vector3(87.0, 3.8, -198.5),   // 0.07: tiny glint entering right edge (~65% down)
-        new THREE.Vector3(74.8, 4.7, -189.5),   // 0.14: resolves to ~4% crisp silhouette
-        new THREE.Vector3(64.5, 5.5, -177.8),   // 0.20: gravitational inward bend toward BH
-        new THREE.Vector3(57.8, 6.18, -174.3),  // 0.24: closest pass (~2.4R in front of BH across bright disc, ~12% height)
-        new THREE.Vector3(57.1, 7.45, -174.8),  // smooth sweeping turn up around left-front edge
-        new THREE.Vector3(60.2, 8.75, -176.2),  // 0.27: whip upward-right & ignite main thruster
-        new THREE.Vector3(67.2, 11.4, -182.5),  // 0.31: climbing away into upper-right deep space
-      ],
-      false,
-      'centripetal',
-      0.5,
-    )
-  }, [])
+  const departureCurve = useMemo(() => createDepartureCurve(), [])
+  const warpedLut = useMemo(() => buildDepartureWarpedLut(512), [])
 
-  const warpedLut = useMemo(() => buildWarpedCurveLut(ENTRY_START, SLINGSHOT_END, 256), [])
-
-  // Pre-build thin ribbon geometry directly along departureCurve (never emitted particles)
+  // Pre-build thin ribbon geometry along the full extended departureCurve (never emitted particles)
   const trailGeometry = useMemo(() => {
     const vertCount = (TRAIL_SAMPLES + 1) * 2
     const positions = new Float32Array(vertCount * 3)
@@ -207,8 +241,22 @@ export default function DepartureSystem() {
   const trailUniforms = useMemo(
     () => ({
       uHeadU: { value: 0 },
-      uTrailSpan: { value: 0.42 },
+      uTrailSpan: { value: 0.25 },
       uIgnitionBoost: { value: 0 },
+      uOpacity: { value: 0 },
+    }),
+    [],
+  )
+
+  const galaxyUniforms = useMemo(
+    () => ({
+      uOpacity: { value: 0 },
+    }),
+    [],
+  )
+
+  const shaftUniforms = useMemo(
+    () => ({
       uOpacity: { value: 0 },
     }),
     [],
@@ -218,27 +266,65 @@ export default function DepartureSystem() {
     return () => {
       trailGeometry.dispose()
       trailMatRef.current?.dispose()
+      galaxyMatRef.current?.dispose()
+      shaftMatRef.current?.dispose()
       blackHoleUniformsRef.current.spinSpeed = 1.0
+      homeGalaxyScreenRef.current.visible = false
     }
   }, [trailGeometry])
 
-  useFrame(() => {
+  useFrame((state) => {
     const act = usePortfolioStore.getState().act
     const dep = act === 5 ? departureProgressRef.current : 0
     const prevDep = prevDepRef.current
     prevDepRef.current = dep
 
     // Phase 1 Wake (0.00 -> 0.07): Black Hole disc spin speeds up +10% cleanly & reversibly
-    const wakeT = smoothstep(0.0, ENTRY_START, dep)
+    const wakeT = smoothstep(0.0, DEPARTURE_ENTRY_START, dep)
     blackHoleUniformsRef.current.spinSpeed = 1.0 + 0.10 * wakeT
 
-    const isProbeVisible = dep >= ENTRY_START - 0.005
+    const isProbeVisible = dep >= DEPARTURE_ENTRY_START - 0.005
     if (probeGroupRef.current) {
       probeGroupRef.current.visible = isProbeVisible
     }
+
+    const isLookBack = dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
     if (trailMeshRef.current) {
-      trailMeshRef.current.visible = dep > ENTRY_START + 0.002
+      trailMeshRef.current.visible = dep > DEPARTURE_ENTRY_START + 0.002 && !isLookBack
     }
+
+    // Update distant spiral galaxy smudge & diagonal lens scatter shaft during Phase 5 Look Back (0.47 -> 0.54)
+    const lookBackActive = dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
+    if (galaxyMeshRef.current && galaxyMatRef.current) {
+      galaxyMeshRef.current.visible = lookBackActive
+      if (lookBackActive) {
+        galaxyMatRef.current.uniforms.uOpacity.value = 0.85
+        galaxyMeshRef.current.quaternion.copy(state.camera.quaternion)
+      }
+    }
+
+    if (shaftMeshRef.current && shaftMatRef.current) {
+      shaftMeshRef.current.visible = lookBackActive
+      if (lookBackActive) {
+        SCRATCH_FORWARD.set(0, 0, -1).applyQuaternion(state.camera.quaternion)
+        shaftMeshRef.current.position
+          .copy(state.camera.position)
+          .addScaledVector(SCRATCH_FORWARD, 12)
+        shaftMeshRef.current.quaternion.copy(state.camera.quaternion)
+        shaftMatRef.current.uniforms.uOpacity.value = 0.13
+      }
+    }
+
+    // Project HOME spiral galaxy coordinates for DepartureRearCamOverlay hairline callout
+    if (lookBackActive && act === 5) {
+      SCRATCH_PROJ.copy(HOME_GALAXY_POS).project(state.camera)
+      homeGalaxyScreenRef.current.x = (SCRATCH_PROJ.x * 0.5 + 0.5) * size.width
+      homeGalaxyScreenRef.current.y = (-SCRATCH_PROJ.y * 0.5 + 0.5) * size.height
+      homeGalaxyScreenRef.current.visible = SCRATCH_PROJ.z < 1
+    } else {
+      homeGalaxyScreenRef.current.visible = false
+    }
+
     if (!isProbeVisible) {
       probeStateRef.current.throttle = 0
       probeStateRef.current.recordGlint = 0
@@ -246,40 +332,24 @@ export default function DepartureSystem() {
       return
     }
 
-    // Warped curve parameter (40% time dilation across 0.22 -> 0.26)
-    const u = sampleWarpedU(warpedLut, dep)
-    departureCurve.getPointAt(u, SCRATCH_POS)
-    departureCurve.getTangentAt(u, SCRATCH_TAN).normalize()
+    // Sample shared trajectory & orientation (including 6 deg/s gentle roll in Phase 4+)
+    const u = sampleDepartureProbePose(
+      departureCurve,
+      warpedLut,
+      dep,
+      state.clock.elapsedTime,
+      SCRATCH_POS,
+      SCRATCH_QUAT,
+      SCRATCH_TAN,
+    )
 
     if (probeGroupRef.current) {
       probeGroupRef.current.position.copy(SCRATCH_POS)
-
-      // Keep probe top (+Y) oriented cleanly toward Black Hole inward gravity vector (det = +1 right-handed basis: Z x X = +Y)
-      SCRATCH_TO_BH.subVectors(blackHolePos, SCRATCH_POS).normalize()
-      SCRATCH_RIGHT.crossVectors(SCRATCH_TO_BH, SCRATCH_TAN)
-      if (SCRATCH_RIGHT.lengthSq() < 1e-6) {
-        SCRATCH_RIGHT.set(1, 0, 0)
-      } else {
-        SCRATCH_RIGHT.normalize()
-      }
-      SCRATCH_UP.crossVectors(SCRATCH_TAN, SCRATCH_RIGHT).normalize()
-
-      // Orthonormal right-handed basis where local +Z = tangent forward, +Y = toward Black Hole
-      SCRATCH_MAT.makeBasis(SCRATCH_RIGHT, SCRATCH_UP, SCRATCH_TAN)
-      SCRATCH_QUAT.setFromRotationMatrix(SCRATCH_MAT)
-
-      // Smooth orbital roll + 3/4 tilt during closest pass (0.22 -> 0.26) so +X Golden Record catches white crescent
-      const slowPassPeak = smoothstep(0.20, 0.235, dep) * (1 - smoothstep(0.25, 0.285, dep))
-      const coastBank = 0.25 * smoothstep(ENTRY_START, 0.21, dep) + 0.55 * slowPassPeak - 0.18 * smoothstep(0.26, 0.31, dep)
-      ROLL_QUAT.setFromAxisAngle(ROLL_AXIS_Z, coastBank)
-      SCRATCH_QUAT.multiply(ROLL_QUAT)
-
       probeGroupRef.current.quaternion.copy(SCRATCH_QUAT)
     }
 
     // Slow amber beacon & plume turbulence proportionally during 40% slow-mo pass
-    const speedMult = getSpeedMultiplier(dep)
-    probeStateRef.current.timeScale = speedMult
+    probeStateRef.current.timeScale = getDepartureSpeedMultiplier(dep)
 
     // Golden Record specular glint + thin blue anamorphic streak at closest approach (~0.22 -> 0.26)
     const glintBell = smoothstep(0.21, 0.225, dep) * (1 - smoothstep(0.255, 0.272, dep))
@@ -301,16 +371,32 @@ export default function DepartureSystem() {
       probeStateRef.current.triggerIgnition = true
     }
 
-    const burnThrottle = dep >= 0.267 ? smoothstep(0.267, 0.282, dep) : 0.0
-    probeStateRef.current.throttle = burnThrottle
+    // Phase 4: 2 post-burn attitude puffs right after 0.31 (0.322 & 0.352)
+    if (prevDep < 0.322 && dep >= 0.322) {
+      probeStateRef.current.triggerPuffMask |= 2
+    }
+    if (prevDep < 0.352 && dep >= 0.352) {
+      probeStateRef.current.triggerPuffMask |= 8
+    }
+
+    // Thruster plume: 0.0 coast -> 1.0 full burn (0.267..0.31) -> smooth settle to 0.35 cruise plume (0.31..0.38+)
+    let liveThrottle = 0.0
+    if (dep >= 0.267 && dep < 0.31) {
+      liveThrottle = smoothstep(0.267, 0.282, dep)
+    } else if (dep >= 0.31) {
+      const releaseEase = smoothstep(0.31, 0.385, dep)
+      liveThrottle = THREE.MathUtils.lerp(1.0, 0.35, releaseEase)
+    }
+    probeStateRef.current.throttle = liveThrottle
 
     // Reversible spline light trail updated cleanly via uniform up to current probe u
     if (trailMatRef.current) {
-      const headOffset = Math.max(0, u - 0.004)
+      const headOffset = Math.max(0, u - 0.002)
       trailMatRef.current.uniforms.uHeadU.value = headOffset
-      trailMatRef.current.uniforms.uTrailSpan.value = THREE.MathUtils.lerp(0.28, 0.52, burnThrottle)
-      trailMatRef.current.uniforms.uIgnitionBoost.value = burnThrottle
-      trailMatRef.current.uniforms.uOpacity.value = smoothstep(ENTRY_START, 0.10, dep)
+      trailMatRef.current.uniforms.uTrailSpan.value = THREE.MathUtils.lerp(0.14, 0.28, liveThrottle)
+      trailMatRef.current.uniforms.uIgnitionBoost.value = Math.min(1, liveThrottle * 1.15)
+      const phase4Fade = 1 - smoothstep(0.39, 0.465, dep) * 0.45
+      trailMatRef.current.uniforms.uOpacity.value = smoothstep(DEPARTURE_ENTRY_START, 0.10, dep) * phase4Fade
     }
   })
 
@@ -337,8 +423,50 @@ export default function DepartureSystem() {
         />
       </mesh>
 
+      {/* Distant spiral galaxy smudge beside Black Hole (Phase 5 Look Back: 0.47 -> 0.54) */}
+      <mesh
+        ref={galaxyMeshRef}
+        position={HOME_GALAXY_POS}
+        frustumCulled={false}
+        renderOrder={1}
+        visible={false}
+      >
+        <planeGeometry args={[15, 15]} />
+        <shaderMaterial
+          ref={galaxyMatRef}
+          vertexShader={galaxySmudgeVertexShader}
+          fragmentShader={galaxySmudgeFragmentShader}
+          uniforms={galaxyUniforms}
+          transparent
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+          toneMapped={false}
+        />
+      </mesh>
+
+      {/* Soft diagonal lens scatter light shaft (Phase 5 Look Back: 0.47 -> 0.54) */}
+      <mesh
+        ref={shaftMeshRef}
+        frustumCulled={false}
+        renderOrder={9}
+        visible={false}
+      >
+        <planeGeometry args={[28, 28]} />
+        <shaderMaterial
+          ref={shaftMatRef}
+          vertexShader={galaxySmudgeVertexShader}
+          fragmentShader={lightShaftFragmentShader}
+          uniforms={shaftUniforms}
+          transparent
+          depthWrite={false}
+          depthTest={false}
+          blending={THREE.AdditiveBlending}
+          toneMapped={false}
+        />
+      </mesh>
+
       {/* Hero ProbeJP01 positioned and oriented in useFrame (~4% at Entry -> ~12% at 2.4R closest pass) */}
-      <group ref={probeGroupRef} scale={2.85} visible={false}>
+      <group ref={probeGroupRef} scale={DEPARTURE_PROBE_SCALE} visible={false}>
         <ProbeJP01
           probeStateRef={probeStateRef}
           dishRef={dishRef}

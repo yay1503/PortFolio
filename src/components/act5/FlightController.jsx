@@ -12,6 +12,16 @@ import {
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import {
+  buildDepartureWarpedLut,
+  createDepartureCurve,
+  DEPARTURE_PHASE4_START,
+  DEPARTURE_PHASE5_END,
+  DEPARTURE_PHASE5_START,
+  HOME_GALAXY_POS,
+  sampleDepartureProbePose,
+  smoothstep,
+} from './departurePath'
+import {
   createFlightCurves,
   FLIGHT_STOPS,
   SECTION_IDS,
@@ -20,9 +30,18 @@ import {
 
 const BASE_FOV = 45
 const SLINGSHOT_BURN_FOV = 60
+const RELEASE_CHASE_FOV = 75
+const REAR_CAM_FOV = 52
 const MAX_SCROLL = 2.0
 const PHASE3_FOLLOW_CAM = new THREE.Vector3(61.85, 6.85, -162.6)
 const PHASE3_FOLLOW_LOOK = new THREE.Vector3(63.4, 9.2, -179.4)
+const REAR_CAM_LOOK = STOP_BY_ID.contact.sectionPos.clone().lerp(HOME_GALAXY_POS, 0.36)
+const PROBE_POS_SCRATCH = new THREE.Vector3()
+const PROBE_QUAT_SCRATCH = new THREE.Quaternion()
+const PROBE_TAN_SCRATCH = new THREE.Vector3()
+const TO_BH_SCRATCH = new THREE.Vector3()
+const BH_RIGHT_SCRATCH = new THREE.Vector3()
+const BH_UP_SCRATCH = new THREE.Vector3()
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const CAM_POS_SCRATCH = new THREE.Vector3()
@@ -40,6 +59,41 @@ export default function FlightController() {
   )
 
   const { cameraCurve, lookCurve } = useMemo(() => createFlightCurves(), [])
+  const departureCurve = useMemo(() => createDepartureCurve(), [])
+  const warpedLut = useMemo(() => buildDepartureWarpedLut(512), [])
+
+  // Phase 4 -> Phase 6 chase camera & look splines (keeps BH in lower-left while Probe pulls upper-right)
+  const chaseCamCurve = useMemo(
+    () =>
+      new THREE.CatmullRomCurve3(
+        [
+          PHASE3_FOLLOW_CAM.clone(),              // 0.31
+          new THREE.Vector3(72.5, 16.5, -160.5),  // 0.38
+          new THREE.Vector3(91.0, 27.5, -148.0),  // 0.47
+          new THREE.Vector3(121.0, 39.5, -145.0), // 0.56+
+        ],
+        false,
+        'centripetal',
+        0.5,
+      ),
+    [],
+  )
+
+  const chaseLookCurve = useMemo(
+    () =>
+      new THREE.CatmullRomCurve3(
+        [
+          PHASE3_FOLLOW_LOOK.clone(),             // 0.31
+          new THREE.Vector3(67.6, 12.0, -186.0),  // 0.38 (BH cleanly framed lower-left, Probe upper-right)
+          new THREE.Vector3(84.2, 20.4, -180.0),  // 0.47 (BH ~50u back lower-left, Probe upper-right)
+          new THREE.Vector3(132.5, 42.5, -162.0), // 0.56+ (cut back to forward chase)
+        ],
+        false,
+        'centripetal',
+        0.5,
+      ),
+    [],
+  )
 
   const scrollTargetRef = useRef(0)
   const scrollCurrentRef = useRef(0)
@@ -227,10 +281,28 @@ export default function FlightController() {
     scrollProgressRef.current = u
     departureProgressRef.current = dep
 
-    // Phase 3 burn camera follow + FOV widening (45 -> 60 deg over 0.26 -> 0.31)
-    const burnCamT = THREE.MathUtils.smoothstep(dep, 0.26, 0.31)
+    // Phase 3 burn FOV (45 -> 60 across 0.26..0.31), Phase 4 release (60 -> 75 across 0.31..0.47),
+    // Phase 5 Look Back cut (52 deg across 0.47..0.54), cutting back cleanly to 75 deg at 0.54+
+    const burnCamT = smoothstep(0.26, DEPARTURE_PHASE4_START, dep)
+    const releaseT = THREE.MathUtils.clamp(
+      (dep - DEPARTURE_PHASE4_START) / 0.25,
+      0,
+      1,
+    )
+    const isLookBack = dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
+
     if (act === 5) {
-      const targetFov = BASE_FOV + (SLINGSHOT_BURN_FOV - BASE_FOV) * burnCamT
+      let targetFov = BASE_FOV
+      if (isLookBack) {
+        targetFov = REAR_CAM_FOV
+      } else if (dep >= DEPARTURE_PHASE5_END) {
+        targetFov = RELEASE_CHASE_FOV
+      } else if (dep >= DEPARTURE_PHASE4_START) {
+        const chaseFovT = smoothstep(DEPARTURE_PHASE4_START, DEPARTURE_PHASE5_START, dep)
+        targetFov = SLINGSHOT_BURN_FOV + (RELEASE_CHASE_FOV - SLINGSHOT_BURN_FOV) * chaseFovT
+      } else if (dep > 0.26) {
+        targetFov = BASE_FOV + (SLINGSHOT_BURN_FOV - BASE_FOV) * burnCamT
+      }
       if (Math.abs(camera.fov - targetFov) > 0.01) {
         camera.fov = targetFov
         camera.updateProjectionMatrix()
@@ -276,10 +348,34 @@ export default function FlightController() {
     }
 
     // Uniform curve sampling guarantees t = 0.0, 0.2, 0.4, 0.6, 0.8, 1.0 hits exact stop coordinates;
-    // during Phase 3 ignition burn (0.26 -> 0.31), gently turn & ease camera to follow upper-right escape
+    // past Stop 5: Phase 3 ignition follow (0.26..0.31), Phase 4 release chase (0.31..0.47 & 0.54+),
+    // and Phase 5 Voyager Look Back cut behind ProbeJP01's dish (0.47..0.54)
     cameraCurve.getPoint(u, CAM_POS_SCRATCH)
     lookCurve.getPoint(u, LOOK_AT_SCRATCH)
-    if (burnCamT > 0.0001) {
+    if (isLookBack) {
+      sampleDepartureProbePose(
+        departureCurve,
+        warpedLut,
+        dep,
+        state.clock.elapsedTime,
+        PROBE_POS_SCRATCH,
+        PROBE_QUAT_SCRATCH,
+        PROBE_TAN_SCRATCH,
+      )
+      TO_BH_SCRATCH.subVectors(STOP_BY_ID.contact.sectionPos, PROBE_POS_SCRATCH).normalize()
+      BH_RIGHT_SCRATCH.crossVectors(TO_BH_SCRATCH, UP_VECTOR).normalize()
+      BH_UP_SCRATCH.crossVectors(BH_RIGHT_SCRATCH, TO_BH_SCRATCH).normalize()
+
+      // Vantage mounted just behind ProbeJP01's dish so the dish rim frames the corner looking back at BH & HOME
+      CAM_POS_SCRATCH.copy(PROBE_POS_SCRATCH)
+        .addScaledVector(TO_BH_SCRATCH, -1.85)
+        .addScaledVector(BH_RIGHT_SCRATCH, 0.78)
+        .addScaledVector(BH_UP_SCRATCH, 0.62)
+      LOOK_AT_SCRATCH.copy(REAR_CAM_LOOK)
+    } else if (dep >= DEPARTURE_PHASE4_START) {
+      chaseCamCurve.getPointAt(releaseT, CAM_POS_SCRATCH)
+      chaseLookCurve.getPointAt(releaseT, LOOK_AT_SCRATCH)
+    } else if (burnCamT > 0.0001) {
       CAM_POS_SCRATCH.lerp(PHASE3_FOLLOW_CAM, burnCamT)
       LOOK_AT_SCRATCH.lerp(PHASE3_FOLLOW_LOOK, burnCamT)
     }
@@ -370,7 +466,7 @@ export default function FlightController() {
     CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, parallaxYRef.current)
 
     // Subtle engine-ignition camera micro-shake during Phase 3 full burn (0.26 -> 0.31)
-    if (burnCamT > 0.002 && state.size.width >= 768) {
+    if (dep < DEPARTURE_PHASE4_START && burnCamT > 0.002 && state.size.width >= 768) {
       const elapsed = state.clock.elapsedTime
       const shakeEnv = Math.sin(burnCamT * Math.PI * 0.85) * 0.015
       const sx = (Math.sin(elapsed * 43.7) * 0.65 + Math.cos(elapsed * 73.1) * 0.35) * shakeEnv

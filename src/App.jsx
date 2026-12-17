@@ -35,12 +35,14 @@ import AboutOverlay from './components/ui/AboutOverlay'
 import ActivityOverlay from './components/ui/ActivityOverlay'
 import ContactOverlay from './components/ui/ContactOverlay'
 import DepartureHud from './components/ui/DepartureHud'
+import DepartureRearCamOverlay from './components/ui/DepartureRearCamOverlay'
 import EducationOverlay from './components/ui/EducationOverlay'
 import ProjectPanel from './components/ui/ProjectPanel'
 import ProjectsOverlay from './components/ui/ProjectsOverlay'
 import SkillsOverlay from './components/ui/SkillsOverlay'
 import TopNav from './components/ui/TopNav'
 import {
+  departureProgressRef,
   journeyTimelineRef,
   liveHoldProgressRef,
   supernovaTimelineRef,
@@ -51,6 +53,7 @@ function PostEffects() {
   const size = useThree((state) => state.size)
   const isMobile = size.width < 768
   const chromaticRef = useRef(null)
+  const noiseRef = useRef(null)
   const vignetteRef = useRef(null)
   const lensRef = useRef(null)
   const intensityRef = useRef(0)
@@ -104,14 +107,43 @@ function PostEffects() {
     const hold = intensityRef.current
     const holdSq = hold * hold
 
+    const dep = activeAct === 5 ? departureProgressRef.current : 0
+    const releaseCa =
+      activeAct === 5 && dep >= 0.31
+        ? THREE.MathUtils.smoothstep(dep, 0.31, 0.47) * 0.0014
+        : 0
+    const isLookBack = activeAct === 5 && dep >= 0.47 && dep < 0.54
+    const targetNoise = isLookBack
+      ? 0.06
+      : activeAct === 5 && dep >= 0.31
+        ? 0.03
+        : 0.025
+
     if (chromaticRef.current) {
-      const ca = 0.0003 + holdSq * 0.0085
+      const ca = isLookBack
+        ? 0.0009
+        : activeAct === 5 && dep >= 0.31
+          ? 0.0003 + releaseCa
+          : 0.0003 + holdSq * 0.0085
       chromaticRef.current.offset.set(ca, ca)
     }
 
+    if (noiseRef.current?.blendMode?.opacity) {
+      noiseRef.current.blendMode.opacity.value = targetNoise
+    }
+
     if (vignetteRef.current) {
-      vignetteRef.current.offset = Math.max(0.06, 0.45 - hold * 0.34)
-      vignetteRef.current.darkness = Math.min(0.96, 0.32 + hold * 0.60)
+      if (isLookBack) {
+        vignetteRef.current.offset = 0.38
+        vignetteRef.current.darkness = 0.46
+      } else if (activeAct === 5 && dep >= 0.31) {
+        const vigT = THREE.MathUtils.smoothstep(dep, 0.31, 0.47)
+        vignetteRef.current.offset = 0.45 - vigT * 0.06
+        vignetteRef.current.darkness = 0.32 + vigT * 0.08
+      } else {
+        vignetteRef.current.offset = Math.max(0.06, 0.45 - hold * 0.34)
+        vignetteRef.current.darkness = Math.min(0.96, 0.32 + hold * 0.60)
+      }
     }
 
     if (lensRef.current) {
@@ -142,7 +174,7 @@ function PostEffects() {
         modulationOffset={0.18}
         offset={[0.0003, 0.0003]}
       />
-      <Noise opacity={0.025} premultiply />
+      <Noise ref={noiseRef} opacity={0.025} premultiply />
       <Vignette ref={vignetteRef} offset={0.45} darkness={0.32} />
     </EffectComposer>
   )
@@ -226,6 +258,7 @@ export default function App() {
           <EducationOverlay />
           <ContactOverlay />
           <DepartureHud />
+          <DepartureRearCamOverlay />
           <ProjectPanel />
         </>
       )}
