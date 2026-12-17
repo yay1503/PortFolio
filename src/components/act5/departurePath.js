@@ -96,6 +96,9 @@ export function sampleDepartureProbePose(curve, lut, dep, elapsedSec, outPos, ou
   const u = sampleDepartureWarpedU(lut, dep)
   curve.getPointAt(u, outPos)
   curve.getTangentAt(u, outTan).normalize()
+  if (dep > DEPARTURE_PATH_END) {
+    outPos.addScaledVector(outTan, (dep - DEPARTURE_PATH_END) * 265.0)
+  }
 
   const blackHolePos = STOP_BY_ID.contact.sectionPos
 

@@ -395,7 +395,7 @@ export default function DepartureSystem() {
       trailMatRef.current.uniforms.uHeadU.value = headOffset
       trailMatRef.current.uniforms.uTrailSpan.value = THREE.MathUtils.lerp(0.14, 0.28, liveThrottle)
       trailMatRef.current.uniforms.uIgnitionBoost.value = Math.min(1, liveThrottle * 1.15)
-      const phase4Fade = 1 - smoothstep(0.39, 0.465, dep) * 0.45
+      const phase4Fade = (1 - smoothstep(0.39, 0.465, dep) * 0.45) * (1 - smoothstep(0.58, 0.67, dep))
       trailMatRef.current.uniforms.uOpacity.value = smoothstep(DEPARTURE_ENTRY_START, 0.10, dep) * phase4Fade
     }
   })

@@ -3,6 +3,7 @@ import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { STOP_BY_ID } from '../../config/flightStops'
 import {
+  departureProgressRef,
   journeyTimelineRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
@@ -322,11 +323,14 @@ export default function LocalSpaceField() {
     const act = usePortfolioStore.getState().act
     const jt = journeyTimelineRef.current.time
 
-    // Cross-fade into local space at Dive end
-    const fade =
+    // Cross-fade into local space at Dive end, and hand off seamlessly to DepartureStarfield across 0.31 -> 0.56
+    const baseFade =
       act >= 5
         ? 1
         : THREE.MathUtils.clamp((jt - 7.6) / 1.2, 0, 1)
+    const dep = act >= 5 ? departureProgressRef.current : 0
+    const depHandoff = dep <= 0.31 ? 1 : 1 - THREE.MathUtils.smoothstep(dep, 0.31, 0.56)
+    const fade = baseFade * depHandoff
 
     if (groupRef.current) {
       groupRef.current.visible = fade > 0.002

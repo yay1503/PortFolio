@@ -375,6 +375,12 @@ export default function FlightController() {
     } else if (dep >= DEPARTURE_PHASE4_START) {
       chaseCamCurve.getPointAt(releaseT, CAM_POS_SCRATCH)
       chaseLookCurve.getPointAt(releaseT, LOOK_AT_SCRATCH)
+      if (dep > 0.56) {
+        const extraAdvance = (dep - 0.56) * 265.0
+        departureCurve.getTangentAt(1, PROBE_TAN_SCRATCH).normalize()
+        CAM_POS_SCRATCH.addScaledVector(PROBE_TAN_SCRATCH, extraAdvance)
+        LOOK_AT_SCRATCH.addScaledVector(PROBE_TAN_SCRATCH, extraAdvance)
+      }
     } else if (burnCamT > 0.0001) {
       CAM_POS_SCRATCH.lerp(PHASE3_FOLLOW_CAM, burnCamT)
       LOOK_AT_SCRATCH.lerp(PHASE3_FOLLOW_LOOK, burnCamT)

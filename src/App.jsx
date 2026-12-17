@@ -19,6 +19,7 @@ import Act4Scene from './components/act4/Act4Scene'
 import AboutPlanet from './components/act5/AboutPlanet'
 import BlackHole from './components/act5/BlackHole'
 import BlackHoleForeshadow from './components/act5/BlackHoleForeshadow'
+import DepartureStarfield from './components/act5/DepartureStarfield'
 import DepartureSystem from './components/act5/DepartureSystem'
 import DistantRepoGalaxy from './components/act5/DistantRepoGalaxy'
 import FlightController from './components/act5/FlightController'
@@ -239,6 +240,7 @@ export default function App() {
             <StellarNursery />
             <BlackHoleForeshadow />
             <BlackHole />
+            <DepartureStarfield />
             <DepartureSystem />
           </>
         )}
