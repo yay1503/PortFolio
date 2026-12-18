@@ -29,6 +29,12 @@ const SCRATCH_UP = new THREE.Vector3()
 const SCRATCH_MAT = new THREE.Matrix4()
 const ROLL_AXIS_Z = new THREE.Vector3(0, 0, 1)
 const ROLL_QUAT = new THREE.Quaternion()
+const WORLD_UP_REF = new THREE.Vector3(0, 1, 0)
+const STAB_RIGHT = new THREE.Vector3()
+const STAB_UP = new THREE.Vector3()
+const TARGET_X = new THREE.Vector3()
+const TARGET_Y = new THREE.Vector3()
+const TARGET_QUAT = new THREE.Quaternion()
 
 // Paired control points & target departureProgress checkpoints along the 33s curve
 const CURVE_CHECKPOINTS = [
@@ -37,7 +43,7 @@ const CURVE_CHECKPOINTS = [
   { dep: 0.23, pos: [62.8, 6.05, -175.4] },   // Slingshot start (entering right disc wing)
   { dep: 0.26, pos: [61.55, 4.90, -174.8] },  // lower-right front disc outside shadow
   { dep: 0.31, pos: [58.6, 4.65, -174.6] },   // closest approach (~12% height along lower crescent)
-  { dep: 0.335, pos: [55.7, 6.35, -175.4] },  // whipping past Doppler bright left disc limb
+  { dep: 0.335, pos: [54.9, 6.90, -175.6] },  // smooth sweeping turn past Doppler bright left disc limb
   { dep: 0.36, pos: [57.8, 9.95, -177.2] },   // clearing top rim above shadow + ignition burn
   { dep: 0.39, pos: [64.8, 12.2, -180.5] },   // Release climb toward upper-right
   { dep: 0.455, pos: [82.5, 19.2, -181.5] },  // Release chase mid
@@ -159,5 +165,25 @@ export function sampleDepartureProbePose(curve, lut, dep, elapsedSec, outPos, ou
 
   ROLL_QUAT.setFromAxisAngle(ROLL_AXIS_Z, coastBank)
   outQuat.multiply(ROLL_QUAT)
+
+  // During the Rear Camera cut (0.52 -> 0.59), align probe roll so High-Gain Dish (+Y) points UP-RIGHT
+  // cleanly into lower-left foreground while Science Boom (-X) crosses diagonally & main bus crops below
+  const lookBackStabilize =
+    smoothstep(DEPARTURE_PHASE5_START - 0.003, DEPARTURE_PHASE5_START + 0.001, dep) *
+    (1 - smoothstep(DEPARTURE_PHASE5_END - 0.001, DEPARTURE_PHASE5_END + 0.003, dep))
+  if (lookBackStabilize > 0.0001) {
+    STAB_RIGHT.crossVectors(WORLD_UP_REF, outTan)
+    if (STAB_RIGHT.lengthSq() < 1e-6) {
+      STAB_RIGHT.set(1, 0, 0)
+    } else {
+      STAB_RIGHT.normalize()
+    }
+    STAB_UP.crossVectors(outTan, STAB_RIGHT).normalize()
+    TARGET_X.copy(STAB_RIGHT).multiplyScalar(0.45).addScaledVector(STAB_UP, -0.89).normalize()
+    TARGET_Y.copy(STAB_RIGHT).multiplyScalar(0.89).addScaledVector(STAB_UP, 0.45).normalize()
+    SCRATCH_MAT.makeBasis(TARGET_X, TARGET_Y, outTan)
+    TARGET_QUAT.setFromRotationMatrix(SCRATCH_MAT)
+    outQuat.slerp(TARGET_QUAT, lookBackStabilize)
+  }
   return u
 }

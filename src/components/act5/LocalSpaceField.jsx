@@ -323,13 +323,13 @@ export default function LocalSpaceField() {
     const act = usePortfolioStore.getState().act
     const jt = journeyTimelineRef.current.time
 
-    // Cross-fade into local space at Dive end, and hand off seamlessly to DepartureStarfield across Release (0.39 -> 0.59)
+    // Cross-fade into local space at Dive end, and hand off before Rear Camera (0.39 -> 0.515) so Rear Cam sky stays pure #02030A
     const baseFade =
       act >= 5
         ? 1
         : THREE.MathUtils.clamp((jt - 7.6) / 1.2, 0, 1)
     const dep = act >= 5 ? departureProgressRef.current : 0
-    const depHandoff = dep <= 0.39 ? 1 : 1 - THREE.MathUtils.smoothstep(dep, 0.39, 0.59)
+    const depHandoff = dep <= 0.39 ? 1 : 1 - THREE.MathUtils.smoothstep(dep, 0.39, 0.515)
     const fade = baseFade * depHandoff
 
     if (groupRef.current) {

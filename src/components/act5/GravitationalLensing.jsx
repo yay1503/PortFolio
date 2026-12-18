@@ -110,10 +110,10 @@ const GravitationalLensing = forwardRef(function GravitationalLensing(_, ref) {
 
     const aspect = state.size.width / Math.max(1, state.size.height)
     effect.uniforms.get('uAspect').value = aspect
-    effect.uniforms.get('uStrength').value = strength
     effect.uniforms.get('uFallbackMode').value = fallbackValRef.current
     effect.uniforms.get('uTime').value = state.clock.elapsedTime
 
+    let liveStrength = strength
     if (strength > 0.004) {
       const pos = STOP_BY_ID.contact.sectionPos
       const effR = BLACK_HOLE_RADIUS * (blackHoleUniformsRef.current.massScale ?? 1.2)
@@ -125,10 +125,12 @@ const GravitationalLensing = forwardRef(function GravitationalLensing(_, ref) {
       const cx = CENTER_PROJ_SCRATCH.x * 0.5 + 0.5
       const cy = CENTER_PROJ_SCRATCH.y * 0.5 + 0.5
       const screenRad = Math.abs(EDGE_PROJ_SCRATCH.y - CENTER_PROJ_SCRATCH.y) * 0.5
+      liveStrength = strength * THREE.MathUtils.smoothstep(screenRad, 0.044, 0.068)
 
       effect.uniforms.get('uBhCenter').value.set(cx, cy)
       effect.uniforms.get('uBhRadius').value = screenRad
     }
+    effect.uniforms.get('uStrength').value = liveStrength
   })
 
   return <primitive ref={ref} object={effect} dispose={null} />

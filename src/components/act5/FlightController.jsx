@@ -63,15 +63,15 @@ export default function FlightController() {
   const departureCurve = useMemo(() => createDepartureCurve(), [])
   const warpedLut = useMemo(() => buildDepartureWarpedLut(512, departureCurve), [departureCurve])
 
-  // Phase 4 -> Phase 6 chase camera & look splines (keeps BH in lower-left while Probe pulls upper-right)
+  // Phase 4 -> Phase 6 chase camera spline (positions camera on +Z side so BH stays cleanly lower-left)
   const chaseCamCurve = useMemo(
     () =>
       new THREE.CatmullRomCurve3(
         [
-          PHASE3_FOLLOW_CAM.clone(),              // 0.31
-          new THREE.Vector3(72.5, 16.5, -160.5),  // 0.38
-          new THREE.Vector3(91.0, 27.5, -148.0),  // 0.47
-          new THREE.Vector3(121.0, 39.5, -145.0), // 0.56+
+          PHASE3_FOLLOW_CAM.clone(),              // 0.39
+          new THREE.Vector3(73.0, 17.5, -155.5),  // 0.45: Release mid
+          new THREE.Vector3(94.5, 27.5, -148.0),  // 0.52: Release end
+          new THREE.Vector3(121.0, 39.5, -145.0), // 0.61+
         ],
         false,
         'centripetal',
@@ -382,26 +382,91 @@ export default function FlightController() {
       BH_RIGHT_SCRATCH.crossVectors(TO_BH_SCRATCH, UP_VECTOR).normalize()
       BH_UP_SCRATCH.crossVectors(BH_RIGHT_SCRATCH, TO_BH_SCRATCH).normalize()
 
-      // Vantage mounted just behind ProbeJP01's dish so the dish rim frames the corner looking back at BH & HOME
-      CAM_POS_SCRATCH.copy(PROBE_POS_SCRATCH)
-        .addScaledVector(TO_BH_SCRATCH, -1.85)
+      // Dish center in Probe world space (scaled 1.98)
+      FORWARD_SCRATCH.set(0, 0.317, 0.327).applyQuaternion(PROBE_QUAT_SCRATCH).add(PROBE_POS_SCRATCH)
+
+      // Place Rear Camera ahead & up-right of the High-Gain Dish so concave dish sits lower-left,
+      // main bus stays mostly cropped behind/below bottom-left edge, and Science Boom crosses diagonally
+      CAM_POS_SCRATCH.copy(FORWARD_SCRATCH)
+        .addScaledVector(TO_BH_SCRATCH, -1.15)
         .addScaledVector(BH_RIGHT_SCRATCH, 0.78)
-        .addScaledVector(BH_UP_SCRATCH, 0.62)
+        .addScaledVector(BH_UP_SCRATCH, 0.42)
       LOOK_AT_SCRATCH.copy(REAR_CAM_LOOK)
     } else if (!reducedMotion && dep >= DEPARTURE_PHASE4_START) {
       chaseCamCurve.getPointAt(releaseT, CAM_POS_SCRATCH)
-      chaseLookCurve.getPointAt(releaseT, LOOK_AT_SCRATCH)
+      sampleDepartureProbePose(
+        departureCurve,
+        warpedLut,
+        dep,
+        state.clock.elapsedTime,
+        PROBE_POS_SCRATCH,
+        PROBE_QUAT_SCRATCH,
+        PROBE_TAN_SCRATCH,
+      )
       if (dep > 0.61) {
         // Hold camera smoothly after 0.74 so ProbeJP01 pulls deep into the Last Light void as a tiny pinpoint
         const camDep = Math.min(dep, 0.74)
         const extraAdvance = (camDep - 0.61) * 265.0
         departureCurve.getTangentAt(1, PROBE_TAN_SCRATCH).normalize()
         CAM_POS_SCRATCH.addScaledVector(PROBE_TAN_SCRATCH, extraAdvance)
-        LOOK_AT_SCRATCH.addScaledVector(PROBE_TAN_SCRATCH, extraAdvance)
+        if (dep > 0.74) {
+          // Keep look axis locked along the held 0.74 sightline during Last Light recession
+          sampleDepartureProbePose(
+            departureCurve,
+            warpedLut,
+            0.74,
+            state.clock.elapsedTime,
+            PROBE_POS_SCRATCH,
+            PROBE_QUAT_SCRATCH,
+            PROBE_TAN_SCRATCH,
+          )
+        }
       }
+
+      // Compute exact lookAt so ProbeJP01 sits on rule-of-thirds (~65% across, ~40% down -> NDC +0.30, +0.20)
+      // during Release (0.39 -> 0.52), keeping the shrinking Black Hole cleanly in the lower-left quadrant,
+      // then ease smoothly toward centered framing across Thinning (0.59+)
+      const thirdsWeight = 1.0 - smoothstep(DEPARTURE_PHASE5_END, 0.66, dep)
+      const ndcTargetX = 0.30 * thirdsWeight + 0.06 * (1.0 - thirdsWeight)
+      const ndcTargetY = 0.20 * thirdsWeight + 0.04 * (1.0 - thirdsWeight)
+
+      FORWARD_SCRATCH.subVectors(PROBE_POS_SCRATCH, CAM_POS_SCRATCH)
+      const distP = Math.max(1.0, FORWARD_SCRATCH.length())
+      FORWARD_SCRATCH.divideScalar(distP)
+      RIGHT_SCRATCH.crossVectors(FORWARD_SCRATCH, UP_VECTOR).normalize()
+      UP_SCRATCH.crossVectors(RIGHT_SCRATCH, FORWARD_SCRATCH).normalize()
+
+      const fovRad = THREE.MathUtils.degToRad(camera.fov)
+      const halfH = distP * Math.tan(fovRad * 0.5)
+      const aspect = state.size.width / Math.max(1, state.size.height)
+      const halfW = halfH * aspect
+
+      LOOK_AT_SCRATCH.copy(PROBE_POS_SCRATCH)
+        .addScaledVector(RIGHT_SCRATCH, -ndcTargetX * halfW)
+        .addScaledVector(UP_SCRATCH, -ndcTargetY * halfH)
     } else if (burnCamT > 0.0001) {
+      // Smoothly blend Slingshot end into Release's rule-of-thirds look target for seamless 0.39 handoff
       CAM_POS_SCRATCH.lerp(PHASE3_FOLLOW_CAM, burnCamT)
-      LOOK_AT_SCRATCH.lerp(PHASE3_FOLLOW_LOOK, burnCamT)
+      sampleDepartureProbePose(
+        departureCurve,
+        warpedLut,
+        dep,
+        state.clock.elapsedTime,
+        PROBE_POS_SCRATCH,
+        PROBE_QUAT_SCRATCH,
+        PROBE_TAN_SCRATCH,
+      )
+      FORWARD_SCRATCH.subVectors(PROBE_POS_SCRATCH, PHASE3_FOLLOW_CAM)
+      const distP = Math.max(1.0, FORWARD_SCRATCH.length())
+      FORWARD_SCRATCH.divideScalar(distP)
+      RIGHT_SCRATCH.crossVectors(FORWARD_SCRATCH, UP_VECTOR).normalize()
+      UP_SCRATCH.crossVectors(RIGHT_SCRATCH, FORWARD_SCRATCH).normalize()
+      const halfH = distP * Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5)
+      const halfW = halfH * (state.size.width / Math.max(1, state.size.height))
+      TO_BH_SCRATCH.copy(PROBE_POS_SCRATCH)
+        .addScaledVector(RIGHT_SCRATCH, -0.30 * halfW)
+        .addScaledVector(UP_SCRATCH, -0.20 * halfH)
+      LOOK_AT_SCRATCH.lerp(TO_BH_SCRATCH, burnCamT)
     }
 
     // Smoothly apply local camera offsets for Skills, Activity, or Education without corrupting global stops

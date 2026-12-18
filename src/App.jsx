@@ -143,15 +143,15 @@ function PostEffects() {
       reducedMotion
         ? 0.012
         : isLookBack
-          ? 0.06
+          ? 0.028
           : activeAct === 5 && dep >= 0.39
-            ? 0.03
+            ? 0.026
             : 0.025
     const targetNoise = baseNoise * silenceFade
 
     if (chromaticRef.current && !isMobile && !reducedMotion) {
       const ca = isLookBack
-        ? 0.0009
+        ? 0.0005
         : activeAct === 5 && dep >= 0.39
           ? 0.0003 * silenceFade + releaseCa
           : 0.0003 + holdSq * 0.0085
@@ -167,8 +167,8 @@ function PostEffects() {
         vignetteRef.current.offset = 0.45
         vignetteRef.current.darkness = 0.32 * silenceFade
       } else if (isLookBack) {
-        vignetteRef.current.offset = 0.38
-        vignetteRef.current.darkness = 0.46
+        vignetteRef.current.offset = 0.46
+        vignetteRef.current.darkness = 0.28
       } else if (activeAct === 5 && dep >= 0.39) {
         const vigT = THREE.MathUtils.smoothstep(dep, 0.39, 0.52)
         vignetteRef.current.offset = 0.45 - vigT * 0.06

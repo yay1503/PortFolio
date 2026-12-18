@@ -27,7 +27,7 @@ import {
 } from './departurePath'
 import ProbeJP01, { createDefaultProbeState } from './ProbeJP01'
 
-const TRAIL_SAMPLES = 360
+const TRAIL_SAMPLES = 540
 
 const SCRATCH_POS = new THREE.Vector3()
 const SCRATCH_TAN = new THREE.Vector3()
@@ -66,7 +66,7 @@ const trailVertexShader = /* glsl */ `
       return;
     }
 
-    vec4 clipNext = projectionMatrix * modelViewMatrix * vec4(position + aTangent * 0.25, 1.0);
+    vec4 clipNext = projectionMatrix * modelViewMatrix * vec4(position + aTangent * 0.12, 1.0);
     vec2 ndcPt = clipPt.xy / clipPt.w;
     vec2 ndcNext = clipNext.xy / max(abs(clipNext.w), 0.001);
 
@@ -216,28 +216,6 @@ const pinpointFragmentShader = /* glsl */ `
   }
 `
 
-const lightShaftFragmentShader = /* glsl */ `
-  uniform float uOpacity;
-  varying vec2 vUv;
-
-  void main() {
-    if (uOpacity <= 0.002) discard;
-
-    vec2 p = (vUv - 0.5) * 2.0;
-    float diag = (p.x * 0.62 + p.y * 0.78 - 0.06);
-    float along = (p.x * 0.78 - p.y * 0.62);
-
-    float beamCore = exp(-diag * diag * 16.0);
-    float beamHalo = exp(-diag * diag * 3.8) * 0.42;
-    float endFade = exp(-along * along * 0.85) * (1.0 - smoothstep(0.75, 1.0, length(p)));
-
-    float alpha = clamp((beamCore * 0.65 + beamHalo) * endFade * uOpacity, 0.0, 1.0);
-    vec3 col = mix(vec3(0.72, 0.82, 0.98), vec3(1.0, 0.90, 0.68), beamCore);
-
-    gl_FragColor = vec4(col * 0.85, alpha);
-  }
-`
-
 export default function DepartureSystem() {
   const size = useThree((state) => state.size)
   const gl = useThree((state) => state.gl)
@@ -249,8 +227,6 @@ export default function DepartureSystem() {
   const trailMeshRef = useRef(null)
   const galaxyMeshRef = useRef(null)
   const galaxyMatRef = useRef(null)
-  const shaftMeshRef = useRef(null)
-  const shaftMatRef = useRef(null)
   const pinpointMeshRef = useRef(null)
   const pinpointMatRef = useRef(null)
   const vanishTrailMeshRef = useRef(null)
@@ -332,7 +308,6 @@ export default function DepartureSystem() {
   )
 
   const galaxyUniforms = useMemo(() => ({ uOpacity: { value: 0 } }), [])
-  const shaftUniforms = useMemo(() => ({ uOpacity: { value: 0 } }), [])
   const pinpointUniforms = useMemo(() => ({ uIntensity: { value: 0 } }), [])
 
   const vanishTrailGeo = useMemo(() => {
@@ -348,7 +323,6 @@ export default function DepartureSystem() {
       vanishTrailGeo.dispose()
       trailMatRef.current?.dispose()
       galaxyMatRef.current?.dispose()
-      shaftMatRef.current?.dispose()
       pinpointMatRef.current?.dispose()
       vanishTrailMatRef.current?.dispose()
       blackHoleUniformsRef.current.spinSpeed = 1.0
@@ -383,18 +357,6 @@ export default function DepartureSystem() {
       if (lookBackActive) {
         galaxyMatRef.current.uniforms.uOpacity.value = 0.85
         galaxyMeshRef.current.quaternion.copy(state.camera.quaternion)
-      }
-    }
-
-    if (shaftMeshRef.current && shaftMatRef.current) {
-      shaftMeshRef.current.visible = lookBackActive
-      if (lookBackActive) {
-        SCRATCH_FORWARD.set(0, 0, -1).applyQuaternion(state.camera.quaternion)
-        shaftMeshRef.current.position
-          .copy(state.camera.position)
-          .addScaledVector(SCRATCH_FORWARD, 12)
-        shaftMeshRef.current.quaternion.copy(state.camera.quaternion)
-        shaftMatRef.current.uniforms.uOpacity.value = 0.13
       }
     }
 
@@ -433,6 +395,15 @@ export default function DepartureSystem() {
 
     probeStateRef.current.timeScale = getDepartureSpeedMultiplier(dep)
 
+    // Angle dish concave bowl toward Rear Camera (+Y/+Z) so interior, tripod, and rim catch warm BH reflection
+    if (lookBackActive) {
+      probeStateRef.current.dishTargetAngle = 0.18
+      probeStateRef.current.dishTargetPitch = 0.52
+    } else {
+      probeStateRef.current.dishTargetAngle = null
+      probeStateRef.current.dishTargetPitch = null
+    }
+
     // Golden Record glint + horizontal pale-blue anamorphic streak right at closest pass (~0.29 -> 0.33)
     const glintBell = smoothstep(0.285, 0.30, dep) * (1 - smoothstep(0.324, 0.342, dep))
     probeStateRef.current.recordGlint = glintBell * 1.35
@@ -470,7 +441,7 @@ export default function DepartureSystem() {
     } else if (dep >= 0.80) {
       liveThrottle = 0.35 * (1.0 - smoothstep(0.81, 0.875, dep))
     }
-    probeStateRef.current.throttle = liveThrottle
+    probeStateRef.current.throttle = lookBackActive ? 0.0 : liveThrottle
 
     // Last Light (0.80 -> 0.88): blue-white pinpoint + subtle flicker before full extinction at 0.88
     if (pinpointMeshRef.current && pinpointMatRef.current) {
@@ -540,7 +511,7 @@ export default function DepartureSystem() {
       uni.uTrailSpan.value = Math.max(0.01, spanU)
       uni.uIgnitionBoost.value = Math.min(1, liveThrottle * 1.15)
       const releaseFade = (1 - smoothstep(0.45, 0.52, dep) * 0.35) * (1 - smoothstep(0.62, 0.72, dep))
-      uni.uOpacity.value = smoothstep(DEPARTURE_ENTRY_START, 0.18, dep) * releaseFade
+      uni.uOpacity.value = lookBackActive ? 0.0 : smoothstep(DEPARTURE_ENTRY_START, 0.18, dep) * releaseFade
       uni.uResolution.value.set(state.size.width, state.size.height)
       uni.uPixelRatio.value = pr
       uni.uHoleScreen.value.set(bh.x, holeBottomY, bh.radiusPx)
@@ -587,26 +558,6 @@ export default function DepartureSystem() {
           uniforms={galaxyUniforms}
           transparent
           depthWrite={false}
-          blending={THREE.AdditiveBlending}
-          toneMapped={false}
-        />
-      </mesh>
-
-      <mesh
-        ref={shaftMeshRef}
-        frustumCulled={false}
-        renderOrder={9}
-        visible={false}
-      >
-        <planeGeometry args={[28, 28]} />
-        <shaderMaterial
-          ref={shaftMatRef}
-          vertexShader={galaxySmudgeVertexShader}
-          fragmentShader={lightShaftFragmentShader}
-          uniforms={shaftUniforms}
-          transparent
-          depthWrite={false}
-          depthTest={false}
           blending={THREE.AdditiveBlending}
           toneMapped={false}
         />

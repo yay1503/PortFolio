@@ -431,6 +431,7 @@ export function createDefaultProbeState() {
     timeScale: 1.0,
     trackBlackHole: true,
     dishTargetAngle: null,
+    dishTargetPitch: null,
     recordGlint: 0.0,
     triggerIgnition: false,
     triggerPuffMask: 0,
@@ -802,7 +803,7 @@ export default function ProbeJP01({
         dishEl.rotation.order = 'YXZ'
       }
       let targetYaw = ctrl.dishTargetAngle ?? 0
-      let targetPitch = 0.25
+      let targetPitch = ctrl.dishTargetPitch ?? 0.25
 
       if (ctrl.dishTargetAngle === null && ctrl.trackBlackHole && blackHolePosition) {
         rootGroupRef.current.updateWorldMatrix(true, false)
@@ -1017,7 +1018,7 @@ export default function ProbeJP01({
         {/* Chamfered & bevelled extruded dorsal spine ridge */}
         <mesh geometry={assets.spineGeo} material={assets.trimMat} position={[0, 0.052, 0.01]} />
 
-        {/* Subtle "JP-01" technical hull decals on both flanks */}
+        {/* Subtle "JP-01" technical hull decals oriented to read forward and upright from behind */}
         <mesh
           material={assets.jp01DecalMat}
           position={[0.078, 0.01, 0.14]}
@@ -1028,7 +1029,7 @@ export default function ProbeJP01({
         <mesh
           material={assets.jp01DecalMat}
           position={[-0.078, 0.01, 0.14]}
-          rotation={[0, -Math.PI / 2 + 0.05, 0]}
+          rotation={[0, -Math.PI / 2 + 0.05, Math.PI]}
         >
           <planeGeometry args={[0.14, 0.035]} />
         </mesh>

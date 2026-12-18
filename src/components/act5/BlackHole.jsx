@@ -159,6 +159,47 @@ const shadowFragmentShader = /* glsl */ `
   }
 `
 
+// Crisp distant Black Hole ring sprite (< ~5% screen height, opaque #000000 center, ~15% warm glow, zero bite artifact)
+const distantRingFragmentShader = /* glsl */ `
+  uniform float uOpacity;
+  uniform float uTime;
+
+  varying vec2 vUv;
+
+  void main() {
+    if (uOpacity <= 0.004) discard;
+
+    // Plane spans [-5.0R .. +5.0R] normalized in units of R
+    vec2 p = (vUv - vec2(0.5)) * 10.0;
+    float r = length(p);
+    if (r >= 4.95) discard;
+
+    float aa = max(fwidth(r), 0.02);
+    float shadowMask = 1.0 - smoothstep(1.0 - aa, 1.0 + aa, r);
+
+    // Thin crisp gold-white photon ring right around 1.0R .. 1.15R
+    float ringBand = exp(-pow((r - 1.05) / 0.065, 2.0));
+    // Subtle tilted accretion ring hint
+    vec2 ell = vec2(p.x * 0.48 + p.y * 0.12, p.y * 1.48 - p.x * 0.12);
+    float rDisc = length(ell);
+    float thinDisc = exp(-pow((rDisc - 1.18) / 0.18, 2.0)) * smoothstep(0.92, 1.12, r);
+    // Subtle ~15% warm glow around distant hole (#FF9A1F)
+    float warmGlow = exp(-max(0.0, r - 1.0) * 1.4) * smoothstep(0.94, 1.14, r) * 0.15;
+
+    vec3 ringCol = mix(vec3(1.0, 0.851, 0.541), vec3(1.0, 0.965, 0.894), ringBand);
+    vec3 glowCol = vec3(1.0, 0.604, 0.122);
+
+    vec3 lightCol = ringCol * (ringBand * 0.85 + thinDisc * 0.42) + glowCol * warmGlow;
+    float lightAlpha = clamp((ringBand * 0.95 + thinDisc * 0.55 + warmGlow) * (1.0 - shadowMask), 0.0, 1.0);
+
+    vec3 finalCol = mix(lightCol, vec3(0.0), shadowMask);
+    float finalAlpha = clamp(max(shadowMask, lightAlpha) * uOpacity, 0.0, 1.0);
+    if (finalAlpha <= 0.004) discard;
+
+    gl_FragColor = vec4(finalCol, finalAlpha);
+  }
+`
+
 // Layer 1b: ~0.25R Saturated Gold-Orange Lensed Halo (symmetric shape, top bright, bottom ~50%)
 // Wraps smoothly around shadow and joins disc sides with zero asymmetric upper-left smudge
 const lensedArchFragmentShader = /* glsl */ `
@@ -651,6 +692,10 @@ export default function BlackHole() {
   const discMatRef = useRef(null)
   const halosMatRef = useRef(null)
   const embersMatRef = useRef(null)
+  const distantRingMatRef = useRef(null)
+  const distantRingMeshRef = useRef(null)
+  const detailMeshesGroupRef = useRef(null)
+  const discGroupRef = useRef(null)
   const uMassScaleRef = useRef(BASE_MASS_SCALE)
   const smoothDiscBrightnessRef = useRef(1.0)
 
@@ -669,6 +714,8 @@ export default function BlackHole() {
     const lensedStarsGeo = new THREE.PlaneGeometry(R * 7.2, R * 7.2)
     // Layer 7 & 8: ~15% warm amber halo to 7R + faint ~6% violet haze beyond (9R)
     const halosGeo = new THREE.PlaneGeometry(R * 18.0, R * 18.0)
+    // Clean distant ring billboard (< ~5% screen height)
+    const distantRingGeo = new THREE.PlaneGeometry(R * 10.0, R * 10.0)
 
     // Deterministic 180 inward-spiraling embers
     const dummyPos = new Float32Array(EMBER_COUNT * 3)
@@ -712,8 +759,13 @@ export default function BlackHole() {
       discGeo,
       halosGeo,
       embersGeo,
+      distantRingGeo,
       shadowUniforms: {
         uOpacity: { value: 0 },
+      },
+      distantRingUniforms: {
+        uOpacity: { value: 0 },
+        uTime: { value: 0 },
       },
       lensedStarsUniforms: {
         uTime: { value: 0 },
@@ -780,6 +832,7 @@ export default function BlackHole() {
     const dMat = discMatRef.current
     const hMat = halosMatRef.current
     const eMat = embersMatRef.current
+    const drMat = distantRingMatRef.current
 
     return () => {
       resources.shadowGeo.dispose()
@@ -789,6 +842,7 @@ export default function BlackHole() {
       resources.discGeo.dispose()
       resources.halosGeo.dispose()
       resources.embersGeo.dispose()
+      resources.distantRingGeo.dispose()
 
       sMat?.dispose()
       lsMat?.dispose()
@@ -797,6 +851,7 @@ export default function BlackHole() {
       dMat?.dispose()
       hMat?.dispose()
       eMat?.dispose()
+      drMat?.dispose()
     }
   }, [resources])
 
@@ -855,13 +910,27 @@ export default function BlackHole() {
       Math.abs(EDGE_PROJ_SCRATCH.y - CENTER_PROJ_SCRATCH.y) * 0.5 * state.size.height
     blackHoleScreenRef.current.visible = CENTER_PROJ_SCRATCH.z < 1
 
+    // Swap smoothly to clean ring sprite when apparent horizon drops below ~5% height (including Rear Camera)
+    const radiusFrac = blackHoleScreenRef.current.radiusPx / Math.max(1, state.size.height)
+    const detailWeight = THREE.MathUtils.smoothstep(radiusFrac, 0.048, 0.072)
+    const spriteWeight = 1.0 - detailWeight
+
+    if (detailMeshesGroupRef.current) {
+      detailMeshesGroupRef.current.visible = detailWeight > 0.01
+    }
+    if (discGroupRef.current) {
+      discGroupRef.current.visible = detailWeight > 0.01
+    }
+    if (distantRingMeshRef.current) {
+      distantRingMeshRef.current.visible = spriteWeight > 0.01
+    }
+    if (distantRingMatRef.current) {
+      distantRingMatRef.current.uniforms.uOpacity.value = visibility * spriteWeight
+      distantRingMatRef.current.uniforms.uTime.value = time
+    }
+
+    const detailOpacity = visibility * detailWeight
     const dpr = Math.min(state.viewport.dpr || 1, 1.5)
-    smoothDiscBrightnessRef.current = THREE.MathUtils.damp(
-      smoothDiscBrightnessRef.current,
-      ctrl.discBrightness ?? 1.0,
-      8.0,
-      dt,
-    )
     const liveDiscBrightness = smoothDiscBrightnessRef.current
     const calmSpin = ctrl.spinSpeed
     const blueshiftVal = 0.0
@@ -869,16 +938,16 @@ export default function BlackHole() {
     const endingT = 0.0
 
     if (shadowMatRef.current) {
-      shadowMatRef.current.uniforms.uOpacity.value = visibility
+      shadowMatRef.current.uniforms.uOpacity.value = detailOpacity
     }
     if (lensedStarsMatRef.current) {
       lensedStarsMatRef.current.uniforms.uTime.value = time
-      lensedStarsMatRef.current.uniforms.uOpacity.value = visibility * (1 - endingT)
+      lensedStarsMatRef.current.uniforms.uOpacity.value = detailOpacity * (1 - endingT)
     }
     if (lensedArchMatRef.current) {
       const uni = lensedArchMatRef.current.uniforms
       uni.uTime.value = time
-      uni.uOpacity.value = visibility * (1 - endingT * 0.72)
+      uni.uOpacity.value = detailOpacity * (1 - endingT * 0.72)
       uni.uSpinSpeed.value = calmSpin
       uni.uDiscBrightness.value = liveDiscBrightness
       uni.uFlareColor.value.copy(ctrl.flareColor)
@@ -889,7 +958,7 @@ export default function BlackHole() {
     if (photonRingsMatRef.current) {
       const uni = photonRingsMatRef.current.uniforms
       uni.uTime.value = time
-      uni.uOpacity.value = visibility * (1 - endingT * 0.48)
+      uni.uOpacity.value = detailOpacity * (1 - endingT * 0.48)
       uni.uSpinSpeed.value = calmSpin
       uni.uDiscBrightness.value = liveDiscBrightness
       uni.uFlareColor.value.copy(ctrl.flareColor)
@@ -900,7 +969,7 @@ export default function BlackHole() {
     if (discMatRef.current) {
       const uni = discMatRef.current.uniforms
       uni.uTime.value = time
-      uni.uOpacity.value = visibility * (1 - endingT * 0.42)
+      uni.uOpacity.value = detailOpacity * (1 - endingT * 0.42)
       uni.uSpinSpeed.value = calmSpin
       uni.uDiscBrightness.value = liveDiscBrightness
       uni.uFlareColor.value.copy(ctrl.flareColor)
@@ -911,7 +980,7 @@ export default function BlackHole() {
     if (halosMatRef.current) {
       const uni = halosMatRef.current.uniforms
       uni.uTime.value = time
-      uni.uOpacity.value = visibility * (1 - endingT * 0.85)
+      uni.uOpacity.value = detailOpacity * (1 - endingT * 0.85)
       uni.uDiscBrightness.value = liveDiscBrightness
       uni.uFlareColor.value.copy(ctrl.flareColor)
       uni.uFlareIntensity.value = ctrl.flareIntensity
@@ -919,7 +988,7 @@ export default function BlackHole() {
     if (embersMatRef.current) {
       const uni = embersMatRef.current.uniforms
       uni.uTime.value = time
-      uni.uOpacity.value = visibility * (1 - endingT * 0.25)
+      uni.uOpacity.value = detailOpacity * (1 - endingT * 0.25)
       uni.uPixelRatio.value = dpr
       uni.uSpinSpeed.value = calmSpin
       uni.uDiscBrightness.value = liveDiscBrightness
@@ -936,97 +1005,118 @@ export default function BlackHole() {
       position={contactPos}
       visible={false}
     >
-      {/* Camera-aligned Shadow (0..R), Dual Photon Rings (R..1.06R) & Outer Halos (5.3R) */}
+      {/* Camera-aligned Shadow (0..R), Dual Photon Rings (R..1.06R), Outer Halos & Distant Sprite */}
       <group ref={billboardRef}>
-        {/* Gravitationally deflected & tangentially stretched Einstein-arc background stars (1.1R -> 3.2R) */}
+        {/* Clean distant ring sprite (< ~5% screen height, zero bite cutout artifact) */}
         <mesh
-          geometry={resources.lensedStarsGeo}
-          position={[0, 0, -0.48]}
-          renderOrder={0}
+          ref={distantRingMeshRef}
+          geometry={resources.distantRingGeo}
+          position={[0, 0, 0.02]}
+          renderOrder={3}
+          visible={false}
         >
           <shaderMaterial
-            ref={lensedStarsMatRef}
-            uniforms={resources.lensedStarsUniforms}
+            ref={distantRingMatRef}
+            uniforms={resources.distantRingUniforms}
             vertexShader={planeVertexShader}
-            fragmentShader={lensedStarsFragmentShader}
+            fragmentShader={distantRingFragmentShader}
             transparent
             depthWrite={false}
-            blending={THREE.AdditiveBlending}
             toneMapped={false}
           />
         </mesh>
 
-        {/* Layer 7: Tight Warm Halo hugging disc behind shadow */}
-        <mesh
-          geometry={resources.halosGeo}
-          position={[0, 0, -0.35]}
-          renderOrder={1}
-        >
-          <shaderMaterial
-            ref={halosMatRef}
-            uniforms={resources.halosUniforms}
-            vertexShader={planeVertexShader}
-            fragmentShader={outerHalosFragmentShader}
-            transparent
-            depthWrite={false}
-            blending={THREE.AdditiveBlending}
-            toneMapped={false}
-          />
-        </mesh>
+        <group ref={detailMeshesGroupRef}>
+          {/* Gravitationally deflected & tangentially stretched Einstein-arc background stars (1.1R -> 3.2R) */}
+          <mesh
+            geometry={resources.lensedStarsGeo}
+            position={[0, 0, -0.48]}
+            renderOrder={0}
+          >
+            <shaderMaterial
+              ref={lensedStarsMatRef}
+              uniforms={resources.lensedStarsUniforms}
+              vertexShader={planeVertexShader}
+              fragmentShader={lensedStarsFragmentShader}
+              transparent
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+              toneMapped={false}
+            />
+          </mesh>
 
-        {/* Layer 1b: Camera-aligned Lensed Accretion Arch behind the #000000 shadow */}
-        <mesh
-          geometry={resources.lensedArchGeo}
-          position={[0, 0, -0.06]}
-          rotation={[0, 0, DISC_ROLL_RAD]}
-          renderOrder={1}
-        >
-          <shaderMaterial
-            ref={lensedArchMatRef}
-            uniforms={resources.lensedArchUniforms}
-            vertexShader={planeVertexShader}
-            fragmentShader={lensedArchFragmentShader}
-            transparent
-            depthWrite={false}
-            blending={THREE.AdditiveBlending}
-            toneMapped={false}
-          />
-        </mesh>
+          {/* Layer 7: Tight Warm Halo hugging disc behind shadow */}
+          <mesh
+            geometry={resources.halosGeo}
+            position={[0, 0, -0.35]}
+            renderOrder={1}
+          >
+            <shaderMaterial
+              ref={halosMatRef}
+              uniforms={resources.halosUniforms}
+              vertexShader={planeVertexShader}
+              fragmentShader={outerHalosFragmentShader}
+              transparent
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+              toneMapped={false}
+            />
+          </mesh>
 
-        {/* Layer 1: Pure flat #000000 event horizon disc (0..R) with crisp 1px subpixel anti-alias edge */}
-        <mesh geometry={resources.shadowGeo} position={[0, 0, 0]} renderOrder={2}>
-          <shaderMaterial
-            ref={shadowMatRef}
-            uniforms={resources.shadowUniforms}
-            vertexShader={planeVertexShader}
-            fragmentShader={shadowFragmentShader}
-            transparent
-            depthWrite
-            toneMapped={false}
-          />
-        </mesh>
+          {/* Layer 1b: Camera-aligned Lensed Accretion Arch behind the #000000 shadow */}
+          <mesh
+            geometry={resources.lensedArchGeo}
+            position={[0, 0, -0.06]}
+            rotation={[0, 0, DISC_ROLL_RAD]}
+            renderOrder={1}
+          >
+            <shaderMaterial
+              ref={lensedArchMatRef}
+              uniforms={resources.lensedArchUniforms}
+              vertexShader={planeVertexShader}
+              fragmentShader={lensedArchFragmentShader}
+              transparent
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+              toneMapped={false}
+            />
+          </mesh>
 
-        {/* Layer 2 & 3: Photon ring rendered ABOVE soft lensed halo (renderOrder=4) and BEHIND front disc (renderOrder=5) */}
-        <mesh
-          geometry={resources.photonRingsGeo}
-          position={[0, 0, 0.015]}
-          renderOrder={4}
-        >
-          <shaderMaterial
-            ref={photonRingsMatRef}
-            uniforms={resources.photonUniforms}
-            vertexShader={planeVertexShader}
-            fragmentShader={photonRingsFragmentShader}
-            transparent
-            depthWrite={false}
-            blending={THREE.AdditiveBlending}
-            toneMapped={false}
-          />
-        </mesh>
+          {/* Layer 1: Pure flat #000000 event horizon disc (0..R) with crisp 1px subpixel anti-alias edge */}
+          <mesh geometry={resources.shadowGeo} position={[0, 0, 0]} renderOrder={2}>
+            <shaderMaterial
+              ref={shadowMatRef}
+              uniforms={resources.shadowUniforms}
+              vertexShader={planeVertexShader}
+              fragmentShader={shadowFragmentShader}
+              transparent
+              depthWrite
+              toneMapped={false}
+            />
+          </mesh>
+
+          {/* Layer 2 & 3: Photon ring rendered ABOVE soft lensed halo (renderOrder=4) and BEHIND front disc (renderOrder=5) */}
+          <mesh
+            geometry={resources.photonRingsGeo}
+            position={[0, 0, 0.015]}
+            renderOrder={4}
+          >
+            <shaderMaterial
+              ref={photonRingsMatRef}
+              uniforms={resources.photonUniforms}
+              vertexShader={planeVertexShader}
+              fragmentShader={photonRingsFragmentShader}
+              transparent
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+              toneMapped={false}
+            />
+          </mesh>
+        </group>
       </group>
 
       {/* Centered ~78° Sleek Accretion Disc sharing exact (0,0,0) center with shadow + ~56 Tight Sparks */}
-      <group rotation={[0, 0, DISC_ROLL_RAD]} position={[0, 0, 0]}>
+      <group ref={discGroupRef} rotation={[0, 0, DISC_ROLL_RAD]} position={[0, 0, 0]}>
         <group rotation={[-DISC_TILT_RAD, 0, 0]} scale={[1, 0.74, 1]}>
           <mesh geometry={resources.discGeo} renderOrder={5}>
             <shaderMaterial

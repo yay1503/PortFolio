@@ -73,8 +73,8 @@ export default function DepartureRearCamOverlay() {
         }}
       />
 
-      {/* Minimal corner telemetry label */}
-      <div className="pointer-events-none absolute left-6 top-[calc(7vh+14px)] flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.24em] text-[#CFE6FF]/75 sm:left-10">
+      {/* Minimal corner telemetry label cleanly cleared below Top-Left HUD */}
+      <div className="pointer-events-none absolute left-4 top-[calc(7vh+86px)] flex items-center gap-2 font-mono text-[10px] uppercase tracking-[0.24em] text-[#CFE6FF]/75 sm:left-8">
         <span className="h-1.5 w-1.5 rounded-full bg-[#FFB347]/80" />
         <span>REAR CAM · OPT-02</span>
       </div>
