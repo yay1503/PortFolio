@@ -57,10 +57,10 @@ const DepartureGradeEffect = forwardRef(function DepartureGradeEffect(_, ref) {
     const act = usePortfolioStore.getState().act
     const dep = act === 5 ? departureProgressRef.current : 0
 
-    // Strictly 0.0 on Stops 0-5 & Contact Rest (dep <= 0.01); ramps cleanly across Wake (0.01 -> 0.12)
-    // and fades cleanly back down in final silence (0.88 -> 0.94)
-    const wakeIn = act === 5 ? THREE.MathUtils.smoothstep(dep, 0.01, 0.12) : 0
-    const endFade = act === 5 && dep >= 0.88 ? 1 - THREE.MathUtils.smoothstep(dep, 0.88, 0.94) : 1
+    // Strictly 0.0 on Stops 0-5 & Contact Rest (dep <= 0.01); ramps cleanly across Wake (0.01 -> 0.07)
+    // and fades cleanly back down in final silence (0.92 -> 0.96)
+    const wakeIn = act === 5 ? THREE.MathUtils.smoothstep(dep, 0.01, 0.07) : 0
+    const endFade = act === 5 && dep >= 0.92 ? 1 - THREE.MathUtils.smoothstep(dep, 0.92, 0.96) : 1
     const weight = wakeIn * endFade
     const exposure = THREE.MathUtils.lerp(1.0, 1.10, weight)
 

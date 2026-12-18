@@ -125,34 +125,34 @@ function PostEffects() {
     const dep = activeAct === 5 ? departureProgressRef.current : 0
     const isDeparture = activeAct === 5 && dep > 0.01
     // Smooth Departure grading gate: strictly 0.0 on Stops 0-5 & Contact Rest, 1.0 during Departure
-    const gradeWeight = activeAct === 5 ? THREE.MathUtils.smoothstep(dep, 0.01, 0.12) : 0
+    const gradeWeight = activeAct === 5 ? THREE.MathUtils.smoothstep(dep, 0.01, 0.07) : 0
     const silenceFade =
-      activeAct === 5 && dep >= 0.79
-        ? 1 - THREE.MathUtils.smoothstep(dep, 0.79, 0.88)
+      activeAct === 5 && dep >= 0.86
+        ? 1 - THREE.MathUtils.smoothstep(dep, 0.86, 0.92)
         : 1
     const depEffectWeight = gradeWeight * silenceFade
 
     const releaseCa =
-      activeAct === 5 && dep >= 0.39
-        ? THREE.MathUtils.smoothstep(dep, 0.39, 0.52) * 0.0014 * (1 - THREE.MathUtils.smoothstep(dep, 0.752, 0.765))
+      activeAct === 5 && dep >= 0.26
+        ? THREE.MathUtils.smoothstep(dep, 0.26, 0.45) * 0.0014 * (1 - THREE.MathUtils.smoothstep(dep, 0.785, 0.799))
         : 0
-    // Intensify subtle optical edge chromatic aberration diving into & through wormhole (0.67 -> 0.755)
+    // Intensify subtle optical edge chromatic aberration diving into & through wormhole (0.68 -> 0.79)
     const wormholeCa =
-      activeAct === 5 && dep >= 0.67 && dep <= 0.764
-        ? THREE.MathUtils.smoothstep(dep, 0.67, 0.715) *
-          (1 - THREE.MathUtils.smoothstep(dep, 0.752, 0.762)) *
+      activeAct === 5 && dep >= 0.68 && dep <= 0.799
+        ? THREE.MathUtils.smoothstep(dep, 0.68, 0.725) *
+          (1 - THREE.MathUtils.smoothstep(dep, 0.785, 0.798)) *
           0.0016
         : 0
     // Dynamic selective Bloom boost (+0.20) during Slingshot ignition & Wormhole exit flash
     const slingshotBloomBoost =
-      activeAct === 5 && !reducedMotion && dep >= 0.335 && dep <= 0.415
-        ? Math.sin(THREE.MathUtils.clamp((dep - 0.335) / 0.08, 0, 1) * Math.PI) * 0.20
+      activeAct === 5 && !reducedMotion && dep >= 0.22 && dep <= 0.28
+        ? Math.sin(THREE.MathUtils.clamp((dep - 0.22) / 0.06, 0, 1) * Math.PI) * 0.20
         : 0
     const exitBloomBoost =
-      activeAct === 5 && !reducedMotion && dep >= 0.745 && dep <= 0.766
-        ? Math.sin(THREE.MathUtils.clamp((dep - 0.745) / 0.021, 0, 1) * Math.PI) * 0.20
+      activeAct === 5 && !reducedMotion && dep >= 0.782 && dep <= 0.802
+        ? Math.sin(THREE.MathUtils.clamp((dep - 0.782) / 0.02, 0, 1) * Math.PI) * 0.20
         : 0
-    const isLookBack = activeAct === 5 && dep >= 0.52 && dep < 0.59
+    const isLookBack = activeAct === 5 && dep >= 0.50 && dep < 0.57
 
     // Gate Bloom strictly: exact original Stops 0-5 defaults when dep <= 0.01,
     // smoothly blending to cinema threshold (0.90) & dynamic boost during Departure
@@ -173,13 +173,13 @@ function PostEffects() {
       }
     }
 
-    // Transition scene background cleanly to pure #000000 right on wormhole exit (0.752 -> 0.762)
+    // Transition scene background cleanly to pure #000000 right on wormhole exit (0.785 -> 0.799)
     if (state.scene.background instanceof THREE.Color) {
       const voidT =
         activeAct === 5
           ? reducedMotion
             ? THREE.MathUtils.smoothstep(dep, 0.02, 0.25)
-            : THREE.MathUtils.smoothstep(dep, 0.752, 0.762)
+            : THREE.MathUtils.smoothstep(dep, 0.785, 0.799)
           : 0
       state.scene.background.lerpColors(BG_SPACE_COLOR, BG_PURE_BLACK, voidT)
     }
@@ -211,8 +211,8 @@ function PostEffects() {
         } else if (isLookBack) {
           vignetteRef.current.offset = 0.46
           vignetteRef.current.darkness = 0.28
-        } else if (dep >= 0.39) {
-          const vigT = THREE.MathUtils.smoothstep(dep, 0.39, 0.52)
+        } else if (dep >= 0.26) {
+          const vigT = THREE.MathUtils.smoothstep(dep, 0.26, 0.45)
           vignetteRef.current.offset = 0.45 - vigT * 0.06
           vignetteRef.current.darkness = (0.32 + vigT * 0.08) * depEffectWeight
         } else {

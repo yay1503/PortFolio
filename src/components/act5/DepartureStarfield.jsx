@@ -442,27 +442,27 @@ export default function DepartureStarfield() {
     const act = usePortfolioStore.getState().act
     const dep = act === 5 ? departureProgressRef.current : 0
     const isRearCam = dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
-    const active = act === 5 && !getPrefersReducedMotion() && dep >= DEPARTURE_PHASE4_START - 0.005 && dep <= 0.755
+    const active = act === 5 && !getPrefersReducedMotion() && dep >= DEPARTURE_PHASE4_START - 0.005 && dep <= 0.795
 
     if (groupRef.current) {
       groupRef.current.visible = active
     }
     if (!active) return
 
-    // Crossfade smoothly during Release (0.39 -> 0.50); fade cleanly out during Thinning in strict order:
-    // Near gone by 0.62 | Mid gone by 0.68 | Far + galaxies cross-fade into CMB haze cleanly across 0.71 -> 0.75
-    const fadeIn = smoothstep(DEPARTURE_PHASE4_START, 0.50, dep)
+    // Crossfade smoothly during Open Deep Space (0.26 -> 0.36); thin cleanly by depth before Wormhole exit:
+    // Near gone by 0.65 | Mid gone by 0.72 | Far + galaxies gone by 0.79
+    const fadeIn = smoothstep(DEPARTURE_PHASE4_START, 0.36, dep)
     const rearCamCalm = isRearCam ? 0.35 : 1.0
-    const fadeNear = fadeIn * rearCamCalm * (1.0 - smoothstep(0.54, 0.62, dep))
-    const fadeMid = fadeIn * rearCamCalm * (1.0 - smoothstep(0.59, 0.68, dep))
-    const fadeFar = fadeIn * (isRearCam ? 0.55 : 1.0) * (1.0 - smoothstep(0.65, 0.75, dep))
+    const fadeNear = fadeIn * rearCamCalm * (1.0 - smoothstep(0.57, 0.65, dep))
+    const fadeMid = fadeIn * rearCamCalm * (1.0 - smoothstep(0.64, 0.72, dep))
+    const fadeFar = fadeIn * (isRearCam ? 0.55 : 1.0) * (1.0 - smoothstep(0.70, 0.79, dep))
 
     const speed = isRearCam
       ? 0.0
       : smoothstep(DEPARTURE_PHASE4_START, DEPARTURE_PHASE5_START, dep) * 0.45 +
-        smoothstep(DEPARTURE_PHASE5_END, 0.67, dep) * 0.55
+        smoothstep(DEPARTURE_PHASE5_END, 0.68, dep) * 0.55
 
-    const normT = Math.max(0, (dep - DEPARTURE_PHASE4_START) / (0.73 - DEPARTURE_PHASE4_START))
+    const normT = Math.max(0, (dep - DEPARTURE_PHASE4_START) / (0.79 - DEPARTURE_PHASE4_START))
     const travel = 120.0 * Math.pow(normT, 1.8)
     const pr = Math.min(state.gl.getPixelRatio(), 1.5)
 

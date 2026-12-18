@@ -341,14 +341,14 @@ export default function DepartureSystem() {
     const wakeT = smoothstep(DEPARTURE_WAKE_START, DEPARTURE_ENTRY_START, dep)
     blackHoleUniformsRef.current.spinSpeed = 1.0 + 0.10 * wakeT
 
-    const isProbeVisible = !reduced && dep >= DEPARTURE_ENTRY_START - 0.004 && dep < 0.882
+    const isProbeVisible = !reduced && dep >= DEPARTURE_ENTRY_START - 0.004 && dep < 0.922
     if (probeGroupRef.current) {
       probeGroupRef.current.visible = isProbeVisible
     }
 
     const isLookBack = dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
     if (trailMeshRef.current) {
-      trailMeshRef.current.visible = !reduced && dep > DEPARTURE_ENTRY_START + 0.002 && !isLookBack && dep < 0.725
+      trailMeshRef.current.visible = !reduced && dep > DEPARTURE_ENTRY_START + 0.002 && !isLookBack && dep < 0.785
     }
 
     const lookBackActive = !reduced && dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
@@ -404,52 +404,52 @@ export default function DepartureSystem() {
       probeStateRef.current.dishTargetPitch = null
     }
 
-    // Golden Record glint + horizontal pale-blue anamorphic streak right at closest pass (~0.29 -> 0.33)
-    const glintBell = smoothstep(0.285, 0.30, dep) * (1 - smoothstep(0.324, 0.342, dep))
+    // Golden Record glint + horizontal #9FD0FF anamorphic streak right at closest pass (~0.185 -> 0.215)
+    const glintBell = smoothstep(0.18, 0.193, dep) * (1 - smoothstep(0.210, 0.228, dep))
     probeStateRef.current.recordGlint = glintBell * 1.35
 
-    // Entry (0.15 -> 0.23): 2 crisp attitude puffs (0.175 & 0.210)
-    if (prevDep < 0.175 && dep >= 0.175) {
+    // Entry (0.07 -> 0.14): 2 crisp attitude puffs (0.095 & 0.125)
+    if (prevDep < 0.095 && dep >= 0.095) {
       probeStateRef.current.triggerPuffMask |= 1
     }
-    if (prevDep < 0.210 && dep >= 0.210) {
+    if (prevDep < 0.125 && dep >= 0.125) {
       probeStateRef.current.triggerPuffMask |= 4
     }
 
-    // Slingshot (0.23 -> 0.39): 4 attitude puffs at 0.338, then ignition flash + full burn across 0.345 -> 0.39
-    if (prevDep < 0.338 && dep >= 0.338) {
+    // Slingshot (0.14 -> 0.26): 4 attitude puffs at 0.220, then ignition flash + full burn across 0.225 -> 0.26
+    if (prevDep < 0.220 && dep >= 0.220) {
       probeStateRef.current.triggerPuffMask |= 15
     }
-    if (prevDep < 0.345 && dep >= 0.345) {
+    if (prevDep < 0.225 && dep >= 0.225) {
       probeStateRef.current.triggerIgnition = true
     }
 
-    // Release (0.39 -> 0.52): 2 post-burn attitude puffs right after 0.39 (0.402 & 0.432)
-    if (prevDep < 0.402 && dep >= 0.402) {
+    // Open Deep-Space acceleration (0.26 -> 0.38): 2 post-burn attitude puffs (0.275 & 0.31)
+    if (prevDep < 0.275 && dep >= 0.275) {
       probeStateRef.current.triggerPuffMask |= 2
     }
-    if (prevDep < 0.432 && dep >= 0.432) {
+    if (prevDep < 0.31 && dep >= 0.31) {
       probeStateRef.current.triggerPuffMask |= 8
     }
 
     let liveThrottle = 0.0
-    if (dep >= 0.345 && dep < DEPARTURE_PHASE4_START) {
-      liveThrottle = smoothstep(0.345, 0.362, dep)
-    } else if (dep >= DEPARTURE_PHASE4_START && dep < 0.80) {
-      const releaseEase = smoothstep(DEPARTURE_PHASE4_START, 0.46, dep)
+    if (dep >= 0.225 && dep < DEPARTURE_PHASE4_START) {
+      liveThrottle = smoothstep(0.225, 0.242, dep)
+    } else if (dep >= DEPARTURE_PHASE4_START && dep < 0.86) {
+      const releaseEase = smoothstep(DEPARTURE_PHASE4_START, 0.36, dep)
       liveThrottle = THREE.MathUtils.lerp(1.0, 0.35, releaseEase)
-    } else if (dep >= 0.80) {
-      liveThrottle = 0.35 * (1.0 - smoothstep(0.81, 0.875, dep))
+    } else if (dep >= 0.86) {
+      liveThrottle = 0.35 * (1.0 - smoothstep(0.865, 0.915, dep))
     }
     probeStateRef.current.throttle = lookBackActive ? 0.0 : liveThrottle
 
-    // Last Light (0.80 -> 0.88): blue-white pinpoint + subtle flicker before full extinction at 0.88
+    // Last Light (0.86 -> 0.92): blue-white pinpoint + subtle flicker before full extinction at 0.92
     if (pinpointMeshRef.current && pinpointMatRef.current) {
-      const pinFadeIn = smoothstep(0.77, 0.81, dep)
-      const pinDim = 1.0 - smoothstep(0.815, 0.878, dep) * 0.82
-      const pinCut = 1.0 - smoothstep(0.872, 0.880, dep)
-      const flickerDip = Math.exp(-Math.pow((dep - 0.858) / 0.0045, 2))
-      const flickerRebound = Math.exp(-Math.pow((dep - 0.867) / 0.0035, 2))
+      const pinFadeIn = smoothstep(0.82, 0.86, dep)
+      const pinDim = 1.0 - smoothstep(0.865, 0.915, dep) * 0.82
+      const pinCut = 1.0 - smoothstep(0.910, 0.920, dep)
+      const flickerDip = Math.exp(-Math.pow((dep - 0.896) / 0.0045, 2))
+      const flickerRebound = Math.exp(-Math.pow((dep - 0.905) / 0.0035, 2))
       const flickerMult = 1.0 - 0.76 * flickerDip + 0.38 * flickerRebound
       const pinIntensity = Math.max(0, pinFadeIn * pinDim * pinCut * flickerMult)
 
@@ -466,11 +466,11 @@ export default function DepartureSystem() {
 
     // Faint short vanishing trail behind the Last Light pinpoint
     if (vanishTrailMeshRef.current && vanishTrailMatRef.current) {
-      const vtFade = smoothstep(0.79, 0.815, dep) * (1.0 - smoothstep(0.84, 0.872, dep))
+      const vtFade = smoothstep(0.84, 0.865, dep) * (1.0 - smoothstep(0.885, 0.915, dep))
       vanishTrailMeshRef.current.visible = vtFade > 0.005
       if (vanishTrailMeshRef.current.visible) {
         const posAttr = vanishTrailGeo.getAttribute('position')
-        const tailLen = 22.0 * (1.0 - smoothstep(0.81, 0.87, dep))
+        const tailLen = 22.0 * (1.0 - smoothstep(0.86, 0.91, dep))
         SCRATCH_FORWARD.copy(SCRATCH_TAN).normalize()
         posAttr.setXYZ(0, SCRATCH_POS.x, SCRATCH_POS.y, SCRATCH_POS.z)
         posAttr.setXYZ(
@@ -509,8 +509,8 @@ export default function DepartureSystem() {
       uni.uHeadU.value = headU
       uni.uTrailSpan.value = Math.max(0.01, spanU)
       uni.uIgnitionBoost.value = Math.min(1, liveThrottle * 1.15)
-      const releaseFade = (1 - smoothstep(0.45, 0.52, dep) * 0.35) * (1 - smoothstep(0.62, 0.72, dep))
-      uni.uOpacity.value = lookBackActive ? 0.0 : smoothstep(DEPARTURE_ENTRY_START, 0.18, dep) * releaseFade
+      const releaseFade = (1 - smoothstep(0.45, 0.50, dep) * 0.35) * (1 - smoothstep(0.66, 0.76, dep))
+      uni.uOpacity.value = lookBackActive ? 0.0 : smoothstep(DEPARTURE_ENTRY_START, 0.10, dep) * releaseFade
       uni.uResolution.value.set(state.size.width, state.size.height)
       uni.uPixelRatio.value = pr
       uni.uHoleScreen.value.set(bh.x, holeBottomY, bh.radiusPx)

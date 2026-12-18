@@ -9,19 +9,19 @@ import { usePrefersReducedMotion } from '../../utils/reducedMotion'
 import { spaceAudio } from '../../utils/spaceAudio'
 
 function formatVelocity(dep) {
-  if (dep >= 0.86) return '—'
-  if (dep < 0.23) {
-    const v = Math.max(0, (dep - 0.09) / 0.14) * 0.02
+  if (dep >= 0.90) return '—'
+  if (dep < 0.14) {
+    const v = Math.max(0, (dep - 0.04) / 0.10) * 0.02
     return `${v.toFixed(2)}c`
   }
-  if (dep < 0.39) {
-    const t = (dep - 0.23) / 0.16
+  if (dep < 0.26) {
+    const t = (dep - 0.14) / 0.12
     const ease = t * t * (3 - 2 * t)
     const v = 0.02 + ease * 0.29
     return `${v.toFixed(2)}c`
   }
-  if (dep < 0.73) {
-    const t = (dep - 0.39) / 0.34
+  if (dep < 0.78) {
+    const t = (dep - 0.26) / 0.52
     const ease = 1 - Math.pow(1 - t, 1.85)
     const v = 0.31 + ease * 0.68
     return `${v.toFixed(2)}c`
@@ -30,60 +30,60 @@ function formatVelocity(dep) {
 }
 
 function formatDistanceFromHome(dep) {
-  if (dep >= 0.86) return '—'
-  if (dep < 0.23) {
-    const ly = Math.max(0, (dep - 0.09) / 0.14) * 0.15
+  if (dep >= 0.90) return '—'
+  if (dep < 0.14) {
+    const ly = Math.max(0, (dep - 0.04) / 0.10) * 0.15
     return `${ly.toFixed(2)} LY`
   }
-  if (dep < 0.43) {
-    const t = (dep - 0.23) / 0.20
+  if (dep < 0.38) {
+    const t = (dep - 0.14) / 0.24
     const ly = 0.2 + Math.pow(t, 2.4) * 949.8
     return `${ly.toFixed(1)} LY`
   }
-  if (dep < 0.52) {
-    const t = (dep - 0.43) / 0.09
+  if (dep < 0.50) {
+    const t = (dep - 0.38) / 0.12
     const kly = 1.0 + Math.pow(t, 1.8) * 99.0
     return `${kly.toFixed(kly >= 100 ? 0 : 1)} kLY`
   }
-  if (dep < 0.56) {
-    const t = (dep - 0.52) / 0.04
+  if (dep < 0.57) {
+    const t = (dep - 0.50) / 0.07
     const kly = 100 + t * 880
     return `${Math.round(kly)} kLY`
   }
-  if (dep < 0.61) {
-    const t = (dep - 0.56) / 0.05
+  if (dep < 0.62) {
+    const t = (dep - 0.57) / 0.05
     const mly = 1.0 + t * 1.5
     return `${mly.toFixed(1)} MLY`
   }
-  if (dep < 0.65) {
-    const t = (dep - 0.61) / 0.04
+  if (dep < 0.68) {
+    const t = (dep - 0.62) / 0.06
     const mly = 2.5 + Math.pow(t, 1.9) * 987.5
     return `${mly >= 100 ? Math.round(mly) : mly.toFixed(1)} MLY`
   }
-  if (dep < 0.73) {
-    const t = (dep - 0.65) / 0.08
+  if (dep < 0.80) {
+    const t = (dep - 0.68) / 0.12
     const gly = 1.0 + Math.pow(t, 1.35) * 45.5
     return `${gly.toFixed(1)} Gly`
   }
-  const gly = 46.5 + ((dep - 0.73) / 0.13) * 1.3
+  const gly = 46.5 + ((dep - 0.80) / 0.10) * 1.3
   return `${gly.toFixed(1)} Gly`
 }
 
 function getSignalBarsState(dep, timeMs) {
-  if (dep <= 0.775) {
+  if (dep <= 0.835) {
     return { bars: 3, lost: false, flickerAlpha: [1, 1, 1] }
   }
-  if (dep >= 0.822) {
+  if (dep >= 0.878) {
     return { bars: 0, lost: true, flickerAlpha: [0.12, 0.12, 0.12] }
   }
 
-  // Radio dropout flicker stepping cleanly down 3 -> 2 -> 1 -> 0 ahead of the 0.822 SIGNAL LOST lock
+  // Radio dropout flicker stepping cleanly down 3 -> 2 -> 1 -> 0 ahead of the 0.878 SIGNAL LOST lock
   const pulse = Math.sin(timeMs * 0.026 + dep * 110) * 0.5 + 0.5
-  if (dep < 0.794) {
+  if (dep < 0.850) {
     const b3 = pulse > 0.42 ? 0.72 : 0.14
     return { bars: 2, lost: false, flickerAlpha: [1, 1, b3] }
   }
-  if (dep < 0.810) {
+  if (dep < 0.865) {
     const b2 = pulse > 0.52 ? 0.65 : 0.14
     return { bars: 1, lost: false, flickerAlpha: [1, b2, 0.14] }
   }
@@ -157,10 +157,10 @@ export default function DepartureHUD() {
         departureAudio.update(0, now * 0.001, reducedMotion)
       }
 
-      // Wake (0.09 -> 0.15): slide in 7vh bars; Last Light (0.82 -> 0.88): slide smoothly back out
+      // Wake (0.04 -> 0.07): slide in 7vh bars; Last Light (0.87 -> 0.92): slide smoothly back out
       const showCinematics = !reducedMotion
-      const barIn = showCinematics && u >= 0.96 ? Math.max(0, Math.min(1, (p - 0.09) / 0.06)) : 0
-      const barOut = p >= 0.82 ? 1 - Math.max(0, Math.min(1, (p - 0.82) / 0.06)) : 1
+      const barIn = showCinematics && u >= 0.96 ? Math.max(0, Math.min(1, (p - 0.04) / 0.03)) : 0
+      const barOut = p >= 0.87 ? 1 - Math.max(0, Math.min(1, (p - 0.87) / 0.05)) : 1
       const barT = barIn * barOut
       const barEase = barT * barT * (3 - 2 * barT)
 
@@ -173,9 +173,9 @@ export default function DepartureHUD() {
         bottomBarRef.current.style.opacity = barEase > 0.005 ? '1' : '0'
       }
 
-      // Corner Telemetry HUD active across 0.02 -> 0.92 (stays inside safe margin below 7vh letterbox bar)
-      const hudIn = showCinematics && isEligible && p > 0.02 ? Math.min(1, (p - 0.02) / 0.04) : 0
-      const hudOut = p >= 0.875 ? 1 - Math.min(1, (p - 0.875) / 0.03) : 1
+      // Corner Telemetry HUD active across 0.02 -> 0.94 (stays inside safe margin below 7vh letterbox bar)
+      const hudIn = showCinematics && isEligible && p > 0.02 ? Math.min(1, (p - 0.02) / 0.03) : 0
+      const hudOut = p >= 0.91 ? 1 - Math.min(1, (p - 0.91) / 0.03) : 1
       const hudFade = hudIn * hudOut
 
       const topSafeOffsetPx = barEase * 12

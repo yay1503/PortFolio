@@ -15,7 +15,7 @@ import {
 // ---------------------------------------------------------------------------
 // Set-Piece Placement Constants (aligned directly to departurePath.js)
 // ---------------------------------------------------------------------------
-const GAS_GIANT_POS = new THREE.Vector3(119.0, -5.0, -210.0)
+const GAS_GIANT_POS = new THREE.Vector3(232.0, 33.0, -196.0)
 const GAS_GIANT_RADIUS = 26.0
 const RING_INNER_R = 32.0
 const RING_OUTER_R = 68.0
@@ -23,19 +23,28 @@ const GAS_GIANT_ROT = new THREE.Euler(0.48, -0.22, -0.26)
 // Grazing upper-left/far-side sunlight yields dramatic crescent limb & ~60% moody night shadow
 const SUN_DIR_WORLD = new THREE.Vector3(-0.22, 0.42, -0.88).normalize()
 
+// Open Deep Space corridor (0.26 -> 0.38): sparse tumbling silhouetted ice/rock micro-asteroids
+const ASTEROID_COUNT = 18
+const OPEN_SPACE_WISPS = [
+  { pos: [104, 24, -188], rot: [0.10, -1.16, 0.22], scale: [96, 62], seed: 2.3, tint: 0.22 },
+  { pos: [126, 36, -158], rot: [-0.14, -1.28, -0.18], scale: [108, 68], seed: 6.1, tint: 0.52 },
+  { pos: [148, 30, -194], rot: [0.18, -1.10, 0.30], scale: [118, 72], seed: 11.4, tint: 0.75 },
+  { pos: [164, 48, -152], rot: [-0.08, -1.22, -0.26], scale: [126, 78], seed: 15.8, tint: 0.38 },
+]
+
 // Post-Rear-Cam transit corridor (Probe at 0.63 ≈ [140.2, 45.8, -161.0], tangent ≈ [0.92, 0.38, 0.12])
-const GALAXY_POS = new THREE.Vector3(192.0, 66.0, -149.0)
+const GALAXY_POS = new THREE.Vector3(326.0, 102.0, -140.0)
 const GALAXY_ROT = new THREE.Euler(0.86, -0.36, -0.48)
 const GALAXY_STAR_COUNT = 12000
 
 const NEBULA_LAYERS = [
-  { pos: [152, 49, -160], rot: [0.08, -1.18, 0.15], scale: [92, 62], seed: 1.7, tint: 0.18 },
-  { pos: [164, 55, -168], rot: [-0.12, -1.32, -0.22], scale: [108, 72], seed: 4.3, tint: 0.45 },
-  { pos: [173, 52, -144], rot: [0.16, -1.05, 0.38], scale: [116, 76], seed: 8.9, tint: 0.72 },
-  { pos: [182, 68, -162], rot: [-0.08, -1.24, -0.18], scale: [128, 86], seed: 13.4, tint: 0.92 },
-  { pos: [195, 58, -138], rot: [0.22, -1.12, 0.25], scale: [142, 92], seed: 19.2, tint: 0.58 },
-  { pos: [208, 74, -155], rot: [-0.14, -1.26, -0.30], scale: [155, 102], seed: 25.8, tint: 0.34 },
-  { pos: [224, 68, -146], rot: [0.05, -1.20, 0.12], scale: [172, 112], seed: 31.1, tint: 0.80 },
+  { pos: [286, 85, -151], rot: [0.08, -1.18, 0.15], scale: [92, 62], seed: 1.7, tint: 0.18 },
+  { pos: [298, 91, -159], rot: [-0.12, -1.32, -0.22], scale: [108, 72], seed: 4.3, tint: 0.45 },
+  { pos: [307, 88, -135], rot: [0.16, -1.05, 0.38], scale: [116, 76], seed: 8.9, tint: 0.72 },
+  { pos: [316, 104, -153], rot: [-0.08, -1.24, -0.18], scale: [128, 86], seed: 13.4, tint: 0.92 },
+  { pos: [329, 94, -129], rot: [0.22, -1.12, 0.25], scale: [142, 92], seed: 19.2, tint: 0.58 },
+  { pos: [342, 110, -146], rot: [-0.14, -1.26, -0.30], scale: [155, 102], seed: 25.8, tint: 0.34 },
+  { pos: [358, 104, -137], rot: [0.05, -1.20, 0.12], scale: [172, 112], seed: 31.1, tint: 0.80 },
 ]
 
 function createRng(seed) {
@@ -446,7 +455,71 @@ const galaxyCoreFragmentShader = /* glsl */ `
   }
 `
 
+// Silhouetted jagged ice/rock micro-asteroid shader with razor-thin gold-to-blue Fresnel rim
+const asteroidVertexShader = /* glsl */ `
+  varying vec3 vWorldNormal;
+  varying vec3 vWorldPos;
+
+  void main() {
+    vec4 wp = modelMatrix * instanceMatrix * vec4(position, 1.0);
+    vWorldPos = wp.xyz;
+    vWorldNormal = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
+    gl_Position = projectionMatrix * viewMatrix * wp;
+  }
+`
+
+const asteroidFragmentShader = /* glsl */ `
+  uniform float uOpacity;
+  varying vec3 vWorldNormal;
+  varying vec3 vWorldPos;
+
+  void main() {
+    if (uOpacity <= 0.004) discard;
+    vec3 n = normalize(vWorldNormal);
+    vec3 v = normalize(cameraPosition - vWorldPos);
+    vec3 goldDir = normalize(vec3(-0.92, -0.25, -0.28)); // Back toward distant Black Hole
+    vec3 blueDir = normalize(vec3(0.75, 0.45, 0.48));   // Deep space cool fill
+
+    float fresnel = pow(1.0 - clamp(abs(dot(n, v)), 0.0, 1.0), 4.2);
+    float goldRim = max(0.0, dot(n, goldDir));
+    float blueRim = max(0.0, dot(n, blueDir));
+    float litFace = max(0.0, dot(n, goldDir)) * 0.04 + max(0.0, dot(n, blueDir)) * 0.025;
+
+    vec3 darkCore = vec3(0.002, 0.003, 0.006);
+    vec3 rockTint = vec3(0.04, 0.05, 0.075) * litFace;
+    vec3 colGold = vec3(1.0, 0.80, 0.44);
+    vec3 colBlue = vec3(0.52, 0.76, 1.0);
+
+    vec3 col = darkCore + rockTint + colGold * (fresnel * (0.14 + 0.95 * goldRim)) + colBlue * (fresnel * (0.10 + 0.65 * blueRim));
+    gl_FragColor = vec4(col, uOpacity);
+  }
+`
+
+// Deterministic craggy asteroid geometry (irregular rocky facets, never round bubbles)
+function createCraggyAsteroidGeometry() {
+  const geo = new THREE.IcosahedronGeometry(1, 2)
+  const pos = geo.getAttribute('position')
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i)
+    const y = pos.getY(i)
+    const z = pos.getZ(i)
+    const n1 = Math.sin(x * 3.1 + y * 2.4) * Math.cos(z * 2.8 + x * 1.3)
+    const n2 = Math.cos(x * 5.7 - z * 4.9 + y * 3.2) * 0.5
+    const n3 = Math.sin(y * 7.3 + z * 6.1 - x * 4.4) * 0.25
+    const disp = 0.78 + (n1 * 0.24 + n2 * 0.14 + n3 * 0.08)
+    pos.setXYZ(i, x * disp, y * disp * 0.86, z * disp * 0.94)
+  }
+  geo.computeVertexNormals()
+  return geo
+}
+
+const ASTEROID_DUMMY = new THREE.Object3D()
+
 export default function DepartureLandmarks() {
+  const openSpaceGroupRef = useRef(null)
+  const asteroidMeshRef = useRef(null)
+  const asteroidMatRef = useRef(null)
+  const openWispMatRefs = useRef([])
   const planetGroupRef = useRef(null)
   const planetMatRef = useRef(null)
   const atmMatRef = useRef(null)
@@ -496,6 +569,49 @@ export default function DepartureLandmarks() {
       })),
     [],
   )
+
+  const openWispUniformsList = useMemo(
+    () =>
+      OPEN_SPACE_WISPS.map((layer) => ({
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+        uSeed: { value: layer.seed },
+        uTintMix: { value: layer.tint },
+      })),
+    [],
+  )
+
+  const asteroidUniforms = useMemo(() => ({ uOpacity: { value: 0 } }), [])
+  const asteroidGeo = useMemo(() => createCraggyAsteroidGeometry(), [])
+
+  // Deterministic silhouetted micro-asteroid field along 0.26 -> 0.365 open deep-space corridor
+  const asteroidMeta = useMemo(() => {
+    const rng = createRng(884211)
+    return Array.from({ length: ASTEROID_COUNT }, (_, i) => {
+      const t = i / (ASTEROID_COUNT - 1)
+      const cx = THREE.MathUtils.lerp(76, 134, t)
+      const cy = THREE.MathUtils.lerp(17, 37, t)
+      const cz = THREE.MathUtils.lerp(-178, -170, t)
+      const side = rng() < 0.5 ? -1 : 1
+      const radOffset = 5.8 + rng() * 14.0
+      const angle = rng() * Math.PI * 2
+      const base = 0.16 + Math.pow(rng(), 2.0) * 0.44
+      return {
+        pos: [
+          cx + (rng() - 0.5) * 7.5,
+          cy + Math.sin(angle) * radOffset * 0.72,
+          cz + side * (3.2 + Math.abs(Math.cos(angle)) * radOffset),
+        ],
+        scale: [
+          base * (0.72 + rng() * 0.78),
+          base * (0.58 + rng() * 0.65),
+          base * (0.68 + rng() * 0.82),
+        ],
+        rot: [rng() * Math.PI, rng() * Math.PI, rng() * Math.PI],
+        spin: [(rng() - 0.5) * 0.36, (rng() - 0.5) * 0.36, (rng() - 0.5) * 0.26],
+      }
+    })
+  }, [])
 
   const galaxyCoreUniforms = useMemo(() => ({ uOpacity: { value: 0 } }), [])
 
@@ -594,35 +710,76 @@ export default function DepartureLandmarks() {
     const pMat = planetMatRef.current
     const aMat = atmMatRef.current
     const rMat = ringMatRef.current
+    const astMat = asteroidMatRef.current
     const gMat = galaxyStarMatRef.current
     const cMat = galaxyCoreMatRef.current
     const nMats = nebulaMatRefs.current.slice()
+    const wMats = openWispMatRefs.current.slice()
     return () => {
       galaxyGeo.dispose()
+      asteroidGeo.dispose()
       pMat?.dispose()
       aMat?.dispose()
       rMat?.dispose()
+      astMat?.dispose()
       gMat?.dispose()
       cMat?.dispose()
       nMats.forEach((m) => m?.dispose())
+      wMats.forEach((m) => m?.dispose())
     }
-  }, [galaxyGeo])
+  }, [galaxyGeo, asteroidGeo])
 
   useFrame((state) => {
     const act = usePortfolioStore.getState().act
     const dep = act === 5 ? departureProgressRef.current : 0
     const reduced = getPrefersReducedMotion()
+    const t = state.clock.elapsedTime
 
-    // 1. Colossal Ringed Gas Giant (Release flyby: 0.39 -> 0.52)
+    // 0. Open Deep-Space Acceleration (0.26 -> 0.38): faint wisps + tumbling rim-lit micro-asteroids
+    const openOp =
+      act === 5 && !reduced
+        ? smoothstep(0.245, 0.275, dep) * (1.0 - smoothstep(0.345, 0.378, dep))
+        : 0.0
+    if (openSpaceGroupRef.current) {
+      openSpaceGroupRef.current.visible = openOp > 0.004
+    }
+    if (openOp > 0.004) {
+      for (let i = 0; i < OPEN_SPACE_WISPS.length; i++) {
+        const mat = openWispMatRefs.current[i]
+        if (mat) {
+          mat.uniforms.uTime.value = t
+          mat.uniforms.uOpacity.value = openOp * 0.48
+        }
+      }
+      if (asteroidMatRef.current) {
+        asteroidMatRef.current.uniforms.uOpacity.value = openOp
+      }
+      if (asteroidMeshRef.current) {
+        for (let i = 0; i < asteroidMeta.length; i++) {
+          const m = asteroidMeta[i]
+          ASTEROID_DUMMY.position.set(m.pos[0], m.pos[1], m.pos[2])
+          ASTEROID_DUMMY.rotation.set(
+            m.rot[0] + t * m.spin[0],
+            m.rot[1] + t * m.spin[1],
+            m.rot[2] + t * m.spin[2],
+          )
+          ASTEROID_DUMMY.scale.set(m.scale[0], m.scale[1], m.scale[2])
+          ASTEROID_DUMMY.updateMatrix()
+          asteroidMeshRef.current.setMatrixAt(i, ASTEROID_DUMMY.matrix)
+        }
+        asteroidMeshRef.current.instanceMatrix.needsUpdate = true
+      }
+    }
+
+    // 1. Colossal Ringed Gas Giant (absent at 0.30, small crescent at 0.36-0.37, huge flyby 0.38 -> 0.50)
     const planetOp =
       act === 5 && !reduced
-        ? smoothstep(DEPARTURE_PHASE4_START - 0.02, 0.41, dep) * (1.0 - smoothstep(0.514, 0.522, dep))
+        ? smoothstep(0.338, 0.365, dep) * (1.0 - smoothstep(0.494, 0.502, dep))
         : 0.0
     if (planetGroupRef.current) {
       planetGroupRef.current.visible = planetOp > 0.004
     }
     if (planetOp > 0.004) {
-      const t = state.clock.elapsedTime
       if (planetMatRef.current) {
         planetMatRef.current.uniforms.uTime.value = t
         planetMatRef.current.uniforms.uOpacity.value = planetOp
@@ -635,16 +792,15 @@ export default function DepartureLandmarks() {
       }
     }
 
-    // 2. Volumetric FBM Nebula + Deep 3D Spiral Galaxy (Post-Rear-Cam transit: 0.59 -> 0.67)
+    // 2. Volumetric FBM Nebula + Deep 3D Spiral Galaxy (Post-Rear-Cam transit: 0.57 -> 0.68)
     const transitOp =
       act === 5 && !reduced
-        ? smoothstep(DEPARTURE_PHASE5_END - 0.006, 0.61, dep) * (1.0 - smoothstep(0.665, 0.705, dep))
+        ? smoothstep(DEPARTURE_PHASE5_END - 0.006, 0.595, dep) * (1.0 - smoothstep(0.675, 0.715, dep))
         : 0.0
     if (transitGroupRef.current) {
       transitGroupRef.current.visible = transitOp > 0.004
     }
     if (transitOp > 0.004) {
-      const t = state.clock.elapsedTime
       for (let i = 0; i < NEBULA_LAYERS.length; i++) {
         const mat = nebulaMatRefs.current[i]
         if (mat) {
@@ -668,7 +824,54 @@ export default function DepartureLandmarks() {
   return (
     <group name="departure-landmarks">
       {/* ============================================================
-          1. COLOSSAL RINGED GAS GIANT (0.39 -> 0.52 Release Flyby)
+          0. OPEN DEEP-SPACE DRIFT (0.26 -> 0.38): Wisps & Micro-Asteroids
+         ============================================================ */}
+      <group ref={openSpaceGroupRef} name="departure-open-space" visible={false}>
+        {OPEN_SPACE_WISPS.map((layer, idx) => (
+          <mesh
+            key={`open-wisp-${idx}`}
+            position={layer.pos}
+            rotation={layer.rot}
+            renderOrder={0}
+          >
+            <planeGeometry args={[layer.scale[0], layer.scale[1]]} />
+            <shaderMaterial
+              ref={(el) => {
+                openWispMatRefs.current[idx] = el
+              }}
+              vertexShader={nebulaVertexShader}
+              fragmentShader={nebulaFragmentShader}
+              uniforms={openWispUniformsList[idx]}
+              transparent
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+              side={THREE.DoubleSide}
+              toneMapped={false}
+            />
+          </mesh>
+        ))}
+
+        <instancedMesh
+          ref={asteroidMeshRef}
+          geometry={asteroidGeo}
+          args={[null, null, ASTEROID_COUNT]}
+          frustumCulled={false}
+          renderOrder={3}
+        >
+          <shaderMaterial
+            ref={asteroidMatRef}
+            vertexShader={asteroidVertexShader}
+            fragmentShader={asteroidFragmentShader}
+            uniforms={asteroidUniforms}
+            transparent
+            depthWrite
+            toneMapped={false}
+          />
+        </instancedMesh>
+      </group>
+
+      {/* ============================================================
+          1. COLOSSAL RINGED GAS GIANT (0.36 -> 0.50 Approach & Close Flyby)
          ============================================================ */}
       <group
         ref={planetGroupRef}

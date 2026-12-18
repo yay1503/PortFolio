@@ -171,11 +171,11 @@ export default function DepartureForegroundDust() {
     const dep = act === 5 ? departureProgressRef.current : 0
     const isRearCam = dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
 
-    // Active across 0.39 -> 0.75 (completely gone before 0.765 void exit & 46.5 Gly; hidden in Rear Cam)
-    const fadeIn = smoothstep(DEPARTURE_PHASE4_START, 0.43, dep)
-    const fadeOut = 1.0 - smoothstep(0.68, 0.748, dep)
+    // Active across 0.26 -> 0.79 (completely gone before 0.80 Edge Haze; hidden in Rear Cam)
+    const fadeIn = smoothstep(DEPARTURE_PHASE4_START, 0.30, dep)
+    const fadeOut = 1.0 - smoothstep(0.72, 0.785, dep)
     const opacity =
-      act === 5 && !getPrefersReducedMotion() && !isRearCam && dep >= DEPARTURE_PHASE4_START && dep <= 0.75
+      act === 5 && !getPrefersReducedMotion() && !isRearCam && dep >= DEPARTURE_PHASE4_START && dep <= 0.79
         ? fadeIn * fadeOut
         : 0.0
 
@@ -185,7 +185,7 @@ export default function DepartureForegroundDust() {
     if (!matRef.current || opacity <= 0.004) return
 
     const uni = matRef.current.uniforms
-    const normT = Math.max(0, (dep - DEPARTURE_PHASE4_START) / (0.76 - DEPARTURE_PHASE4_START))
+    const normT = Math.max(0, (dep - DEPARTURE_PHASE4_START) / (0.79 - DEPARTURE_PHASE4_START))
     uni.uTravel.value = normT * 14.5 + Math.pow(normT, 1.8) * 18.0
     uni.uOpacity.value = opacity
     uni.uPixelRatio.value = Math.min(state.gl.getPixelRatio(), 1.5)

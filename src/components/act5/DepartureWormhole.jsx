@@ -414,45 +414,43 @@ export default function DepartureWormhole() {
   useFrame((state) => {
     const act = usePortfolioStore.getState().act
     const dep = act === 5 ? departureProgressRef.current : 0
-    const active = act === 5 && !getPrefersReducedMotion() && dep >= 0.66 && dep <= 0.775
+    const active = act === 5 && !getPrefersReducedMotion() && dep >= 0.67 && dep <= 0.805
     const t = state.clock.elapsedTime
 
-    // 1. Spherical Refractive Aperture (0.665 -> 0.708, hero view at 0.69)
+    // 1. Spherical Refractive Aperture (0.675 -> 0.722)
     const apertureOp = active
-      ? smoothstep(0.665, 0.680, dep) * (1.0 - smoothstep(0.698, 0.709, dep))
+      ? smoothstep(0.675, 0.692, dep) * (1.0 - smoothstep(0.710, 0.722, dep))
       : 0.0
     if (apertureGroupRef.current) {
       apertureGroupRef.current.visible = apertureOp > 0.004
       if (apertureOp > 0.004) {
-        sampleDepartureProbePose(departureCurve, warpedLut, 0.70, t, SCRATCH_POS, SCRATCH_QUAT, SCRATCH_TAN)
-        // Sit directly ahead of ProbeJP01 along throat tangent so the Einstein ring frames it at 0.69
+        sampleDepartureProbePose(departureCurve, warpedLut, 0.715, t, SCRATCH_POS, SCRATCH_QUAT, SCRATCH_TAN)
         apertureGroupRef.current.position.copy(SCRATCH_POS).addScaledVector(SCRATCH_TAN, 11.5)
         apertureGroupRef.current.quaternion.copy(state.camera.quaternion)
-        const approachSwell = THREE.MathUtils.lerp(0.88, 1.38, smoothstep(0.668, 0.705, dep))
+        const approachSwell = THREE.MathUtils.lerp(0.88, 1.38, smoothstep(0.678, 0.720, dep))
         apertureGroupRef.current.scale.setScalar(approachSwell)
       }
     }
     if (shellMatRef.current && apertureOp > 0.004) {
       shellMatRef.current.uniforms.uTime.value = t
       shellMatRef.current.uniforms.uOpacity.value = apertureOp
-      shellMatRef.current.uniforms.uProgress.value = THREE.MathUtils.clamp((dep - 0.67) / 0.035, 0, 1)
+      shellMatRef.current.uniforms.uProgress.value = THREE.MathUtils.clamp((dep - 0.68) / 0.04, 0, 1)
     }
     if (coreMatRef.current && apertureOp > 0.004) {
       coreMatRef.current.uniforms.uTime.value = t
       coreMatRef.current.uniforms.uOpacity.value = apertureOp
-      coreMatRef.current.uniforms.uProgress.value = THREE.MathUtils.clamp((dep - 0.67) / 0.035, 0, 1)
+      coreMatRef.current.uniforms.uProgress.value = THREE.MathUtils.clamp((dep - 0.68) / 0.04, 0, 1)
     }
 
-    // 2. Concentric Dual-Layer Caustic Tunnel (0.695 -> 0.758, hero view at 0.725)
+    // 2. Concentric Dual-Layer Caustic Tunnel (0.706 -> 0.790)
     const tunnelOp = active
-      ? smoothstep(0.696, 0.706, dep) * (1.0 - smoothstep(0.752, 0.759, dep))
+      ? smoothstep(0.706, 0.718, dep) * (1.0 - smoothstep(0.782, 0.792, dep))
       : 0.0
     if (tunnelGroupRef.current) {
       tunnelGroupRef.current.visible = tunnelOp > 0.004
       if (tunnelOp > 0.004) {
-        const anchorDep = Math.min(dep, 0.74)
+        const anchorDep = Math.min(dep, 0.785)
         sampleDepartureProbePose(departureCurve, warpedLut, anchorDep, t, SCRATCH_POS, SCRATCH_QUAT, SCRATCH_TAN)
-        // Lock tunnel around camera sightline so ProbeJP01 always flies cleanly dead-center inside both curved walls
         SCRATCH_RIGHT.crossVectors(SCRATCH_TAN, WORLD_UP)
         if (SCRATCH_RIGHT.lengthSq() < 1e-5) SCRATCH_RIGHT.set(1, 0, 0)
         else SCRATCH_RIGHT.normalize()
@@ -462,7 +460,7 @@ export default function DepartureWormhole() {
         tunnelGroupRef.current.quaternion.setFromRotationMatrix(SCRATCH_MAT)
       }
     }
-    const scrollPhase = THREE.MathUtils.clamp((dep - 0.695) / 0.06, 0, 1)
+    const scrollPhase = THREE.MathUtils.clamp((dep - 0.706) / 0.082, 0, 1)
     if (outerTubeMatRef.current && tunnelOp > 0.004) {
       outerTubeMatRef.current.uniforms.uTime.value = t
       outerTubeMatRef.current.uniforms.uScroll.value = scrollPhase
@@ -479,12 +477,12 @@ export default function DepartureWormhole() {
 
     // Dynamic oscillating cool-blue & violet wormhole caustic wash lights on ProbeJP01
     if (lightKeyRef.current && lightRimRef.current) {
-      const washActive = active && dep >= 0.68 && dep <= 0.758
+      const washActive = active && dep >= 0.69 && dep <= 0.790
       const washEnv = washActive
-        ? smoothstep(0.68, 0.708, dep) * (1.0 - smoothstep(0.750, 0.758, dep))
+        ? smoothstep(0.69, 0.720, dep) * (1.0 - smoothstep(0.782, 0.790, dep))
         : 0.0
       if (washEnv > 0.004) {
-        sampleDepartureProbePose(departureCurve, warpedLut, Math.min(dep, 0.74), t, SCRATCH_POS, SCRATCH_QUAT, SCRATCH_TAN)
+        sampleDepartureProbePose(departureCurve, warpedLut, Math.min(dep, 0.785), t, SCRATCH_POS, SCRATCH_QUAT, SCRATCH_TAN)
         lightKeyRef.current.position.copy(SCRATCH_POS).addScaledVector(WORLD_UP, 2.2)
         lightRimRef.current.position.copy(SCRATCH_POS).addScaledVector(SCRATCH_TAN, 3.0).addScaledVector(WORLD_UP, -1.6)
         const pulse = 0.8 + 0.2 * Math.sin(t * 7.5 + dep * 60.0)
@@ -496,9 +494,9 @@ export default function DepartureWormhole() {
       }
     }
 
-    // 3. Exit Shockwave Ring & Single Smooth 0.35s Pale-Blue/White Bloom (0.750 -> 0.764; clean emptiness by 0.765)
-    const shockP = THREE.MathUtils.clamp((dep - 0.750) / 0.013, 0, 1)
-    const shockOp = active && dep >= 0.750 && dep <= 0.763
+    // 3. Exit Shockwave Ring & Single Smooth Pale-Blue/White Bloom (0.785 -> 0.799)
+    const shockP = THREE.MathUtils.clamp((dep - 0.785) / 0.014, 0, 1)
+    const shockOp = active && dep >= 0.785 && dep <= 0.799
       ? Math.sin(shockP * Math.PI)
       : 0.0
     if (shockMeshRef.current && shockMatRef.current) {
@@ -514,10 +512,10 @@ export default function DepartureWormhole() {
       }
     }
 
-    // Smooth single #EAF6FF -> #FFFFFF exit flash peaking at 0.755 and gone completely by 0.762
-    const flashIn = smoothstep(0.751, 0.7555, dep)
-    const flashOut = 1.0 - smoothstep(0.7565, 0.762, dep)
-    const flash = active && dep >= 0.751 && dep <= 0.762 ? flashIn * flashOut : 0.0
+    // Smooth single #EAF6FF -> #FFFFFF exit flash peaking at 0.791 and gone completely by 0.799
+    const flashIn = smoothstep(0.786, 0.7915, dep)
+    const flashOut = 1.0 - smoothstep(0.7925, 0.799, dep)
+    const flash = active && dep >= 0.786 && dep <= 0.799 ? flashIn * flashOut : 0.0
     if (bloomMeshRef.current && bloomMatRef.current) {
       bloomMeshRef.current.visible = flash > 0.002
       bloomMatRef.current.uniforms.uFlash.value = flash

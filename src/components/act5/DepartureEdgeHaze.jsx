@@ -109,11 +109,11 @@ export default function DepartureEdgeHaze() {
     const act = usePortfolioStore.getState().act
     const dep = act === 5 ? departureProgressRef.current : 0
 
-    // Fade in right as wormhole exit bloom clears (0.752 -> 0.764), hold across 46.5 Gly, fade to #000000 by 0.80
-    const swell = smoothstep(0.752, 0.763, dep)
-    const fadeOut = 1.0 - smoothstep(0.778, 0.80, dep)
+    // Fade in right as wormhole exit bloom clears (0.79 -> 0.805), hold across 46.5 Gly, fade to #000000 by 0.86
+    const swell = smoothstep(0.79, 0.805, dep)
+    const fadeOut = 1.0 - smoothstep(0.84, 0.86, dep)
     const opacity =
-      act === 5 && !getPrefersReducedMotion() && dep >= 0.752 && dep <= 0.80
+      act === 5 && !getPrefersReducedMotion() && dep >= 0.79 && dep <= 0.86
         ? swell * fadeOut
         : 0.0
 
