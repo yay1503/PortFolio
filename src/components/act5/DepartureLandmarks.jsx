@@ -32,6 +32,9 @@ const OPEN_SPACE_WISPS = [
   { pos: [164, 48, -152], rot: [-0.08, -1.22, -0.26], scale: [126, 78], seed: 15.8, tint: 0.38 },
 ]
 
+// Distant spinning pulsar off to the upper-left during open deep-space cruise (0.28 -> 0.36, hidden outside 0.26 -> 0.38)
+const PULSAR_POS = new THREE.Vector3(218.0, 72.0, -288.0)
+
 // Post-Rear-Cam transit corridor (Probe at 0.63 ≈ [140.2, 45.8, -161.0], tangent ≈ [0.92, 0.38, 0.12])
 const GALAXY_POS = new THREE.Vector3(326.0, 102.0, -140.0)
 const GALAXY_ROT = new THREE.Euler(0.86, -0.36, -0.48)
@@ -495,6 +498,113 @@ const asteroidFragmentShader = /* glsl */ `
   }
 `
 
+// ---------------------------------------------------------------------------
+// 3. Spinning Pulsar Shaders (Relativistic Ice-Blue / Violet Jets & Lens Flare)
+// ---------------------------------------------------------------------------
+const pulsarJetVertexShader = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewPos;
+
+  void main() {
+    vUv = uv;
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vViewPos = -mvPos.xyz;
+    vNormalView = normalize(normalMatrix * normal);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`
+
+const pulsarJetFragmentShader = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uCoreMode; // 0.0 = #7B61FF violet outer sheath, 1.0 = #CFE6FF blazing core
+
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewPos;
+
+  ${sharedNoiseGLSL}
+
+  void main() {
+    if (uOpacity <= 0.003) discard;
+
+    // axial: 0.0 at neutron star pole -> 1.0 at distant tapered tip
+    float axial = clamp(vUv.y, 0.0, 1.0);
+    if (axial >= 0.996) discard;
+
+    vec3 viewDir = normalize(vViewPos);
+    float ndv = abs(dot(normalize(vNormalView), viewDir));
+    float radialSoft = pow(clamp(ndv, 0.0, 1.0), uCoreMode > 0.5 ? 1.8 : 2.6);
+
+    float flow = uTime * (3.2 + uCoreMode * 1.4);
+    float n1 = noise2D(vec2(vUv.x * 5.0, axial * 8.0 - flow));
+    float n2 = noise2D(vec2(vUv.x * 11.0 + 3.1, axial * 16.0 - flow * 1.55));
+    float plasma = mix(0.66, 1.32, n1 * 0.6 + n2 * 0.4);
+
+    float launch = smoothstep(0.0, 0.03, axial);
+    float tipFade = pow(max(0.0, 1.0 - axial), uCoreMode > 0.5 ? 1.35 : 1.75) * (1.0 - smoothstep(0.75, 1.0, axial));
+
+    vec3 colWhite = vec3(1.0, 1.0, 1.0);
+    vec3 colIceBlue = vec3(0.812, 0.902, 1.0); // #CFE6FF
+    vec3 colViolet = vec3(0.482, 0.380, 1.0);  // #7B61FF
+
+    vec3 col = uCoreMode > 0.5
+      ? mix(colIceBlue, colWhite, exp(-axial * 3.8) * 0.82)
+      : mix(colViolet, colIceBlue, exp(-axial * 4.5) * 0.42);
+
+    float hdr = uCoreMode > 0.5 ? 1.85 : 1.15;
+    float density = uCoreMode > 0.5 ? 0.72 : 0.38;
+    float alpha = clamp(density * radialSoft * launch * tipFade * plasma * uOpacity, 0.0, 0.95);
+    if (alpha <= 0.003) discard;
+
+    gl_FragColor = vec4(col * hdr, alpha);
+  }
+`
+
+const pulsarFlareFragmentShader = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uPulse;
+  varying vec2 vUv;
+
+  void main() {
+    if (uOpacity <= 0.003) discard;
+
+    vec2 p = (vUv - 0.5) * 2.0;
+    float r = length(p);
+    if (r >= 0.99) discard;
+
+    float edgeKill = 1.0 - smoothstep(0.48, 0.98, r);
+
+    // Hot blazing ice-blue core + tight halo
+    float core = exp(-r * r * 110.0);
+    float innerHalo = exp(-r * r * 18.0) * 0.62;
+    float outerHalo = exp(-r * r * 4.5) * 0.18;
+
+    // Subtle volumetric lens flare: thin horizontal anamorphic streak + delicate vertical glint
+    float hStreak = exp(-p.x * p.x * 3.6) * exp(-p.y * p.y * 92.0) * 0.55;
+    float vStreak = exp(-p.y * p.y * 10.5) * exp(-p.x * p.x * 135.0) * 0.24;
+
+    float pulseBoost = 0.85 + 0.35 * uPulse + 0.06 * sin(uTime * 14.0);
+
+    vec3 colWhite = vec3(1.0, 1.0, 1.0);
+    vec3 colIceBlue = vec3(0.624, 0.816, 1.0); // #9FD0FF
+    vec3 colPaleBlue = vec3(0.812, 0.902, 1.0); // #CFE6FF
+    vec3 colViolet = vec3(0.482, 0.380, 1.0);  // #7B61FF
+
+    vec3 col = mix(colViolet, colIceBlue, clamp(innerHalo * 1.4 + hStreak, 0.0, 1.0));
+    col = mix(col, colPaleBlue, clamp(core * 1.15 + hStreak * 0.65, 0.0, 1.0));
+    col = mix(col, colWhite, clamp(core * 1.35, 0.0, 1.0));
+
+    float intensity = (core * 1.45 + innerHalo + outerHalo + hStreak + vStreak) * pulseBoost * edgeKill;
+    float alpha = clamp(intensity * uOpacity, 0.0, 1.0);
+    if (alpha <= 0.003) discard;
+
+    gl_FragColor = vec4(col * (1.25 + core * 1.45), alpha);
+  }
+`
+
 // Deterministic craggy asteroid geometry (irregular rocky facets, never round bubbles)
 function createCraggyAsteroidGeometry() {
   const geo = new THREE.IcosahedronGeometry(1, 2)
@@ -520,6 +630,14 @@ export default function DepartureLandmarks() {
   const asteroidMeshRef = useRef(null)
   const asteroidMatRef = useRef(null)
   const openWispMatRefs = useRef([])
+  const pulsarGroupRef = useRef(null)
+  const pulsarPrecessRef = useRef(null)
+  const pulsarFlareMeshRef = useRef(null)
+  const pulsarFlareMatRef = useRef(null)
+  const pulsarJetOuterAMatRef = useRef(null)
+  const pulsarJetCoreAMatRef = useRef(null)
+  const pulsarJetOuterBMatRef = useRef(null)
+  const pulsarJetCoreBMatRef = useRef(null)
   const planetGroupRef = useRef(null)
   const planetMatRef = useRef(null)
   const atmMatRef = useRef(null)
@@ -583,6 +701,27 @@ export default function DepartureLandmarks() {
 
   const asteroidUniforms = useMemo(() => ({ uOpacity: { value: 0 } }), [])
   const asteroidGeo = useMemo(() => createCraggyAsteroidGeometry(), [])
+
+  const pulsarFlareUniforms = useMemo(
+    () => ({ uTime: { value: 0 }, uOpacity: { value: 0 }, uPulse: { value: 0 } }),
+    [],
+  )
+  const pulsarJetOuterAUniforms = useMemo(
+    () => ({ uTime: { value: 0 }, uOpacity: { value: 0 }, uCoreMode: { value: 0 } }),
+    [],
+  )
+  const pulsarJetCoreAUniforms = useMemo(
+    () => ({ uTime: { value: 0 }, uOpacity: { value: 0 }, uCoreMode: { value: 1 } }),
+    [],
+  )
+  const pulsarJetOuterBUniforms = useMemo(
+    () => ({ uTime: { value: 0 }, uOpacity: { value: 0 }, uCoreMode: { value: 0 } }),
+    [],
+  )
+  const pulsarJetCoreBUniforms = useMemo(
+    () => ({ uTime: { value: 0 }, uOpacity: { value: 0 }, uCoreMode: { value: 1 } }),
+    [],
+  )
 
   // Deterministic silhouetted micro-asteroid field along 0.26 -> 0.365 open deep-space corridor
   const asteroidMeta = useMemo(() => {
@@ -715,6 +854,11 @@ export default function DepartureLandmarks() {
     const cMat = galaxyCoreMatRef.current
     const nMats = nebulaMatRefs.current.slice()
     const wMats = openWispMatRefs.current.slice()
+    const pfMat = pulsarFlareMatRef.current
+    const pjOA = pulsarJetOuterAMatRef.current
+    const pjCA = pulsarJetCoreAMatRef.current
+    const pjOB = pulsarJetOuterBMatRef.current
+    const pjCB = pulsarJetCoreBMatRef.current
     return () => {
       galaxyGeo.dispose()
       asteroidGeo.dispose()
@@ -724,6 +868,11 @@ export default function DepartureLandmarks() {
       astMat?.dispose()
       gMat?.dispose()
       cMat?.dispose()
+      pfMat?.dispose()
+      pjOA?.dispose()
+      pjCA?.dispose()
+      pjOB?.dispose()
+      pjCB?.dispose()
       nMats.forEach((m) => m?.dispose())
       wMats.forEach((m) => m?.dispose())
     }
@@ -769,6 +918,36 @@ export default function DepartureLandmarks() {
         }
         asteroidMeshRef.current.instanceMatrix.needsUpdate = true
       }
+    }
+
+    // 0b. Spinning Pulsar (active 0.28 -> 0.36, strictly hidden outside 0.26 -> 0.38)
+    const pulsarWindow = act === 5 && !reduced && dep >= 0.26 && dep <= 0.38
+    if (pulsarGroupRef.current) {
+      pulsarGroupRef.current.visible = pulsarWindow
+    }
+    if (pulsarWindow) {
+      const pulsarOp = smoothstep(0.265, 0.288, dep) * (1.0 - smoothstep(0.354, 0.378, dep))
+      // Precess slowly across the dark asteroid field with dramatic sweeping diagonal angle
+      const sweepYaw = t * 0.52 + (dep - 0.32) * 14.0
+      if (pulsarPrecessRef.current) {
+        pulsarPrecessRef.current.rotation.set(0.38 + Math.sin(t * 0.35) * 0.14, sweepYaw, -0.68)
+      }
+      const pulse = Math.pow(Math.max(0, Math.cos(sweepYaw * 2.0)), 6.0)
+      if (pulsarFlareMeshRef.current && pulsarFlareMatRef.current) {
+        pulsarFlareMeshRef.current.quaternion.copy(state.camera.quaternion)
+        pulsarFlareMatRef.current.uniforms.uTime.value = t
+        pulsarFlareMatRef.current.uniforms.uOpacity.value = pulsarOp
+        pulsarFlareMatRef.current.uniforms.uPulse.value = pulse
+      }
+      const syncJet = (mat) => {
+        if (!mat) return
+        mat.uniforms.uTime.value = t
+        mat.uniforms.uOpacity.value = pulsarOp
+      }
+      syncJet(pulsarJetOuterAMatRef.current)
+      syncJet(pulsarJetCoreAMatRef.current)
+      syncJet(pulsarJetOuterBMatRef.current)
+      syncJet(pulsarJetCoreBMatRef.current)
     }
 
     // 1. Colossal Ringed Gas Giant (absent at 0.30, small crescent at 0.36-0.37, huge flyby 0.38 -> 0.50)
@@ -868,6 +1047,102 @@ export default function DepartureLandmarks() {
             toneMapped={false}
           />
         </instancedMesh>
+      </group>
+
+      {/* ============================================================
+          0b. SPINNING PULSAR (0.28 -> 0.36, hidden outside 0.26 -> 0.38)
+         ============================================================ */}
+      <group
+        ref={pulsarGroupRef}
+        name="departure-spinning-pulsar"
+        position={PULSAR_POS}
+        visible={false}
+      >
+        {/* Blazing ice-blue neutron star core */}
+        <mesh renderOrder={3}>
+          <sphereGeometry args={[1.05, 24, 24]} />
+          <meshBasicMaterial color={[1.65, 2.05, 2.6]} toneMapped={false} />
+        </mesh>
+
+        {/* Slowly precessing relativistic magnetic axis + opposing jet beams */}
+        <group ref={pulsarPrecessRef} rotation={[0.38, 0, -0.68]}>
+          {/* +Y relativistic jet (violet outer sheath + ice-blue blazing core) */}
+          <mesh position={[0, 62, 0]} renderOrder={2}>
+            <cylinderGeometry args={[3.9, 0.42, 124, 18, 1, true]} />
+            <shaderMaterial
+              ref={pulsarJetOuterAMatRef}
+              vertexShader={pulsarJetVertexShader}
+              fragmentShader={pulsarJetFragmentShader}
+              uniforms={pulsarJetOuterAUniforms}
+              transparent
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+              side={THREE.DoubleSide}
+              toneMapped={false}
+            />
+          </mesh>
+          <mesh position={[0, 60, 0]} renderOrder={3}>
+            <cylinderGeometry args={[1.45, 0.16, 120, 14, 1, true]} />
+            <shaderMaterial
+              ref={pulsarJetCoreAMatRef}
+              vertexShader={pulsarJetVertexShader}
+              fragmentShader={pulsarJetFragmentShader}
+              uniforms={pulsarJetCoreAUniforms}
+              transparent
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+              side={THREE.DoubleSide}
+              toneMapped={false}
+            />
+          </mesh>
+
+          {/* -Y opposing relativistic jet */}
+          <group rotation={[Math.PI, 0, 0]}>
+            <mesh position={[0, 62, 0]} renderOrder={2}>
+              <cylinderGeometry args={[3.9, 0.42, 124, 18, 1, true]} />
+              <shaderMaterial
+                ref={pulsarJetOuterBMatRef}
+                vertexShader={pulsarJetVertexShader}
+                fragmentShader={pulsarJetFragmentShader}
+                uniforms={pulsarJetOuterBUniforms}
+                transparent
+                depthWrite={false}
+                blending={THREE.AdditiveBlending}
+                side={THREE.DoubleSide}
+                toneMapped={false}
+              />
+            </mesh>
+            <mesh position={[0, 60, 0]} renderOrder={3}>
+              <cylinderGeometry args={[1.45, 0.16, 120, 14, 1, true]} />
+              <shaderMaterial
+                ref={pulsarJetCoreBMatRef}
+                vertexShader={pulsarJetVertexShader}
+                fragmentShader={pulsarJetFragmentShader}
+                uniforms={pulsarJetCoreBUniforms}
+                transparent
+                depthWrite={false}
+                blending={THREE.AdditiveBlending}
+                side={THREE.DoubleSide}
+                toneMapped={false}
+              />
+            </mesh>
+          </group>
+        </group>
+
+        {/* Subtle volumetric core lens flare billboard */}
+        <mesh ref={pulsarFlareMeshRef} renderOrder={4}>
+          <planeGeometry args={[46, 46]} />
+          <shaderMaterial
+            ref={pulsarFlareMatRef}
+            vertexShader={nebulaVertexShader}
+            fragmentShader={pulsarFlareFragmentShader}
+            uniforms={pulsarFlareUniforms}
+            transparent
+            depthWrite={false}
+            blending={THREE.AdditiveBlending}
+            toneMapped={false}
+          />
+        </mesh>
       </group>
 
       {/* ============================================================

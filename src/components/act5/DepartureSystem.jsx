@@ -347,8 +347,9 @@ export default function DepartureSystem() {
     }
 
     const isLookBack = dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
+    // Hide the rigid spline ribbon during Release/Travel (0.26 -> 0.80) so only the short volumetric ion wake renders
     if (trailMeshRef.current) {
-      trailMeshRef.current.visible = !reduced && dep > DEPARTURE_ENTRY_START + 0.002 && !isLookBack && dep < 0.785
+      trailMeshRef.current.visible = !reduced && dep > DEPARTURE_ENTRY_START + 0.002 && !isLookBack && dep < 0.258
     }
 
     const lookBackActive = !reduced && dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
@@ -509,7 +510,7 @@ export default function DepartureSystem() {
       uni.uHeadU.value = headU
       uni.uTrailSpan.value = Math.max(0.01, spanU)
       uni.uIgnitionBoost.value = Math.min(1, liveThrottle * 1.15)
-      const releaseFade = (1 - smoothstep(0.45, 0.50, dep) * 0.35) * (1 - smoothstep(0.66, 0.76, dep))
+      const releaseFade = 1.0 - smoothstep(0.220, 0.256, dep)
       uni.uOpacity.value = lookBackActive ? 0.0 : smoothstep(DEPARTURE_ENTRY_START, 0.10, dep) * releaseFade
       uni.uResolution.value.set(state.size.width, state.size.height)
       uni.uPixelRatio.value = pr

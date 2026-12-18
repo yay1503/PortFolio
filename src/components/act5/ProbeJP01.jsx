@@ -9,6 +9,9 @@ const SCRATCH_INV_MAT = new THREE.Matrix4()
 const SCRATCH_DIR = new THREE.Vector3()
 const SCRATCH_AXIS_Y = new THREE.Vector3(0, 1, 0)
 const SCRATCH_QUAT = new THREE.Quaternion()
+const SCRATCH_WAKE_HEAD = new THREE.Vector3()
+const SCRATCH_WAKE_TAIL = new THREE.Vector3()
+const SCRATCH_WAKE_BACK = new THREE.Vector3()
 
 // Quad positions at rear of main bus (~z = -0.26): NE, NW, SW, SE
 const THRUSTER_QUADS = [
@@ -683,6 +686,99 @@ const puffFragmentShader = /* glsl */ `
   }
 `
 
+// Short, soft, volumetric ion wake directly behind the engine bell (#FFFFFF -> #9FD0FF -> #7B61FF -> 0%)
+const ionWakeVertexShader = /* glsl */ `
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewPos;
+
+  void main() {
+    vUv = uv;
+    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+    vViewPos = -mvPos.xyz;
+    vNormalView = normalize(normalMatrix * normal);
+    gl_Position = projectionMatrix * mvPos;
+  }
+`
+
+const ionWakeFragmentShader = /* glsl */ `
+  uniform float uTime;
+  uniform float uThrottle;
+  uniform float uIgnitionFlash;
+  uniform float uSheetMode; // 0.0 = volumetric tapered cone shell, 1.0 = soft crossed inner ribbon
+
+  varying vec2 vUv;
+  varying vec3 vNormalView;
+  varying vec3 vViewPos;
+
+  float hash12(vec2 p) {
+    vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+  }
+
+  float noise2D(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    vec2 u = f * f * (3.0 - 2.0 * f);
+    float a = hash12(i);
+    float b = hash12(i + vec2(1.0, 0.0));
+    float c = hash12(i + vec2(0.0, 1.0));
+    float d = hash12(i + vec2(1.0, 1.0));
+    return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+  }
+
+  void main() {
+    float active = smoothstep(0.02, 0.12, uThrottle + uIgnitionFlash);
+    if (active <= 0.004) discard;
+
+    // axial: 0.0 at engine bell mouth -> 1.0 at soft vanished wake tip
+    float axial = clamp(1.0 - vUv.y, 0.0, 1.0);
+    if (axial >= 0.995) discard;
+
+    vec3 viewDir = normalize(vViewPos);
+    float ndv = abs(dot(normalize(vNormalView), viewDir));
+
+    // Feathered lateral envelope so there are NEVER hard geometric edges or pole silhouettes
+    float lateral = 1.0;
+    if (uSheetMode < 0.5) {
+      lateral = pow(clamp(ndv, 0.0, 1.0), 2.35);
+    } else {
+      float across = abs(vUv.x - 0.5) * 2.0;
+      float edgeSoft = exp(-across * across * (3.2 + axial * 1.4)) * (1.0 - smoothstep(0.76, 1.0, across));
+      lateral = edgeSoft * pow(clamp(ndv, 0.0, 1.0), 0.55);
+    }
+
+    // Gentle turbulent ionized exhaust flow scrolling downstream
+    float flow = uTime * (6.2 + uThrottle * 9.0);
+    float n1 = noise2D(vec2(vUv.x * 6.0 + axial * 1.8, axial * 5.2 - flow));
+    float n2 = noise2D(vec2(vUv.x * 13.0 - 2.4, axial * 10.5 - flow * 1.45));
+    float wisps = mix(0.62, 1.24, n1 * 0.62 + n2 * 0.38);
+
+    // Smooth feathered nozzle launch and long graceful fade-out to exact 0% opacity
+    float headFade = smoothstep(0.0, 0.065, axial);
+    float tailFade = pow(max(0.0, 1.0 - axial), 1.95) * (1.0 - smoothstep(0.72, 1.0, axial));
+
+    // Color ramp: #FFFFFF core -> #9FD0FF ice-blue -> #7B61FF violet -> 0%
+    vec3 colWhite = vec3(1.0, 1.0, 1.0);       // #FFFFFF
+    vec3 colIceBlue = vec3(0.624, 0.816, 1.0); // #9FD0FF
+    vec3 colViolet = vec3(0.482, 0.380, 1.0);  // #7B61FF
+
+    vec3 col = mix(colWhite, colIceBlue, smoothstep(0.02, 0.28, axial));
+    col = mix(col, colViolet, smoothstep(0.28, 0.78, axial));
+
+    // Slight bright core ribbon down centerline near the bell
+    float coreHot = exp(-axial * 5.6) * (uSheetMode > 0.5 ? 1.0 : 0.75);
+    float hdr = mix(0.72, 1.65, coreHot) + uIgnitionFlash * 0.75;
+
+    float baseDensity = uSheetMode < 0.5 ? 0.36 : 0.44;
+    float alpha = clamp(baseDensity * lateral * headFade * tailFade * wisps * (0.48 + 0.52 * min(1.1, uThrottle)) * active, 0.0, 0.72);
+    if (alpha <= 0.003) discard;
+
+    gl_FragColor = vec4(col * hdr, alpha);
+  }
+`
+
 const sharedQuadVertexShader = /* glsl */ `
   varying vec2 vUv;
   void main() {
@@ -730,6 +826,10 @@ export default function ProbeJP01({
   const plumeCoreMatRef = useRef(null)
   const plumeInnerMatRef = useRef(null)
   const plumeOuterMatRef = useRef(null)
+  const ionWakeGroupRef = useRef(null)
+  const ionWakeShellMatRef = useRef(null)
+  const ionWakeSheetAMatRef = useRef(null)
+  const ionWakeSheetBMatRef = useRef(null)
   const plumeLightRef = useRef(null)
   const shockRingMeshRef = useRef(null)
   const shockRingMatRef = useRef(null)
@@ -948,6 +1048,9 @@ export default function ProbeJP01({
   }, [trussTransforms])
 
   useEffect(() => {
+    const iwS = ionWakeShellMatRef.current
+    const iwA = ionWakeSheetAMatRef.current
+    const iwB = ionWakeSheetBMatRef.current
     return () => {
       assets.spineGeo.dispose()
       assets.radiatorGeo.dispose()
@@ -970,6 +1073,9 @@ export default function ProbeJP01({
       assets.bellMat.dispose()
       assets.goldenRecordMat.dispose()
       assets.jp01DecalMat.dispose()
+      iwS?.dispose()
+      iwA?.dispose()
+      iwB?.dispose()
     }
   }, [assets])
 
@@ -999,6 +1105,36 @@ export default function ProbeJP01({
       uThrottle: { value: 0.3 },
       uIgnitionFlash: { value: 0 },
       uLayer: { value: 2 },
+    }),
+    [],
+  )
+
+  const ionWakeShellUniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uThrottle: { value: 0.3 },
+      uIgnitionFlash: { value: 0 },
+      uSheetMode: { value: 0.0 },
+    }),
+    [],
+  )
+
+  const ionWakeSheetAUniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uThrottle: { value: 0.3 },
+      uIgnitionFlash: { value: 0 },
+      uSheetMode: { value: 1.0 },
+    }),
+    [],
+  )
+
+  const ionWakeSheetBUniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uThrottle: { value: 0.3 },
+      uIgnitionFlash: { value: 0 },
+      uSheetMode: { value: 1.0 },
     }),
     [],
   )
@@ -1161,6 +1297,39 @@ export default function ProbeJP01({
     syncPlumeMat(plumeInnerMatRef.current)
     syncPlumeMat(plumeOuterMatRef.current)
 
+    // 5b. Short, soft, volumetric ion wake behind bell — strictly capped to <= 15.5% of screen width
+    if (ionWakeGroupRef.current && rootGroupRef.current) {
+      const wakeActive = throttle > 0.02 || ignFlash > 0.02
+      ionWakeGroupRef.current.visible = wakeActive
+      if (wakeActive) {
+        let wakeLenZ = THREE.MathUtils.lerp(0.65, 1.55, Math.min(1.0, throttle)) + ignFlash * 0.45
+        const wakeRad = THREE.MathUtils.lerp(0.85, 1.22, Math.min(1.0, throttle)) + ignFlash * 0.25
+
+        // Project bell exit and wake tip in NDC to cap horizontal/screen-space length to ~15% of viewport width
+        ionWakeGroupRef.current.getWorldPosition(SCRATCH_WAKE_HEAD)
+        SCRATCH_WAKE_BACK.set(0, 0, -1).applyQuaternion(rootGroupRef.current.getWorldQuaternion(SCRATCH_QUAT)).normalize()
+        SCRATCH_WAKE_TAIL.copy(SCRATCH_WAKE_HEAD).addScaledVector(SCRATCH_WAKE_BACK, wakeLenZ * 1.98)
+
+        SCRATCH_WAKE_HEAD.project(state.camera)
+        SCRATCH_WAKE_TAIL.project(state.camera)
+        if (SCRATCH_WAKE_HEAD.z < 1 && SCRATCH_WAKE_TAIL.z < 1) {
+          const aspect = state.size.width / Math.max(1, state.size.height)
+          // Screen-width fraction (full width = 2.0 NDC)
+          const dxFrac = Math.abs(SCRATCH_WAKE_TAIL.x - SCRATCH_WAKE_HEAD.x) * 0.5
+          const dyFrac = Math.abs(SCRATCH_WAKE_TAIL.y - SCRATCH_WAKE_HEAD.y) * 0.5 / Math.max(aspect, 0.5)
+          const screenWidthFrac = Math.hypot(dxFrac, dyFrac)
+          const maxWidthFrac = 0.155 // <= ~15.5% screen width cap (inside 12-18%)
+          if (screenWidthFrac > maxWidthFrac) {
+            wakeLenZ *= maxWidthFrac / screenWidthFrac
+          }
+        }
+        ionWakeGroupRef.current.scale.set(wakeRad, wakeRad, Math.max(0.42, wakeLenZ))
+        syncPlumeMat(ionWakeShellMatRef.current)
+        syncPlumeMat(ionWakeSheetAMatRef.current)
+        syncPlumeMat(ionWakeSheetBMatRef.current)
+      }
+    }
+
     if (plumeLightRef.current) {
       // Sync #88C0FF engine bounce light directly to the shock-diamond shader pulse so it washes
       // the rear radiator fin, thruster quads, and bus underside dynamically
@@ -1181,7 +1350,7 @@ export default function ProbeJP01({
     }
 
     if (streakMeshRef.current && streakMatRef.current) {
-      const streakInt = throttle * 0.72 + ignFlash * 1.15
+      const streakInt = throttle * 0.52 + ignFlash * 0.95
       streakMeshRef.current.visible = streakInt > 0.015
       streakMatRef.current.uniforms.uIntensity.value = streakInt
       streakMeshRef.current.quaternion.copy(state.camera.quaternion)
@@ -1189,8 +1358,8 @@ export default function ProbeJP01({
         rootGroupRef.current.getWorldQuaternion(SCRATCH_QUAT).invert()
         streakMeshRef.current.quaternion.premultiply(SCRATCH_QUAT)
       }
-      const wScale = 0.68 + throttle * 0.52 + ignFlash * 0.95
-      streakMeshRef.current.scale.set(wScale, 1 + ignFlash * 0.55, 1)
+      const wScale = 0.58 + throttle * 0.36 + ignFlash * 0.72
+      streakMeshRef.current.scale.set(wScale, 1 + ignFlash * 0.42, 1)
     }
 
     // Golden Record crescent glint + horizontal pale-blue anamorphic streak at closest pass
@@ -1645,9 +1814,58 @@ export default function ProbeJP01({
               />
             </mesh>
 
+            {/* Short, soft, volumetric ion wake behind bell (#FFFFFF -> #9FD0FF -> #7B61FF -> 0%, capped ~12-18% screen width) */}
+            <group ref={ionWakeGroupRef} position={[0, 0, -0.036]}>
+              {/* Outer tapered volumetric wake envelope (zero hard silhouette) */}
+              <mesh position={[0, 0, -0.62]} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[0.044, 0.215, 1.24, 24, 1, true]} />
+                <shaderMaterial
+                  ref={ionWakeShellMatRef}
+                  vertexShader={ionWakeVertexShader}
+                  fragmentShader={ionWakeFragmentShader}
+                  uniforms={ionWakeShellUniforms}
+                  transparent
+                  depthWrite={false}
+                  blending={THREE.AdditiveBlending}
+                  side={THREE.DoubleSide}
+                  toneMapped={false}
+                />
+              </mesh>
+              {/* Soft crossed axial ribbon A */}
+              <mesh position={[0, 0, -0.62]} rotation={[Math.PI / 2, 0, 0]}>
+                <planeGeometry args={[0.26, 1.24]} />
+                <shaderMaterial
+                  ref={ionWakeSheetAMatRef}
+                  vertexShader={ionWakeVertexShader}
+                  fragmentShader={ionWakeFragmentShader}
+                  uniforms={ionWakeSheetAUniforms}
+                  transparent
+                  depthWrite={false}
+                  blending={THREE.AdditiveBlending}
+                  side={THREE.DoubleSide}
+                  toneMapped={false}
+                />
+              </mesh>
+              {/* Soft crossed axial ribbon B */}
+              <mesh position={[0, 0, -0.62]} rotation={[Math.PI / 2, Math.PI / 2, 0]}>
+                <planeGeometry args={[0.26, 1.24]} />
+                <shaderMaterial
+                  ref={ionWakeSheetBMatRef}
+                  vertexShader={ionWakeVertexShader}
+                  fragmentShader={ionWakeFragmentShader}
+                  uniforms={ionWakeSheetBUniforms}
+                  transparent
+                  depthWrite={false}
+                  blending={THREE.AdditiveBlending}
+                  side={THREE.DoubleSide}
+                  toneMapped={false}
+                />
+              </mesh>
+            </group>
+
             {/* Wide horizontal #9FD0FF anamorphic thruster lens flare */}
             <mesh ref={streakMeshRef} position={[0, 0, -0.048]} visible={false}>
-              <planeGeometry args={[1.85, 0.065]} />
+              <planeGeometry args={[1.38, 0.056]} />
               <shaderMaterial
                 ref={streakMatRef}
                 vertexShader={sharedQuadVertexShader}
