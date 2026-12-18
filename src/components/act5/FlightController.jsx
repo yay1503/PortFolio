@@ -43,6 +43,36 @@ const PROBE_TAN_SCRATCH = new THREE.Vector3()
 const TO_BH_SCRATCH = new THREE.Vector3()
 const BH_RIGHT_SCRATCH = new THREE.Vector3()
 const BH_UP_SCRATCH = new THREE.Vector3()
+const PROBE_LOCAL_UP_SCRATCH = new THREE.Vector3()
+const PROBE_LOCAL_RIGHT_SCRATCH = new THREE.Vector3()
+const CHASE_POS_SCRATCH = new THREE.Vector3()
+const CHASE_LOOK_SCRATCH = new THREE.Vector3()
+
+// Unconditionally stable semi-implicit critically-damped spring step (omega ~ 16.5 => ~0.12s lag)
+function stepSpringScalar(state, target, omega, dt) {
+  const wdt = omega * dt
+  const w2dt = omega * wdt
+  const detInv = 1.0 / (1.0 + 2.0 * wdt + w2dt * dt)
+  const newV = (state.vel + w2dt * (target - state.val)) * detInv
+  const newX = state.val + dt * newV
+  state.val = newX
+  state.vel = newV
+  return newX
+}
+
+function stepSpringVec3(pos, vel, target, omega, dt) {
+  const wdt = omega * dt
+  const w2dt = omega * wdt
+  const detInv = 1.0 / (1.0 + 2.0 * wdt + w2dt * dt)
+
+  vel.x = (vel.x + w2dt * (target.x - pos.x)) * detInv
+  vel.y = (vel.y + w2dt * (target.y - pos.y)) * detInv
+  vel.z = (vel.z + w2dt * (target.z - pos.z)) * detInv
+
+  pos.x += dt * vel.x
+  pos.y += dt * vel.y
+  pos.z += dt * vel.z
+}
 
 const UP_VECTOR = new THREE.Vector3(0, 1, 0)
 const CAM_POS_SCRATCH = new THREE.Vector3()
@@ -105,6 +135,16 @@ export default function FlightController() {
   const focusCamOffsetRef = useRef(new THREE.Vector3())
   const focusLookOffsetRef = useRef(new THREE.Vector3())
   const lastSectionIdxRef = useRef(0)
+
+  // Critically-damped cinema chase camera spring state (~0.12s trail lag, zero React re-renders)
+  const springCamPosRef = useRef(new THREE.Vector3())
+  const springCamVelRef = useRef(new THREE.Vector3())
+  const springLookPosRef = useRef(new THREE.Vector3())
+  const springLookVelRef = useRef(new THREE.Vector3())
+  const springRollRef = useRef({ val: 0, vel: 0 })
+  const springActiveRef = useRef(false)
+  const prevDepForSpringRef = useRef(0)
+  const prevLookBackRef = useRef(false)
 
   // Initialize camera smoothly at Stop 0 (About) without snapping
   useEffect(() => {
@@ -299,10 +339,10 @@ export default function FlightController() {
     const releaseT = reducedMotion
       ? 0
       : THREE.MathUtils.clamp(
-          (dep - DEPARTURE_PHASE4_START) / 0.22,
-          0,
-          1,
-        )
+        (dep - DEPARTURE_PHASE4_START) / 0.22,
+        0,
+        1,
+      )
     const isLookBack = !reducedMotion && dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
 
     if (act === 5) {
@@ -393,7 +433,6 @@ export default function FlightController() {
         .addScaledVector(BH_UP_SCRATCH, 0.42)
       LOOK_AT_SCRATCH.copy(REAR_CAM_LOOK)
     } else if (!reducedMotion && dep >= DEPARTURE_PHASE4_START) {
-      chaseCamCurve.getPointAt(releaseT, CAM_POS_SCRATCH)
       sampleDepartureProbePose(
         departureCurve,
         warpedLut,
@@ -403,49 +442,82 @@ export default function FlightController() {
         PROBE_QUAT_SCRATCH,
         PROBE_TAN_SCRATCH,
       )
-      if (dep > 0.61) {
-        // Hold camera smoothly after 0.74 so ProbeJP01 pulls deep into the Last Light void as a tiny pinpoint
-        const camDep = Math.min(dep, 0.74)
-        const extraAdvance = (camDep - 0.61) * 265.0
-        departureCurve.getTangentAt(1, PROBE_TAN_SCRATCH).normalize()
-        CAM_POS_SCRATCH.addScaledVector(PROBE_TAN_SCRATCH, extraAdvance)
-        if (dep > 0.74) {
-          // Keep look axis locked along the held 0.74 sightline during Last Light recession
-          sampleDepartureProbePose(
-            departureCurve,
-            warpedLut,
-            0.74,
-            state.clock.elapsedTime,
-            PROBE_POS_SCRATCH,
-            PROBE_QUAT_SCRATCH,
-            PROBE_TAN_SCRATCH,
-          )
-        }
+      const camDep = Math.min(dep, 0.74)
+      if (dep > 0.74) {
+        // Hold camera sightline locked along 0.74 during Phase 8 Last Light recession so probe shrinks to a pinpoint
+        sampleDepartureProbePose(
+          departureCurve,
+          warpedLut,
+          0.74,
+          state.clock.elapsedTime,
+          PROBE_POS_SCRATCH,
+          PROBE_QUAT_SCRATCH,
+          PROBE_TAN_SCRATCH,
+        )
       }
 
-      // Compute exact lookAt so ProbeJP01 sits on rule-of-thirds (~65% across, ~40% down -> NDC +0.30, +0.20)
-      // during Release (0.39 -> 0.52), keeping the shrinking Black Hole cleanly in the lower-left quadrant,
-      // then ease smoothly toward centered framing across Thinning (0.59+)
-      const thirdsWeight = 1.0 - smoothstep(DEPARTURE_PHASE5_END, 0.66, dep)
-      const ndcTargetX = 0.30 * thirdsWeight + 0.06 * (1.0 - thirdsWeight)
-      const ndcTargetY = 0.20 * thirdsWeight + 0.04 * (1.0 - thirdsWeight)
+      // Compute commanding cinema chase distance so ProbeJP01 spans ~20-25% of viewport height
+      // throughout Release (0.39 -> 0.52) and Thinning/Wormhole (0.59 -> 0.74), only pulling away in Last Light (0.80+)
+      const fovRad = THREE.MathUtils.degToRad(camera.fov)
+      const tanHalfFov = Math.tan(fovRad * 0.5)
+      // At ~22-24% hero screen height for the ~2.4-unit spacecraft diagonal span: d ≈ 2.4 / (2 * tanHalfFov * 0.23)
+      const closeUpT = smoothstep(DEPARTURE_PHASE4_START, 0.43, camDep)
+      const chaseDist = THREE.MathUtils.lerp(7.9, 6.9, closeUpT)
 
-      FORWARD_SCRATCH.subVectors(PROBE_POS_SCRATCH, CAM_POS_SCRATCH)
+      // Subtle thruster/bank swing-wide lag offset: swings slightly wider & trails back on heavy burn or banking
+      PROBE_LOCAL_UP_SCRATCH.set(0, 1, 0).applyQuaternion(PROBE_QUAT_SCRATCH)
+      PROBE_LOCAL_RIGHT_SCRATCH.set(1, 0, 0).applyQuaternion(PROBE_QUAT_SCRATCH)
+      const bankSin = THREE.MathUtils.clamp(PROBE_LOCAL_UP_SCRATCH.x, -0.35, 0.35)
+      const burnBoost = smoothstep(0.345, 0.39, dep) * (1.0 - smoothstep(0.45, 0.55, dep))
+      const swingBack = burnBoost * 0.72 + Math.abs(bankSin) * 0.85
+      const swingSide = -bankSin * 0.65
+
+      // Frame chase position behind the probe along -PROBE_TAN, shifted slightly left/below-BH side
+      // during Release so the shrinking Black Hole stays cleanly visible in lower-left quadrant
+      TO_BH_SCRATCH.subVectors(STOP_BY_ID.contact.sectionPos, PROBE_POS_SCRATCH).normalize()
+      BH_RIGHT_SCRATCH.crossVectors(PROBE_TAN_SCRATCH, UP_VECTOR)
+      if (BH_RIGHT_SCRATCH.lengthSq() < 1e-5) BH_RIGHT_SCRATCH.set(1, 0, 0)
+      else BH_RIGHT_SCRATCH.normalize()
+      BH_UP_SCRATCH.crossVectors(BH_RIGHT_SCRATCH, PROBE_TAN_SCRATCH).normalize()
+
+      const bhFrameWeight = 1.0 - smoothstep(0.49, 0.60, camDep)
+      // Behind + slightly right/above gives dramatic 3/4 view of crinkled foil, panel seams, and blue anamorphic flare
+      CHASE_POS_SCRATCH.copy(PROBE_POS_SCRATCH)
+        .addScaledVector(PROBE_TAN_SCRATCH, -(chaseDist + swingBack))
+        .addScaledVector(BH_RIGHT_SCRATCH, (1.45 * bhFrameWeight + 0.95 * (1 - bhFrameWeight)) + swingSide)
+        .addScaledVector(BH_UP_SCRATCH, 1.35 * bhFrameWeight + 0.85 * (1 - bhFrameWeight))
+
+      // Subtle rule-of-thirds lead (~60% X, ~44% Y during Release, easing gently to center through Thinning)
+      const thirdsWeight = 1.0 - smoothstep(DEPARTURE_PHASE5_END, 0.66, dep)
+      const ndcTargetX = 0.22 * thirdsWeight + 0.04 * (1.0 - thirdsWeight)
+      const ndcTargetY = 0.12 * thirdsWeight + 0.02 * (1.0 - thirdsWeight)
+
+      FORWARD_SCRATCH.subVectors(PROBE_POS_SCRATCH, CHASE_POS_SCRATCH)
       const distP = Math.max(1.0, FORWARD_SCRATCH.length())
       FORWARD_SCRATCH.divideScalar(distP)
       RIGHT_SCRATCH.crossVectors(FORWARD_SCRATCH, UP_VECTOR).normalize()
       UP_SCRATCH.crossVectors(RIGHT_SCRATCH, FORWARD_SCRATCH).normalize()
 
-      const fovRad = THREE.MathUtils.degToRad(camera.fov)
-      const halfH = distP * Math.tan(fovRad * 0.5)
+      const halfH = distP * tanHalfFov
       const aspect = state.size.width / Math.max(1, state.size.height)
       const halfW = halfH * aspect
 
-      LOOK_AT_SCRATCH.copy(PROBE_POS_SCRATCH)
+      CHASE_LOOK_SCRATCH.copy(PROBE_POS_SCRATCH)
         .addScaledVector(RIGHT_SCRATCH, -ndcTargetX * halfW)
         .addScaledVector(UP_SCRATCH, -ndcTargetY * halfH)
+
+      // Blend cleanly from legacy spline during initial 0.39 -> 0.415 handoff
+      const handoff = smoothstep(DEPARTURE_PHASE4_START, 0.415, dep)
+      if (handoff < 0.999) {
+        chaseCamCurve.getPointAt(releaseT, CAM_POS_SCRATCH)
+        CAM_POS_SCRATCH.lerp(CHASE_POS_SCRATCH, handoff)
+        LOOK_AT_SCRATCH.copy(CHASE_LOOK_SCRATCH)
+      } else {
+        CAM_POS_SCRATCH.copy(CHASE_POS_SCRATCH)
+        LOOK_AT_SCRATCH.copy(CHASE_LOOK_SCRATCH)
+      }
     } else if (burnCamT > 0.0001) {
-      // Smoothly blend Slingshot end into Release's rule-of-thirds look target for seamless 0.39 handoff
+      // Smoothly blend Slingshot end into Release's commanding chase frame for seamless 0.39 handoff
       CAM_POS_SCRATCH.lerp(PHASE3_FOLLOW_CAM, burnCamT)
       sampleDepartureProbePose(
         departureCurve,
@@ -464,8 +536,8 @@ export default function FlightController() {
       const halfH = distP * Math.tan(THREE.MathUtils.degToRad(camera.fov) * 0.5)
       const halfW = halfH * (state.size.width / Math.max(1, state.size.height))
       TO_BH_SCRATCH.copy(PROBE_POS_SCRATCH)
-        .addScaledVector(RIGHT_SCRATCH, -0.30 * halfW)
-        .addScaledVector(UP_SCRATCH, -0.20 * halfH)
+        .addScaledVector(RIGHT_SCRATCH, -0.22 * halfW)
+        .addScaledVector(UP_SCRATCH, -0.12 * halfH)
       LOOK_AT_SCRATCH.lerp(TO_BH_SCRATCH, burnCamT)
     }
 
@@ -564,9 +636,47 @@ export default function FlightController() {
       CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, sy)
     }
 
-    camera.position.copy(CAM_POS_SCRATCH)
-    SCRATCH_MATRIX.lookAt(camera.position, LOOK_AT_SCRATCH, UP_VECTOR)
-    camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
+    // Apply critically-damped cinema spring lag (~0.12s trail) during chase & ignition burn;
+    // cut crisply into/out of Rear Cam (isLookBack) and normal Stop 0-5 scrolling
+    const useChaseSpring = !reducedMotion && !isLookBack && (burnCamT > 0.001 || dep >= DEPARTURE_PHASE4_START)
+    const depJump = Math.abs(dep - prevDepForSpringRef.current) > 0.06
+    const lookBackEdge = isLookBack !== prevLookBackRef.current
+    prevDepForSpringRef.current = dep
+    prevLookBackRef.current = isLookBack
+
+    if (useChaseSpring) {
+      if (!springActiveRef.current || lookBackEdge || depJump) {
+        springCamPosRef.current.copy(CAM_POS_SCRATCH)
+        springCamVelRef.current.set(0, 0, 0)
+        springLookPosRef.current.copy(LOOK_AT_SCRATCH)
+        springLookVelRef.current.set(0, 0, 0)
+        springRollRef.current.val = 0
+        springRollRef.current.vel = 0
+        springActiveRef.current = true
+      } else {
+        // omega = 16.5 => critically-damped ~0.12s lag behind probe banking and ignition thrust
+        stepSpringVec3(springCamPosRef.current, springCamVelRef.current, CAM_POS_SCRATCH, 16.5, dt)
+        stepSpringVec3(springLookPosRef.current, springLookVelRef.current, LOOK_AT_SCRATCH, 18.0, dt)
+      }
+      camera.position.copy(springCamPosRef.current)
+      SCRATCH_MATRIX.lookAt(camera.position, springLookPosRef.current, UP_VECTOR)
+      camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
+
+      // Subtle trailing bank roll echoing ProbeJP01's roll (±15°) without tilting the Rear Cam horizon
+      PROBE_LOCAL_UP_SCRATCH.set(0, 1, 0).applyQuaternion(PROBE_QUAT_SCRATCH)
+      const targetBankRoll = THREE.MathUtils.clamp(-PROBE_LOCAL_UP_SCRATCH.x * 0.14, -0.09, 0.09)
+      const rollAngle = stepSpringScalar(springRollRef.current, targetBankRoll, 13.5, dt)
+      if (Math.abs(rollAngle) > 0.0005) {
+        FORWARD_SCRATCH.set(0, 0, -1).applyQuaternion(camera.quaternion)
+        PROBE_QUAT_SCRATCH.setFromAxisAngle(FORWARD_SCRATCH, rollAngle)
+        camera.quaternion.premultiply(PROBE_QUAT_SCRATCH)
+      }
+    } else {
+      springActiveRef.current = false
+      camera.position.copy(CAM_POS_SCRATCH)
+      SCRATCH_MATRIX.lookAt(camera.position, LOOK_AT_SCRATCH, UP_VECTOR)
+      camera.quaternion.setFromRotationMatrix(SCRATCH_MATRIX)
+    }
   })
 
   return null

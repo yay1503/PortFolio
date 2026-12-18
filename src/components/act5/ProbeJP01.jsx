@@ -95,28 +95,288 @@ function createJp01LabelTexture() {
   return tex
 }
 
-function createFoilCrinkleTexture() {
-  const size = 128
-  const data = new Uint8Array(size * size * 4)
+// Deterministic seeded PRNG for reproducible procedural PBR textures
+function createRng(seed) {
+  let s = seed >>> 0
+  return () => {
+    s = (s * 1664525 + 1013904223) >>> 0
+    return s / 4294967296
+  }
+}
+
+// 512x512 Hull Panel bump & roughness maps: recessed seams, hatches, micro-roughness (0.28 -> 0.48)
+function createHullPanelMaps() {
+  const size = 512
+  const bumpCanvas = document.createElement('canvas')
+  bumpCanvas.width = size
+  bumpCanvas.height = size
+  const bCtx = bumpCanvas.getContext('2d')
+
+  const roughCanvas = document.createElement('canvas')
+  roughCanvas.width = size
+  roughCanvas.height = size
+  const rCtx = roughCanvas.getContext('2d')
+
+  const rng = createRng(912345)
+
+  // Base metallic plate mid-tone (bump = 180, roughness ~ 0.36 -> 92)
+  bCtx.fillStyle = 'rgb(180, 180, 180)'
+  bCtx.fillRect(0, 0, size, size)
+  rCtx.fillStyle = 'rgb(96, 96, 96)'
+  rCtx.fillRect(0, 0, size, size)
+
+  // Grid of aerospace hull plates with distinct per-panel roughness variation (0.28 -> 0.48 => 71..122)
+  const cols = 8
+  const rows = 8
+  const cellW = size / cols
+  const cellH = size / rows
+
+  for (let r = 0; r < rows; r++) {
+    for (let c = 0; c < cols; c++) {
+      const x = c * cellW
+      const y = r * cellH
+      const panelHeight = Math.round(166 + rng() * 34)
+      const panelRough = Math.round(71 + rng() * 51) // 0.28 .. 0.48
+
+      bCtx.fillStyle = `rgb(${panelHeight}, ${panelHeight}, ${panelHeight})`
+      bCtx.fillRect(x + 2, y + 2, cellW - 4, cellH - 4)
+
+      rCtx.fillStyle = `rgb(${panelRough}, ${panelRough}, ${panelRough})`
+      rCtx.fillRect(x + 2, y + 2, cellW - 4, cellH - 4)
+
+      // Occasional inset access hatch inside a panel
+      if (rng() > 0.58) {
+        const hw = Math.round(cellW * (0.34 + rng() * 0.22))
+        const hh = Math.round(cellH * (0.32 + rng() * 0.22))
+        const hx = Math.round(x + (cellW - hw) * (0.3 + rng() * 0.4))
+        const hy = Math.round(y + (cellH - hh) * (0.3 + rng() * 0.4))
+        const hatchRough = Math.round(72 + rng() * 44)
+        bCtx.strokeStyle = 'rgb(70, 70, 70)'
+        bCtx.lineWidth = 2
+        bCtx.strokeRect(hx, hy, hw, hh)
+        rCtx.fillStyle = `rgb(${hatchRough}, ${hatchRough}, ${hatchRough})`
+        rCtx.fillRect(hx + 1, hy + 1, hw - 2, hh - 2)
+        rCtx.strokeStyle = 'rgb(158, 158, 158)'
+        rCtx.lineWidth = 2
+        rCtx.strokeRect(hx, hy, hw, hh)
+      }
+
+      // Recessed panel seam lines
+      bCtx.strokeStyle = 'rgb(42, 42, 42)'
+      bCtx.lineWidth = 3
+      bCtx.strokeRect(x + 0.5, y + 0.5, cellW - 1, cellH - 1)
+      bCtx.strokeStyle = 'rgb(225, 225, 225)'
+      bCtx.lineWidth = 1
+      bCtx.strokeRect(x + 3.5, y + 3.5, cellW - 7, cellH - 7)
+
+      rCtx.strokeStyle = 'rgb(168, 168, 168)'
+      rCtx.lineWidth = 3
+      rCtx.strokeRect(x + 0.5, y + 0.5, cellW - 1, cellH - 1)
+
+      // Corner fastener rivets
+      bCtx.fillStyle = 'rgb(90, 90, 90)'
+      const pad = 7
+      bCtx.fillRect(x + pad, y + pad, 2.5, 2.5)
+      bCtx.fillRect(x + cellW - pad - 2.5, y + pad, 2.5, 2.5)
+      bCtx.fillRect(x + pad, y + cellH - pad - 2.5, 2.5, 2.5)
+      bCtx.fillRect(x + cellW - pad - 2.5, y + cellH - pad - 2.5, 2.5, 2.5)
+    }
+  }
+
+  // Subtle brushed micro-grain overlay
+  for (let i = 0; i < 900; i++) {
+    const gx = Math.floor(rng() * size)
+    const gy = Math.floor(rng() * size)
+    const gw = 4 + Math.floor(rng() * 18)
+    const bv = rng() > 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.06)'
+    bCtx.fillStyle = bv
+    bCtx.fillRect(gx, gy, gw, 1)
+    rCtx.fillStyle = bv
+    rCtx.fillRect(gx, gy, gw, 1)
+  }
+
+  const hullBumpTex = new THREE.CanvasTexture(bumpCanvas)
+  hullBumpTex.wrapS = THREE.RepeatWrapping
+  hullBumpTex.wrapT = THREE.RepeatWrapping
+  hullBumpTex.repeat.set(2, 2)
+  hullBumpTex.anisotropy = 4
+  hullBumpTex.needsUpdate = true
+
+  const hullRoughnessTex = new THREE.CanvasTexture(roughCanvas)
+  hullRoughnessTex.wrapS = THREE.RepeatWrapping
+  hullRoughnessTex.wrapT = THREE.RepeatWrapping
+  hullRoughnessTex.repeat.set(2, 2)
+  hullRoughnessTex.anisotropy = 4
+  hullRoughnessTex.needsUpdate = true
+
+  return { hullBumpTex, hullRoughnessTex }
+}
+
+// 512x512 Crinkled Kapton Gold Foil faceted Voronoi normal map (tileable)
+function createFoilCrinkleNormalMap() {
+  const size = 512
+  const cells = 18
+  const rng = createRng(774411)
+  const ptsX = new Float32Array(cells * cells)
+  const ptsY = new Float32Array(cells * cells)
+
+  for (let cy = 0; cy < cells; cy++) {
+    for (let cx = 0; cx < cells; cx++) {
+      const idx = cy * cells + cx
+      ptsX[idx] = cx + 0.14 + rng() * 0.72
+      ptsY[idx] = cy + 0.14 + rng() * 0.72
+    }
+  }
+
+  const heights = new Float32Array(size * size)
+  const invSize = cells / size
   for (let y = 0; y < size; y++) {
+    const gy = y * invSize
+    const cy0 = Math.floor(gy)
     for (let x = 0; x < size; x++) {
+      const gx = x * invSize
+      const cx0 = Math.floor(gx)
+
+      let d1 = 99
+      let d2 = 99
+      let cellTilt = 0
+      for (let oy = -1; oy <= 1; oy++) {
+        const ny = (cy0 + oy + cells) % cells
+        for (let ox = -1; ox <= 1; ox++) {
+          const nx = (cx0 + ox + cells) % cells
+          const pIdx = ny * cells + nx
+          let px = ptsX[pIdx]
+          let py = ptsY[pIdx]
+          if (cx0 + ox < 0) px -= cells
+          else if (cx0 + ox >= cells) px += cells
+          if (cy0 + oy < 0) py -= cells
+          else if (cy0 + oy >= cells) py += cells
+
+          const dx = gx - px
+          const dy = gy - py
+          const dist = Math.hypot(dx, dy)
+          if (dist < d1) {
+            d2 = d1
+            d1 = dist
+            // Crisp flat-facet slope variation per Voronoi crinkle cell
+            cellTilt = ((nx * 73856093 ^ ny * 19349663) & 255) / 255.0
+          } else if (dist < d2) {
+            d2 = dist
+          }
+        }
+      }
+
+      // Combine sharp Voronoi fold ridges with secondary crinkle ripples
+      const ridge = Math.min(1, (d2 - d1) * 1.9)
+      const secondary = 0.5 + 0.5 * Math.sin((gx * 3.1 + gy * 2.3 + cellTilt * 6.283))
+      heights[y * size + x] = ridge * 0.68 + cellTilt * 0.22 + secondary * 0.10
+    }
+  }
+
+  const data = new Uint8Array(size * size * 4)
+  const strength = 5.4
+  for (let y = 0; y < size; y++) {
+    const ym = (y - 1 + size) % size
+    const yp = (y + 1) % size
+    for (let x = 0; x < size; x++) {
+      const xm = (x - 1 + size) % size
+      const xp = (x + 1) % size
+      const dX = (heights[y * size + xp] - heights[y * size + xm]) * strength
+      const dY = (heights[yp * size + x] - heights[ym * size + x]) * strength
+      const invLen = 1.0 / Math.hypot(dX, dY, 1.0)
       const idx = (y * size + x) * 4
-      const n1 = Math.sin(x * 0.45 + Math.cos(y * 0.38) * 2.1)
-      const n2 = Math.cos(y * 0.52 - Math.sin(x * 0.41) * 1.9)
-      const n3 = Math.sin((x + y) * 0.77) * 0.5
-      const v = Math.max(0, Math.min(255, Math.round((0.5 + 0.2 * (n1 + n2 + n3)) * 255)))
-      data[idx] = v
-      data[idx + 1] = v
-      data[idx + 2] = v
+      data[idx] = Math.max(0, Math.min(255, Math.round((-dX * invLen * 0.5 + 0.5) * 255)))
+      data[idx + 1] = Math.max(0, Math.min(255, Math.round((-dY * invLen * 0.5 + 0.5) * 255)))
+      data[idx + 2] = Math.max(0, Math.min(255, Math.round((invLen * 0.5 + 0.5) * 255)))
       data[idx + 3] = 255
     }
   }
+
   const tex = new THREE.DataTexture(data, size, size, THREE.RGBAFormat)
   tex.wrapS = THREE.RepeatWrapping
   tex.wrapT = THREE.RepeatWrapping
-  tex.repeat.set(3, 3)
+  tex.repeat.set(2, 2)
+  tex.generateMipmaps = true
+  tex.minFilter = THREE.LinearMipmapLinearFilter
+  tex.magFilter = THREE.LinearFilter
+  tex.anisotropy = 4
   tex.needsUpdate = true
   return tex
+}
+
+// 512x512 Brushed Radial Dish normal & roughness maps (concentric lathe grooves + 6 radial gore seams)
+function createBrushedRadialDishMaps() {
+  const size = 512
+  const half = size * 0.5
+  const heights = new Float32Array(size * size)
+  const roughData = new Uint8Array(size * size * 4)
+
+  for (let y = 0; y < size; y++) {
+    const dy = (y - half) / half
+    for (let x = 0; x < size; x++) {
+      const dx = (x - half) / half
+      const r = Math.hypot(dx, dy)
+      const theta = Math.atan2(dy, dx)
+
+      // Concentric spun-metal brushing rings
+      const rings =
+        Math.sin(r * 195.0) * 0.35 +
+        Math.sin(r * 410.0 + 1.3) * 0.20 +
+        Math.cos(r * 88.0 + theta * 2.0) * 0.10
+
+      // 6 subtle radial panel gore seams matching rear ribs
+      const sector = Math.abs(Math.sin(theta * 3.0))
+      const seam = sector < 0.032 ? -0.65 * (1.0 - sector / 0.032) : 0.0
+
+      const h = 0.5 + rings * 0.25 + seam * 0.45
+      heights[y * size + x] = h
+
+      const roughVal = Math.max(
+        48,
+        Math.min(138, Math.round((0.22 + (rings * 0.04) + (seam < 0 ? 0.20 : 0.0) + r * 0.06) * 255)),
+      )
+      const rIdx = (y * size + x) * 4
+      roughData[rIdx] = roughVal
+      roughData[rIdx + 1] = roughVal
+      roughData[rIdx + 2] = roughVal
+      roughData[rIdx + 3] = 255
+    }
+  }
+
+  const normData = new Uint8Array(size * size * 4)
+  const strength = 2.6
+  for (let y = 0; y < size; y++) {
+    const ym = Math.max(0, y - 1)
+    const yp = Math.min(size - 1, y + 1)
+    for (let x = 0; x < size; x++) {
+      const xm = Math.max(0, x - 1)
+      const xp = Math.min(size - 1, x + 1)
+      const dX = (heights[y * size + xp] - heights[y * size + xm]) * strength
+      const dY = (heights[yp * size + x] - heights[ym * size + x]) * strength
+      const invLen = 1.0 / Math.hypot(dX, dY, 1.0)
+      const idx = (y * size + x) * 4
+      normData[idx] = Math.max(0, Math.min(255, Math.round((-dX * invLen * 0.5 + 0.5) * 255)))
+      normData[idx + 1] = Math.max(0, Math.min(255, Math.round((-dY * invLen * 0.5 + 0.5) * 255)))
+      normData[idx + 2] = Math.max(0, Math.min(255, Math.round((invLen * 0.5 + 0.5) * 255)))
+      normData[idx + 3] = 255
+    }
+  }
+
+  const dishNormalTex = new THREE.DataTexture(normData, size, size, THREE.RGBAFormat)
+  dishNormalTex.generateMipmaps = true
+  dishNormalTex.minFilter = THREE.LinearMipmapLinearFilter
+  dishNormalTex.magFilter = THREE.LinearFilter
+  dishNormalTex.anisotropy = 4
+  dishNormalTex.needsUpdate = true
+
+  const dishRoughnessTex = new THREE.DataTexture(roughData, size, size, THREE.RGBAFormat)
+  dishRoughnessTex.generateMipmaps = true
+  dishRoughnessTex.minFilter = THREE.LinearMipmapLinearFilter
+  dishRoughnessTex.magFilter = THREE.LinearFilter
+  dishRoughnessTex.anisotropy = 4
+  dishRoughnessTex.needsUpdate = true
+
+  return { dishNormalTex, dishRoughnessTex }
 }
 
 // High-contrast procedural starfield + Black Hole accretion reflection equirectangular texture for PMREMGenerator
@@ -360,42 +620,48 @@ const shockRingFragmentShader = /* glsl */ `
   }
 `
 
-// Horizontal pale-blue anamorphic streak flare + bright Golden Record specular glint flash
+// Horizontal #9FD0FF anamorphic streak flare + bright Golden Record specular glint flash
 const recordGlintFragmentShader = /* glsl */ `
   uniform float uIntensity;
   varying vec2 vUv;
 
   void main() {
     vec2 d = abs(vUv - 0.5) * 2.0;
-    // Short horizontal pale-blue (#CFE6FF) anamorphic streak
-    float horiz = exp(-d.x * d.x * 5.2) * exp(-d.y * d.y * 36.0);
+    // Wide crisp horizontal #9FD0FF anamorphic cinema lens streak
+    float horiz = exp(-d.x * d.x * 3.4) * exp(-d.y * d.y * 44.0);
     // Crisp bright circular gold-white flash on the record face
-    float r2 = d.x * d.x * 18.0 + d.y * d.y * 22.0;
-    float flash = exp(-r2) + exp(-r2 * 4.5) * 1.4;
-    float alpha = clamp((horiz * 0.65 + flash * 0.95) * clamp(uIntensity, 0.0, 1.35), 0.0, 1.0);
+    float r2 = d.x * d.x * 26.0 + d.y * d.y * 22.0;
+    float flash = exp(-r2) + exp(-r2 * 5.0) * 1.45;
+    float alpha = clamp((horiz * 0.85 + flash * 0.98) * clamp(uIntensity, 0.0, 1.35), 0.0, 1.0);
     if (alpha <= 0.004) discard;
 
-    vec3 paleBlue = vec3(0.812, 0.902, 1.0); // #CFE6FF
+    vec3 iceBlue = vec3(0.624, 0.816, 1.0); // #9FD0FF
     vec3 goldFlash = vec3(1.0, 0.945, 0.78);
-    vec3 col = mix(paleBlue, goldFlash, clamp(flash * 0.85, 0.0, 1.0));
-    col = mix(col, vec3(1.0), exp(-r2 * 6.0));
-    gl_FragColor = vec4(col * 2.35, alpha);
+    vec3 col = mix(iceBlue, goldFlash, clamp(flash * 0.82, 0.0, 1.0));
+    col = mix(col, vec3(1.0), exp(-r2 * 6.5));
+    gl_FragColor = vec4(col * 2.5, alpha);
   }
 `
 
+// Wide horizontal anamorphic engine thruster lens-flare streak (#9FD0FF)
 const streakFragmentShader = /* glsl */ `
   uniform float uIntensity;
   varying vec2 vUv;
 
   void main() {
     vec2 d = abs(vUv - 0.5) * 2.0;
-    float horiz = exp(-d.x * d.x * 4.5);
-    float vert = exp(-d.y * d.y * 22.0);
-    float core = exp(-(d.x * d.x * 16.0 + d.y * d.y * 42.0));
-    float alpha = (horiz * vert * 0.45 + core * 0.75) * clamp(uIntensity, 0.0, 1.0);
-    vec3 col = mix(vec3(0.482, 0.380, 1.0), vec3(0.812, 0.902, 1.0), horiz * 0.75);
-    col = mix(col, vec3(1.0), core * 0.75);
-    gl_FragColor = vec4(col * 1.65, alpha);
+    float horiz = exp(-d.x * d.x * 2.8);
+    float vert = exp(-d.y * d.y * 42.0);
+    float core = exp(-(d.x * d.x * 22.0 + d.y * d.y * 46.0));
+    float halo = exp(-(d.x * d.x * 4.5 + d.y * d.y * 9.0)) * 0.16;
+    float alpha = clamp((horiz * vert * 0.78 + core * 0.92 + halo) * clamp(uIntensity, 0.0, 1.25), 0.0, 1.0);
+    if (alpha <= 0.004) discard;
+
+    vec3 iceBlue = vec3(0.624, 0.816, 1.0); // #9FD0FF
+    vec3 violetEdge = vec3(0.482, 0.380, 1.0);
+    vec3 col = mix(violetEdge, iceBlue, 0.55 + horiz * 0.45);
+    col = mix(col, vec3(1.0), core * 0.88);
+    gl_FragColor = vec4(col * 2.1, alpha);
   }
 `
 
@@ -494,7 +760,9 @@ export default function ProbeJP01({
     const spineGeo = createChamferedSpineGeometry()
     const radiatorGeo = createRadiatorGeometry()
     const jp01Tex = createJp01LabelTexture()
-    const foilBumpTex = createFoilCrinkleTexture()
+    const { hullBumpTex, hullRoughnessTex } = createHullPanelMaps()
+    const foilNormalTex = createFoilCrinkleNormalMap()
+    const { dishNormalTex, dishRoughnessTex } = createBrushedRadialDishMaps()
     const recordBumpTex = createGoldenRecordTexture()
 
     const rawEquirect = createProceduralSpaceEnvTexture()
@@ -506,34 +774,43 @@ export default function ProbeJP01({
     const busMat = new THREE.MeshPhysicalMaterial({
       color: '#192130',
       metalness: 0.88,
-      roughness: 0.30,
-      clearcoat: 0.45,
-      clearcoatRoughness: 0.24,
+      roughness: 1.0,
+      roughnessMap: hullRoughnessTex,
+      bumpMap: hullBumpTex,
+      bumpScale: 0.0085,
+      clearcoat: 0.48,
+      clearcoatRoughness: 0.22,
       envMap: envTex,
-      envMapIntensity: 1.85,
+      envMapIntensity: 2.0,
     })
     applyProbeFresnelRim(busMat, [1.0, 0.86, 0.56], 0.58)
 
     const trimMat = new THREE.MeshStandardMaterial({
       color: '#46546E',
-      metalness: 0.86,
-      roughness: 0.26,
+      metalness: 0.88,
+      roughness: 1.0,
+      roughnessMap: hullRoughnessTex,
+      bumpMap: hullBumpTex,
+      bumpScale: 0.004,
       envMap: envTex,
-      envMapIntensity: 1.9,
+      envMapIntensity: 1.95,
     })
     applyProbeFresnelRim(trimMat, [0.95, 0.88, 0.72], 0.48)
 
     const dishMat = new THREE.MeshPhysicalMaterial({
-      color: '#4B5770',
-      metalness: 0.82,
-      roughness: 0.22,
-      clearcoat: 0.65,
+      color: '#3A4252',
+      metalness: 0.86,
+      roughness: 1.0,
+      roughnessMap: dishRoughnessTex,
+      normalMap: dishNormalTex,
+      normalScale: new THREE.Vector2(0.85, 0.85),
+      clearcoat: 0.58,
       clearcoatRoughness: 0.18,
       envMap: envTex,
-      envMapIntensity: 2.15,
+      envMapIntensity: 2.25,
       side: THREE.DoubleSide,
     })
-    applyProbeFresnelRim(dishMat, [1.0, 0.89, 0.62], 0.65)
+    applyProbeFresnelRim(dishMat, [1.0, 0.89, 0.62], 0.68)
 
     const starWindowMat = new THREE.MeshPhysicalMaterial({
       color: '#070A12',
@@ -546,13 +823,13 @@ export default function ProbeJP01({
     })
 
     const foilMat = new THREE.MeshStandardMaterial({
-      color: '#D4AC4E',
-      metalness: 0.92,
-      roughness: 0.26,
-      bumpMap: foilBumpTex,
-      bumpScale: 0.008,
+      color: '#C9A24A',
+      metalness: 0.95,
+      roughness: 0.22,
+      normalMap: foilNormalTex,
+      normalScale: new THREE.Vector2(1.45, 1.45),
       envMap: envTex,
-      envMapIntensity: 1.6,
+      envMapIntensity: 2.1,
     })
 
     const rtgBodyMat = new THREE.MeshStandardMaterial({
@@ -599,7 +876,11 @@ export default function ProbeJP01({
       spineGeo,
       radiatorGeo,
       jp01Tex,
-      foilBumpTex,
+      hullBumpTex,
+      hullRoughnessTex,
+      foilNormalTex,
+      dishNormalTex,
+      dishRoughnessTex,
       recordBumpTex,
       rawEquirect,
       pmremGen,
@@ -671,7 +952,11 @@ export default function ProbeJP01({
       assets.spineGeo.dispose()
       assets.radiatorGeo.dispose()
       assets.jp01Tex.dispose()
-      assets.foilBumpTex.dispose()
+      assets.hullBumpTex.dispose()
+      assets.hullRoughnessTex.dispose()
+      assets.foilNormalTex.dispose()
+      assets.dishNormalTex.dispose()
+      assets.dishRoughnessTex.dispose()
       assets.recordBumpTex.dispose()
       assets.rawEquirect.dispose()
       assets.envRT.dispose()
@@ -877,7 +1162,11 @@ export default function ProbeJP01({
     syncPlumeMat(plumeOuterMatRef.current)
 
     if (plumeLightRef.current) {
-      plumeLightRef.current.intensity = throttle * 1.5 + ignFlash * 3.2
+      // Sync #88C0FF engine bounce light directly to the shock-diamond shader pulse so it washes
+      // the rear radiator fin, thruster quads, and bus underside dynamically
+      const shockPulseWave = 0.80 + 0.20 * Math.sin(clocks.plumeElapsed * 16.0)
+      const diamondPulse = Math.pow(Math.max(0, Math.cos(clocks.plumeElapsed * 3.5)), 5.0) * 0.65
+      plumeLightRef.current.intensity = throttle * (2.65 * shockPulseWave + diamondPulse * 1.45) + ignFlash * 4.8
     }
 
     if (shockRingMeshRef.current && shockRingMatRef.current) {
@@ -892,7 +1181,7 @@ export default function ProbeJP01({
     }
 
     if (streakMeshRef.current && streakMatRef.current) {
-      const streakInt = throttle * 0.44 + ignFlash * 0.92
+      const streakInt = throttle * 0.72 + ignFlash * 1.15
       streakMeshRef.current.visible = streakInt > 0.015
       streakMatRef.current.uniforms.uIntensity.value = streakInt
       streakMeshRef.current.quaternion.copy(state.camera.quaternion)
@@ -900,8 +1189,8 @@ export default function ProbeJP01({
         rootGroupRef.current.getWorldQuaternion(SCRATCH_QUAT).invert()
         streakMeshRef.current.quaternion.premultiply(SCRATCH_QUAT)
       }
-      const wScale = 0.55 + throttle * 0.45 + ignFlash * 0.85
-      streakMeshRef.current.scale.set(wScale, 1 + ignFlash * 0.6, 1)
+      const wScale = 0.68 + throttle * 0.52 + ignFlash * 0.95
+      streakMeshRef.current.scale.set(wScale, 1 + ignFlash * 0.55, 1)
     }
 
     // Golden Record crescent glint + horizontal pale-blue anamorphic streak at closest pass
@@ -1011,6 +1300,13 @@ export default function ProbeJP01({
             {/* Gunmetal structural seam collar at bus mid-frame */}
             <mesh material={assets.trimMat} position={[0, -0.04, 0]} rotation={[0, Math.PI / 8, 0]}>
               <cylinderGeometry args={[0.077, 0.075, 0.022, 8, 1]} />
+            </mesh>
+            {/* Crinkled Kapton gold thermal foil blankets wrapped cleanly on aft & mid bus panels */}
+            <mesh material={assets.foilMat} position={[0, -0.155, 0]} rotation={[0, Math.PI / 8, 0]}>
+              <cylinderGeometry args={[0.0725, 0.0660, 0.125, 8, 1]} />
+            </mesh>
+            <mesh material={assets.foilMat} position={[0, 0.042, 0]} rotation={[0, Math.PI / 8, 0]}>
+              <cylinderGeometry args={[0.0802, 0.0772, 0.058, 8, 1]} />
             </mesh>
           </group>
         </group>
@@ -1239,9 +1535,9 @@ export default function ProbeJP01({
               <cylinderGeometry args={[0.0026, 0.0026, 0.022, 8]} />
             </mesh>
           ))}
-          {/* Closest-approach bright flash + short horizontal pale-blue anamorphic streak */}
+          {/* Closest-approach bright flash + wide horizontal #9FD0FF anamorphic lens streak */}
           <mesh ref={recordGlintMeshRef} position={[0.008, 0, 0]} visible={false}>
-            <planeGeometry args={[0.72, 0.068]} />
+            <planeGeometry args={[1.15, 0.072]} />
             <shaderMaterial
               ref={recordGlintMatRef}
               vertexShader={sharedQuadVertexShader}
@@ -1322,15 +1618,17 @@ export default function ProbeJP01({
                   toneMapped={false}
                 />
               </mesh>
-              <pointLight
-                ref={plumeLightRef}
-                color="#CFE6FF"
-                intensity={0.55}
-                distance={7}
-                decay={1.5}
-                position={[0, 0, -0.08]}
-              />
             </group>
+
+            {/* Fixed dynamic #88C0FF engine bounce light behind bell washing fin, quads & bus underside */}
+            <pointLight
+              ref={plumeLightRef}
+              color="#88C0FF"
+              intensity={0.55}
+              distance={3.8}
+              decay={1.6}
+              position={[0, 0, -0.11]}
+            />
 
             <mesh ref={shockRingMeshRef} position={[0, 0, -0.036]} visible={false}>
               <planeGeometry args={[1, 1]} />
@@ -1347,8 +1645,9 @@ export default function ProbeJP01({
               />
             </mesh>
 
-            <mesh ref={streakMeshRef} position={[0, 0, -0.042]} visible={false}>
-              <planeGeometry args={[0.64, 0.044]} />
+            {/* Wide horizontal #9FD0FF anamorphic thruster lens flare */}
+            <mesh ref={streakMeshRef} position={[0, 0, -0.048]} visible={false}>
+              <planeGeometry args={[1.85, 0.065]} />
               <shaderMaterial
                 ref={streakMatRef}
                 vertexShader={sharedQuadVertexShader}
