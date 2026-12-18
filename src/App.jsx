@@ -23,6 +23,7 @@ import BlackHole from './components/act5/BlackHole'
 import BlackHoleForeshadow from './components/act5/BlackHoleForeshadow'
 import DepartureEdgeHaze from './components/act5/DepartureEdgeHaze'
 import DepartureForegroundDust from './components/act5/DepartureForegroundDust'
+import DepartureLandmarks from './components/act5/DepartureLandmarks'
 import DepartureStarfield from './components/act5/DepartureStarfield'
 import DepartureSystem from './components/act5/DepartureSystem'
 import DistantRepoGalaxy from './components/act5/DistantRepoGalaxy'
@@ -280,6 +281,7 @@ export default function App() {
             <BlackHole />
             <DepartureEdgeHaze />
             <DepartureStarfield />
+            <DepartureLandmarks />
             <DepartureForegroundDust />
             <DepartureSystem />
           </>
