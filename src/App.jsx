@@ -8,10 +8,8 @@ import {
   LensDistortion,
   Noise,
   SMAA,
-  ToneMapping,
   Vignette,
 } from '@react-three/postprocessing'
-import { ToneMappingMode } from 'postprocessing'
 import * as THREE from 'three'
 import Act1Scene from './components/act1/Act1Scene'
 import Act2Scene from './components/act2/Act2Scene'
@@ -25,6 +23,7 @@ import BlackHole from './components/act5/BlackHole'
 import BlackHoleForeshadow from './components/act5/BlackHoleForeshadow'
 import DepartureEdgeHaze from './components/act5/DepartureEdgeHaze'
 import DepartureForegroundDust from './components/act5/DepartureForegroundDust'
+import DepartureGradeEffect from './components/act5/DepartureGradeEffect'
 import DepartureLandmarks from './components/act5/DepartureLandmarks'
 import DepartureStarfield from './components/act5/DepartureStarfield'
 import DepartureWormhole from './components/act5/DepartureWormhole'
@@ -124,6 +123,15 @@ function PostEffects() {
     const holdSq = hold * hold
 
     const dep = activeAct === 5 ? departureProgressRef.current : 0
+    const isDeparture = activeAct === 5 && dep > 0.01
+    // Smooth Departure grading gate: strictly 0.0 on Stops 0-5 & Contact Rest, 1.0 during Departure
+    const gradeWeight = activeAct === 5 ? THREE.MathUtils.smoothstep(dep, 0.01, 0.12) : 0
+    const silenceFade =
+      activeAct === 5 && dep >= 0.79
+        ? 1 - THREE.MathUtils.smoothstep(dep, 0.79, 0.88)
+        : 1
+    const depEffectWeight = gradeWeight * silenceFade
+
     const releaseCa =
       activeAct === 5 && dep >= 0.39
         ? THREE.MathUtils.smoothstep(dep, 0.39, 0.52) * 0.0014 * (1 - THREE.MathUtils.smoothstep(dep, 0.752, 0.765))
@@ -145,17 +153,24 @@ function PostEffects() {
         ? Math.sin(THREE.MathUtils.clamp((dep - 0.745) / 0.021, 0, 1) * Math.PI) * 0.20
         : 0
     const isLookBack = activeAct === 5 && dep >= 0.52 && dep < 0.59
-    const silenceFade =
-      activeAct === 5 && dep >= 0.79
-        ? 1 - THREE.MathUtils.smoothstep(dep, 0.79, 0.88)
-        : 1
 
+    // Gate Bloom strictly: exact original Stops 0-5 defaults when dep <= 0.01,
+    // smoothly blending to cinema threshold (0.90) & dynamic boost during Departure
     if (bloomRef.current) {
-      const baseBloom = isMobile ? 0.68 : 0.75
-      bloomRef.current.intensity = Math.min(
+      const origIntensity = isMobile ? 0.72 : 0.9
+      const depBaseIntensity = isMobile ? 0.68 : 0.75
+      const blendedBase = THREE.MathUtils.lerp(origIntensity, depBaseIntensity, gradeWeight)
+      const depIntensity = Math.min(
         0.95,
-        (baseBloom + slingshotBloomBoost + exitBloomBoost) * (0.35 + 0.65 * silenceFade),
+        (blendedBase + slingshotBloomBoost + exitBloomBoost) * (isDeparture ? 0.35 + 0.65 * silenceFade : 1.0),
       )
+      bloomRef.current.intensity = activeAct === 5 ? depIntensity : origIntensity
+
+      const lm = bloomRef.current.luminanceMaterial?.uniforms
+      if (lm) {
+        lm.threshold.value = activeAct === 5 ? THREE.MathUtils.lerp(0.72, 0.90, gradeWeight) : 0.72
+        lm.smoothing.value = activeAct === 5 ? THREE.MathUtils.lerp(0.22, 0.20, gradeWeight) : 0.22
+      }
     }
 
     // Transition scene background cleanly to pure #000000 right on wormhole exit (0.752 -> 0.762)
@@ -169,23 +184,17 @@ function PostEffects() {
       state.scene.background.lerpColors(BG_SPACE_COLOR, BG_PURE_BLACK, voidT)
     }
 
-    const baseNoise =
-      reducedMotion
-        ? 0.012
-        : isLookBack
-          ? 0.028
-          : activeAct === 5 && dep >= 0.39
-            ? 0.026
-            : 0.025
-    const targetNoise = baseNoise * silenceFade
+    // Departure Noise: strictly 0 on Stops 0-5 (dep <= 0.01) and at Ending (dep >= 0.88)
+    const targetNoise = activeAct === 5
+      ? (reducedMotion ? 0.012 : isLookBack ? 0.028 : 0.025) * depEffectWeight
+      : 0.025
 
     if (chromaticRef.current && !isMobile && !reducedMotion) {
-      // Edge chromatic aberration stays strictly 0 at Contact Rest (dep <= 0.12) and Final Ending (dep >= 0.88)
-      const restRamp = activeAct === 5 ? THREE.MathUtils.smoothstep(dep, 0.12, 0.25) : 1
+      // Strictly (0, 0) on Stops 0-5 & Contact Rest (dep <= 0.01) and Ending (dep >= 0.88)
       const ca = isLookBack
         ? 0.0004
         : activeAct === 5
-          ? (0.0003 * restRamp * silenceFade) + releaseCa + wormholeCa
+          ? (0.0003 * depEffectWeight) + releaseCa + wormholeCa
           : holdSq * 0.0085
       chromaticRef.current.offset.set(ca, ca)
     }
@@ -195,16 +204,21 @@ function PostEffects() {
     }
 
     if (vignetteRef.current) {
-      if (reducedMotion) {
-        vignetteRef.current.offset = 0.45
-        vignetteRef.current.darkness = 0.32 * silenceFade
-      } else if (isLookBack) {
-        vignetteRef.current.offset = 0.46
-        vignetteRef.current.darkness = 0.28
-      } else if (activeAct === 5 && dep >= 0.39) {
-        const vigT = THREE.MathUtils.smoothstep(dep, 0.39, 0.52)
-        vignetteRef.current.offset = 0.45 - vigT * 0.06
-        vignetteRef.current.darkness = (0.32 + vigT * 0.08) * silenceFade
+      if (activeAct === 5) {
+        if (reducedMotion) {
+          vignetteRef.current.offset = 0.45
+          vignetteRef.current.darkness = 0.32 * depEffectWeight
+        } else if (isLookBack) {
+          vignetteRef.current.offset = 0.46
+          vignetteRef.current.darkness = 0.28
+        } else if (dep >= 0.39) {
+          const vigT = THREE.MathUtils.smoothstep(dep, 0.39, 0.52)
+          vignetteRef.current.offset = 0.45 - vigT * 0.06
+          vignetteRef.current.darkness = (0.32 + vigT * 0.08) * depEffectWeight
+        } else {
+          vignetteRef.current.offset = 0.45
+          vignetteRef.current.darkness = 0.32 * depEffectWeight
+        }
       } else {
         vignetteRef.current.offset = Math.max(0.06, 0.45 - hold * 0.34)
         vignetteRef.current.darkness = Math.min(0.96, 0.32 + hold * 0.60)
@@ -223,9 +237,9 @@ function PostEffects() {
       <Bloom
         ref={bloomRef}
         mipmapBlur
-        luminanceThreshold={0.9}
-        luminanceSmoothing={0.20}
-        intensity={isMobile ? 0.68 : 0.75}
+        luminanceThreshold={0.72}
+        luminanceSmoothing={0.22}
+        intensity={isMobile ? 0.72 : 0.9}
         radius={isMobile ? 0.32 : 0.38}
         levels={isMobile ? 4 : 8}
         resolutionScale={isMobile ? 0.5 : 1}
@@ -245,9 +259,9 @@ function PostEffects() {
         />
       )}
       {isMobile ? <FXAA /> : <SMAA />}
-      <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
-      <Noise ref={noiseRef} opacity={0.025} premultiply />
-      <Vignette ref={vignetteRef} offset={0.45} darkness={0.32} />
+      <DepartureGradeEffect />
+      <Noise ref={noiseRef} opacity={0} premultiply />
+      <Vignette ref={vignetteRef} offset={0.45} darkness={0} />
     </EffectComposer>
   )
 }
@@ -273,12 +287,7 @@ export default function App() {
     >
       <Canvas
         dpr={[1, 1.5]}
-        gl={{
-          antialias: true,
-          powerPreference: 'high-performance',
-          toneMapping: THREE.ACESFilmicToneMapping,
-          toneMappingExposure: 1.08,
-        }}
+        gl={{ antialias: true, powerPreference: 'high-performance' }}
         camera={{ position: [0, 0, 6], fov: 45 }}
         onPointerMissed={() => {
           const state = usePortfolioStore.getState()
