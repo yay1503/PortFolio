@@ -115,27 +115,40 @@ export default function DepartureEndingOverlay() {
   }, [])
 
   const handleCopyEmail = async () => {
+    let didCopy = false
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(contact.email)
-      } else {
+        didCopy = true
+      }
+    } catch {
+      didCopy = false
+    }
+
+    if (!didCopy) {
+      try {
         const tmp = document.createElement('textarea')
         tmp.value = contact.email
         tmp.setAttribute('readonly', '')
-        tmp.style.position = 'absolute'
+        tmp.style.position = 'fixed'
         tmp.style.left = '-9999px'
         document.body.appendChild(tmp)
         tmp.select()
-        document.execCommand('copy')
+        didCopy = document.execCommand('copy')
         document.body.removeChild(tmp)
+      } catch {
+        didCopy = false
       }
+    }
+
+    if (didCopy) {
       setCopied(true)
       spaceAudio.playChime(784, 0.3)
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
       copyTimerRef.current = setTimeout(() => {
         setCopied(false)
       }, 2500)
-    } catch {
+    } else {
       window.location.href = `mailto:${contact.email}`
     }
   }
@@ -185,17 +198,18 @@ export default function DepartureEndingOverlay() {
       {pingActive && !reducedMotion && (
         <div
           aria-hidden="true"
-          className="pointer-events-none fixed left-1/2 top-1/2 h-[72vmax] w-[72vmax] rounded-full border border-[#CFE6FF]/35"
+          data-testid="departure-ping-ring"
+          className="pointer-events-none fixed left-1/2 top-1/2 h-[78vmax] w-[78vmax] rounded-full border border-[#CFE6FF]/40"
           style={{
             animation: 'sonarPing8s 8s cubic-bezier(0.18, 0.7, 0.35, 1) infinite',
           }}
         />
       )}
 
-      {/* Centered typewriter heading & quiet final contact channels */}
-      <div className="relative z-10 flex max-w-xl flex-col items-center text-center">
+      {/* Centered 1.5x scaled typewriter heading & generous contact channels */}
+      <div className="relative z-10 flex max-w-3xl flex-col items-center text-center">
         <h2
-          className="font-mono text-base font-medium uppercase tracking-[0.28em] text-[#E6EEF8] sm:text-xl"
+          className="font-mono text-2xl font-medium uppercase tracking-[0.28em] text-[#E6EEF8] sm:text-[30px]"
           style={{
             animation: flickering ? 'transmissionFlicker 260ms linear 1' : undefined,
           }}
@@ -204,32 +218,32 @@ export default function DepartureEndingOverlay() {
           {!isTypingDone && (
             <span
               aria-hidden="true"
-              className="ml-1 inline-block h-[1.05em] w-[0.55em] translate-y-[0.14em] bg-[#CFE6FF]/75"
+              className="ml-1.5 inline-block h-[1.05em] w-[0.55em] translate-y-[0.14em] bg-[#CFE6FF]/75"
             />
           )}
         </h2>
 
         <div
-          className={`mt-9 flex flex-col items-center gap-4 transition-all duration-700 ease-out ${
+          className={`mt-12 flex flex-col items-center gap-5 transition-all duration-700 ease-out ${
             linksVisible ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0'
           }`}
         >
           {/* Email + Copy ("Signal copied") */}
           <div
-            className={`flex flex-wrap items-center justify-center gap-3 rounded-full border border-[#FFB347]/30 bg-[#050811]/85 px-5 py-2 backdrop-blur-md ${
+            className={`flex flex-wrap items-center justify-center gap-4 sm:gap-5 rounded-full border border-[#FFB347]/35 bg-[#050811]/85 px-7 py-3.5 backdrop-blur-md ${
               linksVisible ? 'pointer-events-auto' : 'pointer-events-none'
             }`}
           >
             <a
               href={`mailto:${contact.email}`}
-              className="font-mono text-xs tracking-[0.04em] text-slate-100 transition-colors hover:text-[#FFB347] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFB347] sm:text-sm"
+              className="font-mono text-base tracking-[0.04em] text-slate-100 transition-colors hover:text-[#FFB347] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFB347] sm:text-xl"
             >
               {contact.email}
             </a>
             <button
               type="button"
               onClick={handleCopyEmail}
-              className="cursor-pointer rounded-full border border-[#FFB347]/40 bg-[#FFB347]/10 px-3 py-1 font-mono text-[10px] uppercase tracking-[0.18em] text-[#FFD98A] transition-colors duration-200 hover:bg-[#FFB347]/20 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFB347]"
+              className="cursor-pointer rounded-full border border-[#FFB347]/45 bg-[#FFB347]/12 px-5 py-2 font-mono text-xs uppercase tracking-[0.18em] text-[#FFD98A] transition-colors duration-200 hover:bg-[#FFB347]/22 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFB347] sm:text-[13px]"
             >
               {copied ? 'Signal copied' : 'Copy'}
             </button>
@@ -237,7 +251,7 @@ export default function DepartureEndingOverlay() {
 
           {/* GitHub + Replay */}
           <div
-            className={`flex flex-wrap items-center justify-center gap-3 ${
+            className={`flex flex-wrap items-center justify-center gap-4 ${
               linksVisible ? 'pointer-events-auto' : 'pointer-events-none'
             }`}
           >
@@ -245,11 +259,11 @@ export default function DepartureEndingOverlay() {
               href={contact.github}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 rounded-full border border-[#7B61FF]/40 bg-[#050811]/80 px-4 py-1.5 font-mono text-xs tracking-[0.04em] text-[#DDE6F5] backdrop-blur-md transition-colors duration-200 hover:border-[#7B61FF]/75 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#7B61FF]"
+              className="inline-flex items-center gap-3 rounded-full border border-[#7B61FF]/45 bg-[#050811]/80 px-6 py-2.5 font-mono text-sm tracking-[0.04em] text-[#DDE6F5] backdrop-blur-md transition-colors duration-200 hover:border-[#7B61FF]/80 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#7B61FF] sm:text-base"
             >
               <svg
-                width="14"
-                height="14"
+                width="19"
+                height="19"
                 viewBox="0 0 24 24"
                 fill="none"
                 stroke="currentColor"
@@ -271,7 +285,7 @@ export default function DepartureEndingOverlay() {
                 spaceAudio.playChime(587, 0.35)
                 replayDeparture()
               }}
-              className="cursor-pointer rounded-full border border-slate-400/25 bg-[#050811]/80 px-4 py-1.5 font-mono text-[11px] uppercase tracking-[0.2em] text-slate-300/90 backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8]/60 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
+              className="cursor-pointer rounded-full border border-slate-400/30 bg-[#050811]/80 px-6 py-2.5 font-mono text-sm uppercase tracking-[0.2em] text-slate-200/90 backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8]/65 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] sm:text-[15px]"
             >
               Replay ↺
             </button>

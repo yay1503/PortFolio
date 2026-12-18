@@ -70,25 +70,25 @@ function formatDistanceFromHome(dep) {
 }
 
 function getSignalBarsState(dep, timeMs) {
-  if (dep <= 0.785) {
+  if (dep <= 0.775) {
     return { bars: 3, lost: false, flickerAlpha: [1, 1, 1] }
   }
-  if (dep >= 0.87) {
-    return { bars: 0, lost: true, flickerAlpha: [0.16, 0.16, 0.16] }
+  if (dep >= 0.822) {
+    return { bars: 0, lost: true, flickerAlpha: [0.12, 0.12, 0.12] }
   }
 
-  // Subtle deterministic + time radio dropout flicker during Phase 8 (0.79 -> 0.87)
-  const pulse = Math.sin(timeMs * 0.024 + dep * 95) * 0.5 + 0.5
-  if (dep < 0.815) {
-    const b3 = pulse > 0.42 ? 0.75 : 0.18
+  // Radio dropout flicker stepping cleanly down 3 -> 2 -> 1 -> 0 ahead of the 0.822 SIGNAL LOST lock
+  const pulse = Math.sin(timeMs * 0.026 + dep * 110) * 0.5 + 0.5
+  if (dep < 0.794) {
+    const b3 = pulse > 0.42 ? 0.72 : 0.14
     return { bars: 2, lost: false, flickerAlpha: [1, 1, b3] }
   }
-  if (dep < 0.845) {
-    const b2 = pulse > 0.52 ? 0.68 : 0.16
-    return { bars: 1, lost: false, flickerAlpha: [1, b2, 0.16] }
+  if (dep < 0.810) {
+    const b2 = pulse > 0.52 ? 0.65 : 0.14
+    return { bars: 1, lost: false, flickerAlpha: [1, b2, 0.14] }
   }
-  const b1 = pulse > 0.58 ? 0.7 : 0.16
-  return { bars: b1 > 0.3 ? 1 : 0, lost: false, flickerAlpha: [b1, 0.16, 0.16] }
+  const b1 = pulse > 0.58 ? 0.62 : 0.14
+  return { bars: b1 > 0.3 ? 1 : 0, lost: false, flickerAlpha: [b1, 0.12, 0.12] }
 }
 
 function CornerBrackets() {
@@ -200,7 +200,7 @@ export default function DepartureHUD() {
         if (signalTextRef.current) {
           signalTextRef.current.textContent = sig.lost ? 'SIGNAL LOST' : 'SIGNAL'
           signalTextRef.current.style.color = sig.lost
-            ? 'rgba(255, 179, 71, 0.78)'
+            ? 'rgba(255, 179, 71, 0.94)'
             : 'rgba(232, 228, 220, 0.60)'
         }
         if (bar1Ref.current) bar1Ref.current.style.opacity = sig.flickerAlpha[0].toFixed(2)
@@ -322,13 +322,13 @@ export default function DepartureHUD() {
         <div
           ref={topRightBoxRef}
           data-testid="departure-telemetry-right"
-          className="relative flex items-center gap-3 px-3.5 py-2.5 font-mono text-[10px] tracking-[0.22em] text-[#E8E4DC]/60"
+          className="relative flex items-center gap-3.5 px-4 py-2.5 font-mono text-[11px] tracking-[0.22em] text-[#E8E4DC]/60"
         >
           <CornerBrackets />
           <span
             ref={signalTextRef}
             data-testid="departure-signal-status"
-            className="uppercase"
+            className="whitespace-nowrap uppercase transition-colors duration-150"
           >
             SIGNAL
           </span>

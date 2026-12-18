@@ -42,14 +42,14 @@ const edgeHazeFragmentShader = /* glsl */ `
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
   }
 
-  float fbm4(vec2 p) {
+  float fbm3(vec2 p) {
     float val = 0.0;
-    float amp = 0.5;
+    float amp = 0.55;
     mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
       val += amp * noise2D(p);
-      p = rot * p * 2.07 + vec2(3.1, 1.7);
-      amp *= 0.5;
+      p = rot * p * 1.92 + vec2(2.7, 1.4);
+      amp *= 0.52;
     }
     return val;
   }
@@ -58,26 +58,28 @@ const edgeHazeFragmentShader = /* glsl */ `
     if (uOpacity <= 0.002) discard;
 
     vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
-    vec2 drift = vec2(uTime * 0.012, -uTime * 0.008);
+    vec2 drift = vec2(uTime * 0.005, -uTime * 0.0035);
 
-    // Multi-scale mottled cosmic microwave background noise
-    float nCoarse = fbm4(p * 2.8 + drift);
-    float nFine = fbm4(p * 8.5 - drift * 1.4 + vec2(nCoarse * 1.2));
-    float mottling = clamp(nCoarse * 0.62 + nFine * 0.38, 0.0, 1.0);
-    float patches = smoothstep(0.24, 0.82, mottling);
+    // Soft, large-scale 2-3 octave low-frequency cosmic microwave background undulations
+    float nLarge = fbm3(p * 1.18 + drift);
+    float nBroad = noise2D(p * 2.05 - drift * 0.7 + vec2(nLarge * 0.45));
+    float mottling = clamp(nLarge * 0.72 + nBroad * 0.28, 0.0, 1.0);
 
-    // Deep-red CMB palette (#1A0603 base haze with subtle warmer hotspots and cold pockets)
-    vec3 colCold = vec3(0.024, 0.005, 0.003);
-    vec3 colBase = vec3(0.102, 0.024, 0.012); // #1A0603
-    vec3 colHot = vec3(0.185, 0.042, 0.020);
+    // Strict brightness cap in linear RGB: dark void #090201 -> peak #2A0A06, brightest ~10% crests to #4A1A0C
+    vec3 colDeep = vec3(0.0025, 0.0004, 0.0002);
+    vec3 colPeak = vec3(0.0230, 0.0030, 0.0018);   // #2A0A06 linear equivalent
+    vec3 colCrest = vec3(0.0680, 0.0103, 0.0036);  // #4A1A0C linear equivalent
 
-    vec3 col = mix(colCold, colBase, smoothstep(0.12, 0.65, patches));
-    col = mix(col, colHot, smoothstep(0.62, 0.96, patches));
+    float bodyMask = smoothstep(0.24, 0.78, mottling);
+    float crestMask = smoothstep(0.82, 0.96, mottling);
 
-    float vignette = 1.0 - smoothstep(0.45, 1.35, length(p));
-    float alpha = clamp(uOpacity * mix(0.68, 1.0, patches) * mix(0.65, 1.0, vignette), 0.0, 1.0);
+    vec3 col = mix(colDeep, colPeak, bodyMask);
+    col = mix(col, colCrest, crestMask);
 
-    gl_FragColor = vec4(col * uOpacity, alpha);
+    float vignette = 1.0 - smoothstep(0.32, 1.18, length(p));
+    float alpha = clamp(uOpacity * mix(0.25, 0.92, bodyMask) * mix(0.35, 1.0, vignette), 0.0, 1.0);
+
+    gl_FragColor = vec4(col, alpha);
   }
 `
 
@@ -107,11 +109,11 @@ export default function DepartureEdgeHaze() {
     const act = usePortfolioStore.getState().act
     const dep = act === 5 ? departureProgressRef.current : 0
 
-    // Swell in 0.73 -> 0.765, fade completely to #000000 by 0.80
-    const swell = smoothstep(0.73, 0.765, dep)
-    const fadeOut = 1.0 - smoothstep(0.765, 0.80, dep)
+    // Cross-fade gently in over 0.71 -> 0.75 while final far stars fade out, hold softly 0.75 -> 0.78, fade to #000000 by 0.80
+    const swell = smoothstep(0.71, 0.75, dep)
+    const fadeOut = 1.0 - smoothstep(0.775, 0.80, dep)
     const opacity =
-      act === 5 && !getPrefersReducedMotion() && dep >= 0.73 && dep <= 0.80
+      act === 5 && !getPrefersReducedMotion() && dep >= 0.71 && dep <= 0.80
         ? swell * fadeOut
         : 0.0
 

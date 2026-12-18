@@ -442,7 +442,7 @@ export default function DepartureStarfield() {
     const act = usePortfolioStore.getState().act
     const dep = act === 5 ? departureProgressRef.current : 0
     const isRearCam = dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
-    const active = act === 5 && !getPrefersReducedMotion() && dep >= DEPARTURE_PHASE4_START - 0.005 && dep <= 0.735
+    const active = act === 5 && !getPrefersReducedMotion() && dep >= DEPARTURE_PHASE4_START - 0.005 && dep <= 0.755
 
     if (groupRef.current) {
       groupRef.current.visible = active
@@ -450,12 +450,12 @@ export default function DepartureStarfield() {
     if (!active) return
 
     // Crossfade smoothly during Release (0.39 -> 0.50); fade cleanly out during Thinning in strict order:
-    // Near gone by 0.62 | Mid gone by 0.68 | Far + galaxies gone by 0.73
+    // Near gone by 0.62 | Mid gone by 0.68 | Far + galaxies cross-fade into CMB haze cleanly across 0.71 -> 0.75
     const fadeIn = smoothstep(DEPARTURE_PHASE4_START, 0.50, dep)
     const rearCamCalm = isRearCam ? 0.35 : 1.0
     const fadeNear = fadeIn * rearCamCalm * (1.0 - smoothstep(0.54, 0.62, dep))
     const fadeMid = fadeIn * rearCamCalm * (1.0 - smoothstep(0.59, 0.68, dep))
-    const fadeFar = fadeIn * (isRearCam ? 0.55 : 1.0) * (1.0 - smoothstep(0.64, 0.73, dep))
+    const fadeFar = fadeIn * (isRearCam ? 0.55 : 1.0) * (1.0 - smoothstep(0.65, 0.75, dep))
 
     const speed = isRearCam
       ? 0.0
