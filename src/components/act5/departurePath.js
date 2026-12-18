@@ -133,7 +133,7 @@ export function sampleDepartureProbePose(curve, lut, dep, elapsedSec, outPos, ou
     outPos.addScaledVector(outTan, baseAdvance)
     if (dep > 0.74) {
       const deepPull = Math.pow((dep - 0.74) / 0.14, 1.55) * 240.0
-      outPos.addScaledVector(PHASE8_RECEDE_DIR, deepPull)
+      outPos.addScaledVector(outTan, deepPull)
     }
   }
 

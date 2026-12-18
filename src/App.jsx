@@ -8,8 +8,10 @@ import {
   LensDistortion,
   Noise,
   SMAA,
+  ToneMapping,
   Vignette,
 } from '@react-three/postprocessing'
+import { ToneMappingMode } from 'postprocessing'
 import * as THREE from 'three'
 import Act1Scene from './components/act1/Act1Scene'
 import Act2Scene from './components/act2/Act2Scene'
@@ -66,6 +68,7 @@ function PostEffects() {
   const isMobile = size.width < 768
   const reducedMotion = usePrefersReducedMotion()
   const chromaticRef = useRef(null)
+  const bloomRef = useRef(null)
   const noiseRef = useRef(null)
   const vignetteRef = useRef(null)
   const lensRef = useRef(null)
@@ -132,11 +135,28 @@ function PostEffects() {
           (1 - THREE.MathUtils.smoothstep(dep, 0.752, 0.762)) *
           0.0016
         : 0
+    // Dynamic selective Bloom boost (+0.20) during Slingshot ignition & Wormhole exit flash
+    const slingshotBloomBoost =
+      activeAct === 5 && !reducedMotion && dep >= 0.335 && dep <= 0.415
+        ? Math.sin(THREE.MathUtils.clamp((dep - 0.335) / 0.08, 0, 1) * Math.PI) * 0.20
+        : 0
+    const exitBloomBoost =
+      activeAct === 5 && !reducedMotion && dep >= 0.745 && dep <= 0.766
+        ? Math.sin(THREE.MathUtils.clamp((dep - 0.745) / 0.021, 0, 1) * Math.PI) * 0.20
+        : 0
     const isLookBack = activeAct === 5 && dep >= 0.52 && dep < 0.59
     const silenceFade =
       activeAct === 5 && dep >= 0.79
         ? 1 - THREE.MathUtils.smoothstep(dep, 0.79, 0.88)
         : 1
+
+    if (bloomRef.current) {
+      const baseBloom = isMobile ? 0.68 : 0.75
+      bloomRef.current.intensity = Math.min(
+        0.95,
+        (baseBloom + slingshotBloomBoost + exitBloomBoost) * (0.35 + 0.65 * silenceFade),
+      )
+    }
 
     // Transition scene background cleanly to pure #000000 right on wormhole exit (0.752 -> 0.762)
     if (state.scene.background instanceof THREE.Color) {
@@ -160,11 +180,13 @@ function PostEffects() {
     const targetNoise = baseNoise * silenceFade
 
     if (chromaticRef.current && !isMobile && !reducedMotion) {
+      // Edge chromatic aberration stays strictly 0 at Contact Rest (dep <= 0.12) and Final Ending (dep >= 0.88)
+      const restRamp = activeAct === 5 ? THREE.MathUtils.smoothstep(dep, 0.12, 0.25) : 1
       const ca = isLookBack
-        ? 0.0005
-        : activeAct === 5 && dep >= 0.39
-          ? 0.0003 * silenceFade + releaseCa + wormholeCa
-          : 0.0003 + holdSq * 0.0085
+        ? 0.0004
+        : activeAct === 5
+          ? (0.0003 * restRamp * silenceFade) + releaseCa + wormholeCa
+          : holdSq * 0.0085
       chromaticRef.current.offset.set(ca, ca)
     }
 
@@ -199,10 +221,11 @@ function PostEffects() {
     <EffectComposer multisampling={0} resolutionScale={isMobile ? 0.5 : 1}>
       <GravitationalLensing />
       <Bloom
+        ref={bloomRef}
         mipmapBlur
-        luminanceThreshold={0.72}
-        luminanceSmoothing={0.22}
-        intensity={isMobile ? 0.72 : 0.9}
+        luminanceThreshold={0.9}
+        luminanceSmoothing={0.20}
+        intensity={isMobile ? 0.68 : 0.75}
         radius={isMobile ? 0.32 : 0.38}
         levels={isMobile ? 4 : 8}
         resolutionScale={isMobile ? 0.5 : 1}
@@ -218,10 +241,11 @@ function PostEffects() {
           ref={chromaticRef}
           radialModulation
           modulationOffset={0.18}
-          offset={[0.0003, 0.0003]}
+          offset={[0.0, 0.0]}
         />
       )}
       {isMobile ? <FXAA /> : <SMAA />}
+      <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
       <Noise ref={noiseRef} opacity={0.025} premultiply />
       <Vignette ref={vignetteRef} offset={0.45} darkness={0.32} />
     </EffectComposer>
@@ -249,7 +273,12 @@ export default function App() {
     >
       <Canvas
         dpr={[1, 1.5]}
-        gl={{ antialias: true, powerPreference: 'high-performance' }}
+        gl={{
+          antialias: true,
+          powerPreference: 'high-performance',
+          toneMapping: THREE.ACESFilmicToneMapping,
+          toneMappingExposure: 1.08,
+        }}
         camera={{ position: [0, 0, 6], fov: 45 }}
         onPointerMissed={() => {
           const state = usePortfolioStore.getState()

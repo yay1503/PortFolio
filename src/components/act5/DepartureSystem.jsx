@@ -471,8 +471,7 @@ export default function DepartureSystem() {
       if (vanishTrailMeshRef.current.visible) {
         const posAttr = vanishTrailGeo.getAttribute('position')
         const tailLen = 22.0 * (1.0 - smoothstep(0.81, 0.87, dep))
-        const dirMix = smoothstep(0.74, 0.80, dep)
-        SCRATCH_FORWARD.copy(SCRATCH_TAN).lerp(PHASE8_RECEDE_DIR, dirMix).normalize()
+        SCRATCH_FORWARD.copy(SCRATCH_TAN).normalize()
         posAttr.setXYZ(0, SCRATCH_POS.x, SCRATCH_POS.y, SCRATCH_POS.z)
         posAttr.setXYZ(
           1,
