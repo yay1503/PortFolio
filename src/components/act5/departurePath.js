@@ -136,11 +136,15 @@ export function sampleDepartureProbePose(curve, lut, dep, elapsedSec, outPos, ou
   curve.getPointAt(u, outPos)
   curve.getTangentAt(u, outTan).normalize()
   if (dep > DEPARTURE_PATH_END) {
-    const baseAdvance = (Math.min(dep, 0.785) - DEPARTURE_PATH_END) * 195.0
-    outPos.addScaledVector(outTan, baseAdvance)
-    if (dep > 0.785) {
-      const deepPull = Math.pow((dep - 0.785) / 0.135, 1.55) * 240.0
-      outPos.addScaledVector(outTan, deepPull)
+    if (dep <= 0.77) {
+      const baseAdvance = (dep - DEPARTURE_PATH_END) * 195.0
+      outPos.addScaledVector(outTan, baseAdvance)
+    } else {
+      // Smooth continuous glide out across the 46.5 Gly horizon (0.80) into pure #000000 void (0.83 -> 0.89)
+      const exitBase = (0.77 - DEPARTURE_PATH_END) * 195.0
+      const exitT = THREE.MathUtils.clamp((dep - 0.77) / 0.11, 0, 1)
+      const glide = 22.8 * exitT + 13.2 * Math.pow(exitT, 2.15)
+      outPos.addScaledVector(outTan, exitBase + glide)
     }
   }
 

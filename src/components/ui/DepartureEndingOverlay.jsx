@@ -40,8 +40,8 @@ export default function DepartureEndingOverlay() {
     const sync = () => {
       const dep = isEligible ? departureProgressRef.current : 0
       const u = isEligible ? scrollProgressRef.current : 0
-      const shouldReveal = isEligible && u >= 0.99 && dep >= 0.93
-      const shouldHide = !isEligible || u < 0.98 || dep < 0.91
+      const shouldReveal = isEligible && u >= 0.99 && dep >= 0.918
+      const shouldHide = !isEligible || u < 0.98 || dep < 0.90
 
       if (shouldReveal && !revealedRef.current) {
         revealedRef.current = true

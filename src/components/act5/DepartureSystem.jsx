@@ -341,7 +341,7 @@ export default function DepartureSystem() {
     const wakeT = smoothstep(DEPARTURE_WAKE_START, DEPARTURE_ENTRY_START, dep)
     blackHoleUniformsRef.current.spinSpeed = 1.0 + 0.10 * wakeT
 
-    const isProbeVisible = !reduced && dep >= DEPARTURE_ENTRY_START - 0.004 && dep < 0.922
+    const isProbeVisible = !reduced && dep >= DEPARTURE_ENTRY_START - 0.004 && dep < 0.882
     if (probeGroupRef.current) {
       probeGroupRef.current.visible = isProbeVisible
     }
@@ -436,28 +436,29 @@ export default function DepartureSystem() {
     let liveThrottle = 0.0
     if (dep >= 0.225 && dep < DEPARTURE_PHASE4_START) {
       liveThrottle = smoothstep(0.225, 0.242, dep)
-    } else if (dep >= DEPARTURE_PHASE4_START && dep < 0.86) {
+    } else if (dep >= DEPARTURE_PHASE4_START && dep < 0.83) {
       const releaseEase = smoothstep(DEPARTURE_PHASE4_START, 0.36, dep)
       liveThrottle = THREE.MathUtils.lerp(1.0, 0.35, releaseEase)
-    } else if (dep >= 0.86) {
-      liveThrottle = 0.35 * (1.0 - smoothstep(0.865, 0.915, dep))
+    } else if (dep >= 0.83) {
+      // Shrink ion plume down to a pinpoint & extinguish cleanly by 0.878
+      liveThrottle = 0.35 * (1.0 - smoothstep(0.832, 0.876, dep))
     }
     probeStateRef.current.throttle = lookBackActive ? 0.0 : liveThrottle
 
-    // Last Light (0.86 -> 0.92): blue-white pinpoint + subtle flicker before full extinction at 0.92
+    // Last Light (0.83 -> 0.88): blue-white pinpoint + one crisp flicker before total extinction at 0.88
     if (pinpointMeshRef.current && pinpointMatRef.current) {
-      const pinFadeIn = smoothstep(0.82, 0.86, dep)
-      const pinDim = 1.0 - smoothstep(0.865, 0.915, dep) * 0.82
-      const pinCut = 1.0 - smoothstep(0.910, 0.920, dep)
-      const flickerDip = Math.exp(-Math.pow((dep - 0.896) / 0.0045, 2))
-      const flickerRebound = Math.exp(-Math.pow((dep - 0.905) / 0.0035, 2))
-      const flickerMult = 1.0 - 0.76 * flickerDip + 0.38 * flickerRebound
+      const pinFadeIn = smoothstep(0.822, 0.842, dep)
+      const pinDim = 1.0 - smoothstep(0.845, 0.876, dep) * 0.78
+      const pinCut = 1.0 - smoothstep(0.872, 0.881, dep)
+      const flickerDip = Math.exp(-Math.pow((dep - 0.861) / 0.0038, 2))
+      const flickerRebound = Math.exp(-Math.pow((dep - 0.868) / 0.0030, 2))
+      const flickerMult = 1.0 - 0.82 * flickerDip + 0.42 * flickerRebound
       const pinIntensity = Math.max(0, pinFadeIn * pinDim * pinCut * flickerMult)
 
       pinpointMeshRef.current.visible = pinIntensity > 0.005
       if (pinpointMeshRef.current.visible) {
         const dist = SCRATCH_POS.distanceTo(state.camera.position)
-        const baseScale = dist * 0.022 * (0.45 + 0.55 * pinCut)
+        const baseScale = dist * 0.024 * (0.35 + 0.65 * pinCut)
         pinpointMeshRef.current.position.copy(SCRATCH_POS)
         pinpointMeshRef.current.quaternion.copy(state.camera.quaternion)
         pinpointMeshRef.current.scale.set(baseScale, baseScale, 1)
@@ -465,24 +466,9 @@ export default function DepartureSystem() {
       }
     }
 
-    // Faint short vanishing trail behind the Last Light pinpoint
-    if (vanishTrailMeshRef.current && vanishTrailMatRef.current) {
-      const vtFade = smoothstep(0.84, 0.865, dep) * (1.0 - smoothstep(0.885, 0.915, dep))
-      vanishTrailMeshRef.current.visible = vtFade > 0.005
-      if (vanishTrailMeshRef.current.visible) {
-        const posAttr = vanishTrailGeo.getAttribute('position')
-        const tailLen = 22.0 * (1.0 - smoothstep(0.86, 0.91, dep))
-        SCRATCH_FORWARD.copy(SCRATCH_TAN).normalize()
-        posAttr.setXYZ(0, SCRATCH_POS.x, SCRATCH_POS.y, SCRATCH_POS.z)
-        posAttr.setXYZ(
-          1,
-          SCRATCH_POS.x - SCRATCH_FORWARD.x * tailLen,
-          SCRATCH_POS.y - SCRATCH_FORWARD.y * tailLen,
-          SCRATCH_POS.z - SCRATCH_FORWARD.z * tailLen,
-        )
-        posAttr.needsUpdate = true
-        vanishTrailMatRef.current.opacity = vtFade * 0.62
-      }
+    // Keep legacy line trail hidden so no rigid white stick ever appears during Last Light
+    if (vanishTrailMeshRef.current) {
+      vanishTrailMeshRef.current.visible = false
     }
 
     // Anchor head right at engine nozzle tail (-Z = -0.45 * scale) & cap trail length to ~25% screen width (~2s)

@@ -9,7 +9,7 @@ import { usePrefersReducedMotion } from '../../utils/reducedMotion'
 import { spaceAudio } from '../../utils/spaceAudio'
 
 function formatVelocity(dep) {
-  if (dep >= 0.90) return '—'
+  if (dep >= 0.86) return '—'
   if (dep < 0.14) {
     const v = Math.max(0, (dep - 0.04) / 0.10) * 0.02
     return `${v.toFixed(2)}c`
@@ -29,8 +29,17 @@ function formatVelocity(dep) {
   return '0.99c'
 }
 
-function formatDistanceFromHome(dep) {
-  if (dep >= 0.90) return '—'
+function formatDistanceFromHome(dep, timeMs) {
+  if (dep >= 0.840) return '—'
+  if (dep >= 0.822) {
+    // Flicker 46.5 Gly <-> — right after crossing the Observable Universe horizon
+    const pulse = Math.sin(timeMs * 0.032 + dep * 220)
+    return pulse > 0.1 ? '46.5 Gly' : '—'
+  }
+  if (dep >= 0.794) {
+    // Lock cleanly to 46.5 Gly right as ProbeJP01 crosses the curved horizon
+    return '46.5 Gly'
+  }
   if (dep < 0.14) {
     const ly = Math.max(0, (dep - 0.04) / 0.10) * 0.15
     return `${ly.toFixed(2)} LY`
@@ -61,29 +70,28 @@ function formatDistanceFromHome(dep) {
     return `${mly >= 100 ? Math.round(mly) : mly.toFixed(1)} MLY`
   }
   if (dep < 0.80) {
-    const t = (dep - 0.68) / 0.12
-    const gly = 1.0 + Math.pow(t, 1.35) * 45.5
+    const t = (dep - 0.68) / 0.114
+    const gly = 1.0 + Math.pow(Math.min(1, t), 1.35) * 45.5
     return `${gly.toFixed(1)} Gly`
   }
-  const gly = 46.5 + ((dep - 0.80) / 0.10) * 1.3
-  return `${gly.toFixed(1)} Gly`
+  return '46.5 Gly'
 }
 
 function getSignalBarsState(dep, timeMs) {
-  if (dep <= 0.835) {
+  if (dep <= 0.818) {
     return { bars: 3, lost: false, flickerAlpha: [1, 1, 1] }
   }
-  if (dep >= 0.878) {
+  if (dep >= 0.858) {
     return { bars: 0, lost: true, flickerAlpha: [0.12, 0.12, 0.12] }
   }
 
-  // Radio dropout flicker stepping cleanly down 3 -> 2 -> 1 -> 0 ahead of the 0.878 SIGNAL LOST lock
+  // Radio dropout flicker stepping cleanly down 3 -> 2 -> 1 -> 0 ahead of the 0.858 SIGNAL LOST lock
   const pulse = Math.sin(timeMs * 0.026 + dep * 110) * 0.5 + 0.5
-  if (dep < 0.850) {
+  if (dep < 0.832) {
     const b3 = pulse > 0.42 ? 0.72 : 0.14
     return { bars: 2, lost: false, flickerAlpha: [1, 1, b3] }
   }
-  if (dep < 0.865) {
+  if (dep < 0.846) {
     const b2 = pulse > 0.52 ? 0.65 : 0.14
     return { bars: 1, lost: false, flickerAlpha: [1, b2, 0.14] }
   }
@@ -157,10 +165,10 @@ export default function DepartureHUD() {
         departureAudio.update(0, now * 0.001, reducedMotion)
       }
 
-      // Wake (0.04 -> 0.07): slide in 7vh bars; Last Light (0.87 -> 0.92): slide smoothly back out
+      // Wake (0.04 -> 0.07): slide in 7vh bars; Last Light (0.88 -> 0.92): slide smoothly back out
       const showCinematics = !reducedMotion
       const barIn = showCinematics && u >= 0.96 ? Math.max(0, Math.min(1, (p - 0.04) / 0.03)) : 0
-      const barOut = p >= 0.87 ? 1 - Math.max(0, Math.min(1, (p - 0.87) / 0.05)) : 1
+      const barOut = p >= 0.88 ? 1 - Math.max(0, Math.min(1, (p - 0.88) / 0.04)) : 1
       const barT = barIn * barOut
       const barEase = barT * barT * (3 - 2 * barT)
 
@@ -173,9 +181,9 @@ export default function DepartureHUD() {
         bottomBarRef.current.style.opacity = barEase > 0.005 ? '1' : '0'
       }
 
-      // Corner Telemetry HUD active across 0.02 -> 0.94 (stays inside safe margin below 7vh letterbox bar)
+      // Corner Telemetry HUD active across 0.02 -> 0.91 (clean silence across 0.90 -> 1.00)
       const hudIn = showCinematics && isEligible && p > 0.02 ? Math.min(1, (p - 0.02) / 0.03) : 0
-      const hudOut = p >= 0.91 ? 1 - Math.min(1, (p - 0.91) / 0.03) : 1
+      const hudOut = p >= 0.885 ? 1 - Math.min(1, (p - 0.885) / 0.028) : 1
       const hudFade = hudIn * hudOut
 
       const topSafeOffsetPx = barEase * 12
@@ -194,7 +202,7 @@ export default function DepartureHUD() {
           velSpanRef.current.textContent = formatVelocity(p)
         }
         if (distSpanRef.current) {
-          distSpanRef.current.textContent = formatDistanceFromHome(p)
+          distSpanRef.current.textContent = formatDistanceFromHome(p, now)
         }
         const sig = getSignalBarsState(p, now)
         if (signalTextRef.current) {

@@ -33,6 +33,7 @@ const BASE_FOV = 45
 const SLINGSHOT_BURN_FOV = 60
 const RELEASE_CHASE_FOV = 75
 const WORMHOLE_PEAK_FOV = 98
+const EXIT_SIDE_FOV = 54
 const REAR_CAM_FOV = 52
 const MAX_SCROLL = 2.0
 const PHASE3_FOLLOW_CAM = new THREE.Vector3(62.8, 10.1, -168.5)
@@ -48,6 +49,11 @@ const PROBE_LOCAL_UP_SCRATCH = new THREE.Vector3()
 const PROBE_LOCAL_RIGHT_SCRATCH = new THREE.Vector3()
 const CHASE_POS_SCRATCH = new THREE.Vector3()
 const CHASE_LOOK_SCRATCH = new THREE.Vector3()
+const EXIT_ANCHOR_POS = new THREE.Vector3()
+const EXIT_ANCHOR_TAN = new THREE.Vector3()
+const EXIT_SIDE_RIGHT = new THREE.Vector3()
+const EXIT_SIDE_CAM = new THREE.Vector3()
+const EXIT_SIDE_LOOK = new THREE.Vector3()
 
 // Unconditionally stable semi-implicit critically-damped spring step (omega ~ 16.5 => ~0.12s lag)
 function stepSpringScalar(state, target, omega, dt) {
@@ -354,10 +360,14 @@ export default function FlightController() {
       if (!reducedMotion) {
         if (isLookBack) {
           targetFov = REAR_CAM_FOV
-        } else if (dep >= 0.68 && dep <= 0.80) {
+        } else if (dep >= 0.77) {
+          // Settle from wormhole exit FOV smoothly into crisp wide 3/4 side shot (54 deg)
+          const exitFovT = smoothstep(0.77, 0.798, dep)
+          targetFov = THREE.MathUtils.lerp(RELEASE_CHASE_FOV, EXIT_SIDE_FOV, exitFovT)
+        } else if (dep >= 0.68) {
           // Smoothly widen 75° -> 98° diving into wormhole throat, hold inside tunnel, return 98° -> 75° on exit
           const whIn = smoothstep(0.68, 0.72, dep)
-          const whOut = 1.0 - smoothstep(0.785, 0.80, dep)
+          const whOut = 1.0 - smoothstep(0.754, 0.77, dep)
           targetFov = RELEASE_CHASE_FOV + (WORMHOLE_PEAK_FOV - RELEASE_CHASE_FOV) * (whIn * whOut)
         } else if (dep >= DEPARTURE_PHASE5_END) {
           targetFov = RELEASE_CHASE_FOV
@@ -521,6 +531,38 @@ export default function FlightController() {
         CAM_POS_SCRATCH.copy(CHASE_POS_SCRATCH)
         LOOK_AT_SCRATCH.copy(CHASE_LOOK_SCRATCH)
       }
+
+      // Wide cinematic 3/4 side swing on wormhole exit (0.77 -> 0.83), then frozen hold (0.83 -> 1.00)
+      if (dep >= 0.77) {
+        sampleDepartureProbePose(
+          departureCurve,
+          warpedLut,
+          0.77,
+          state.clock.elapsedTime,
+          EXIT_ANCHOR_POS,
+          PROBE_QUAT_SCRATCH,
+          EXIT_ANCHOR_TAN,
+        )
+        EXIT_SIDE_RIGHT.crossVectors(EXIT_ANCHOR_TAN, UP_VECTOR)
+        if (EXIT_SIDE_RIGHT.lengthSq() < 1e-5) EXIT_SIDE_RIGHT.set(0, 0, 1)
+        else EXIT_SIDE_RIGHT.normalize()
+
+        // Crossing zone centered ~8 units past wormhole exit; aft 3/4 side camera watches probe glide L -> R
+        // across the curved red-shifted 46.5 Gly rim into pure #000000 void on the right
+        const centerX = EXIT_ANCHOR_POS.x + EXIT_ANCHOR_TAN.x * 8.0
+        const centerY = EXIT_ANCHOR_POS.y + EXIT_ANCHOR_TAN.y * 8.0
+        const centerZ = EXIT_ANCHOR_POS.z + EXIT_ANCHOR_TAN.z * 8.0
+        EXIT_SIDE_CAM.set(centerX, centerY, centerZ)
+          .addScaledVector(EXIT_SIDE_RIGHT, 15.0)
+          .addScaledVector(EXIT_ANCHOR_TAN, -7.0)
+          .addScaledVector(UP_VECTOR, 2.2)
+        EXIT_SIDE_LOOK.set(centerX, centerY, centerZ)
+          .addScaledVector(EXIT_ANCHOR_TAN, 1.5)
+
+        const swingT = smoothstep(0.77, 0.798, dep)
+        CAM_POS_SCRATCH.lerp(EXIT_SIDE_CAM, swingT)
+        LOOK_AT_SCRATCH.lerp(EXIT_SIDE_LOOK, swingT)
+      }
     } else if (burnCamT > 0.0001) {
       // Smoothly blend Slingshot end into Release's commanding chase frame for seamless 0.39 handoff
       CAM_POS_SCRATCH.lerp(PHASE3_FOLLOW_CAM, burnCamT)
@@ -631,15 +673,15 @@ export default function FlightController() {
     CAM_POS_SCRATCH.addScaledVector(RIGHT_SCRATCH, parallaxXRef.current)
     CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, parallaxYRef.current)
 
-    // Subtle engine-ignition camera micro-shake (0.225 -> 0.26) & rising wormhole transit shake (0.68 -> 0.79)
+    // Subtle engine-ignition camera micro-shake (0.225 -> 0.26) & rising wormhole transit shake (0.68 -> 0.77)
     if (!reducedMotion && state.size.width >= 768) {
       const elapsed = state.clock.elapsedTime
       let shakeEnv = 0
       if (dep < DEPARTURE_PHASE4_START && burnCamT > 0.002) {
         shakeEnv = Math.sin(burnCamT * Math.PI * 0.85) * 0.015
-      } else if (dep >= 0.68 && dep <= 0.80) {
+      } else if (dep >= 0.68 && dep <= 0.772) {
         const whShakeIn = smoothstep(0.68, 0.725, dep)
-        const whShakeOut = 1.0 - smoothstep(0.785, 0.798, dep)
+        const whShakeOut = 1.0 - smoothstep(0.752, 0.77, dep)
         shakeEnv = whShakeIn * whShakeOut * 0.068
       }
       if (shakeEnv > 0.0005) {
@@ -651,8 +693,8 @@ export default function FlightController() {
     }
 
     // Apply critically-damped cinema spring lag (~0.12s trail) during chase & ignition burn;
-    // cut crisply into/out of Rear Cam (isLookBack) and normal Stop 0-5 scrolling
-    const useChaseSpring = !reducedMotion && !isLookBack && (burnCamT > 0.001 || dep >= DEPARTURE_PHASE4_START)
+    // cut crisply into/out of Rear Cam (isLookBack), hold rock-steady past 0.83, and normal Stop 0-5 scrolling
+    const useChaseSpring = !reducedMotion && !isLookBack && dep < 0.83 && (burnCamT > 0.001 || dep >= DEPARTURE_PHASE4_START)
     const depJump = Math.abs(dep - prevDepForSpringRef.current) > 0.06
     const lookBackEdge = isLookBack !== prevLookBackRef.current
     prevDepForSpringRef.current = dep
