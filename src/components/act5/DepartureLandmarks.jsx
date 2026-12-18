@@ -792,10 +792,10 @@ export default function DepartureLandmarks() {
       }
     }
 
-    // 2. Volumetric FBM Nebula + Deep 3D Spiral Galaxy (Post-Rear-Cam transit: 0.57 -> 0.68)
+    // 2. Volumetric FBM Nebula + Deep 3D Spiral Galaxy (clears completely by 0.652 so 0.67 is pure dark space)
     const transitOp =
       act === 5 && !reduced
-        ? smoothstep(DEPARTURE_PHASE5_END - 0.006, 0.595, dep) * (1.0 - smoothstep(0.675, 0.715, dep))
+        ? smoothstep(DEPARTURE_PHASE5_END - 0.006, 0.592, dep) * (1.0 - smoothstep(0.618, 0.652, dep))
         : 0.0
     if (transitGroupRef.current) {
       transitGroupRef.current.visible = transitOp > 0.004
