@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { STOP_BY_ID } from '../../config/flightStops'
 
@@ -7,45 +7,65 @@ const SCRATCH_WORLD_POS = new THREE.Vector3()
 const SCRATCH_LOCAL_BH = new THREE.Vector3()
 const SCRATCH_INV_MAT = new THREE.Matrix4()
 const SCRATCH_DIR = new THREE.Vector3()
-const SCRATCH_AXIS_X = new THREE.Vector3(1, 0, 0)
 const SCRATCH_AXIS_Y = new THREE.Vector3(0, 1, 0)
 const SCRATCH_QUAT = new THREE.Quaternion()
 
 // Quad positions at rear of main bus (~z = -0.26): NE, NW, SW, SE
 const THRUSTER_QUADS = [
-  { pos: [0.044, 0.032, -0.265], dir: [0.76, 0.65, 0] },
-  { pos: [-0.044, 0.032, -0.265], dir: [-0.76, 0.65, 0] },
-  { pos: [-0.044, -0.032, -0.265], dir: [-0.76, -0.65, 0] },
-  { pos: [0.044, -0.032, -0.265], dir: [0.76, -0.65, 0] },
+  { pos: [0.048, 0.034, -0.265], dir: [0.76, 0.65, 0] },
+  { pos: [-0.048, 0.034, -0.265], dir: [-0.76, 0.65, 0] },
+  { pos: [-0.048, -0.034, -0.265], dir: [-0.76, -0.65, 0] },
+  { pos: [0.048, -0.034, -0.265], dir: [0.76, -0.65, 0] },
 ]
 
-// Standoff offsets for 0.12-diameter Golden Record
+// Standoff offsets for 0.13-diameter Golden Record
 const RECORD_STANDOFFS = [
-  [0, 0.032, 0.032],
-  [0, -0.032, 0.032],
-  [0, -0.032, -0.032],
-  [0, 0.032, -0.032],
+  [0, 0.034, 0.034],
+  [0, -0.034, 0.034],
+  [0, -0.034, -0.034],
+  [0, 0.034, -0.034],
 ]
 
-// Swept radiator fin profile (0.22 tall blade at rear dorsal spine)
-function createRadiatorGeometry() {
+// Bevelled dorsal spine ridge profile
+function createChamferedSpineGeometry() {
   const shape = new THREE.Shape()
-  shape.moveTo(0.06, 0)
-  shape.lineTo(-0.075, 0)
-  shape.lineTo(-0.15, 0.22)
-  shape.lineTo(-0.075, 0.22)
-  shape.lineTo(0.025, 0.055)
+  shape.moveTo(-0.20, 0)
+  shape.lineTo(0.22, 0)
+  shape.lineTo(0.18, 0.022)
+  shape.lineTo(-0.17, 0.026)
   shape.closePath()
 
   const geom = new THREE.ExtrudeGeometry(shape, {
-    depth: 0.0055,
+    depth: 0.036,
     bevelEnabled: true,
-    bevelThickness: 0.0012,
-    bevelSize: 0.0012,
+    bevelThickness: 0.006,
+    bevelSize: 0.006,
     bevelSegments: 2,
   })
-  geom.translate(0, 0, -0.00275)
-  // Extrude is in XY plane (X = Z_probe, Z = X_probe); rotate Y +90 deg so X->-Z or Y -90 so +X->+Z
+  geom.translate(0, 0, -0.018)
+  geom.rotateY(-Math.PI / 2)
+  geom.computeVertexNormals()
+  return geom
+}
+
+// Swept radiator fin profile (0.24 tall beveled blade at rear dorsal spine)
+function createRadiatorGeometry() {
+  const shape = new THREE.Shape()
+  shape.moveTo(0.065, 0)
+  shape.lineTo(-0.082, 0)
+  shape.lineTo(-0.165, 0.24)
+  shape.lineTo(-0.082, 0.24)
+  shape.lineTo(0.028, 0.06)
+  shape.closePath()
+
+  const geom = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.008,
+    bevelEnabled: true,
+    bevelThickness: 0.0022,
+    bevelSize: 0.0022,
+    bevelSegments: 2,
+  })
+  geom.translate(0, 0, -0.004)
   geom.rotateY(-Math.PI / 2)
   geom.computeVertexNormals()
   return geom
@@ -58,11 +78,11 @@ function createJp01LabelTexture() {
   const ctx = canvas.getContext('2d')
   ctx.clearRect(0, 0, 512, 128)
 
-  ctx.strokeStyle = 'rgba(184, 190, 201, 0.35)'
+  ctx.strokeStyle = 'rgba(207, 230, 255, 0.42)'
   ctx.lineWidth = 3
   ctx.strokeRect(18, 22, 476, 84)
 
-  ctx.fillStyle = 'rgba(184, 190, 201, 0.60)'
+  ctx.fillStyle = 'rgba(220, 228, 240, 0.72)'
   ctx.font = '600 64px "JetBrains Mono", "Consolas", monospace'
   ctx.textAlign = 'center'
   ctx.textBaseline = 'middle'
@@ -99,39 +119,53 @@ function createFoilCrinkleTexture() {
   return tex
 }
 
-function createSpaceEnvTexture() {
-  const w = 64
-  const h = 32
+// High-contrast procedural starfield + Black Hole accretion reflection equirectangular texture for PMREMGenerator
+function createProceduralSpaceEnvTexture() {
+  const w = 256
+  const h = 128
   const data = new Uint8Array(w * h * 4)
+
+  let rng = 48151623
+  const nextRand = () => {
+    rng = (rng * 1664525 + 1013904223) >>> 0
+    return rng / 4294967296
+  }
+
   for (let y = 0; y < h; y++) {
-    const v = y / (h - 1) // 0 bottom -> 1 top
+    const v = y / (h - 1)
     const elev = (v - 0.5) * Math.PI
     for (let x = 0; x < w; x++) {
       const u = x / (w - 1)
       const az = u * Math.PI * 2
       const idx = (y * w + x) * 4
 
-      // Deep navy cosmic fill (#111a33 upper hemisphere, #050814 lower)
+      // Deep navy celestial ambient fill
       const skyMix = Math.max(0, Math.sin(elev) * 0.5 + 0.5)
-      let r = 8 + skyMix * 24
-      let g = 13 + skyMix * 38
-      let b = 28 + skyMix * 74
+      let r = 10 + skyMix * 28
+      let g = 16 + skyMix * 46
+      let b = 36 + skyMix * 92
 
-      // Broad warm gold accretion horizon band on Black Hole hemisphere (az ~ 0..PI)
-      const horizonBand = Math.exp(-Math.pow((elev - 0.08) / 0.24, 2))
-      const frontAz = Math.max(0, Math.cos(az - 0.6))
-      const goldBand = horizonBand * Math.pow(frontAz, 1.8)
-      r += goldBand * 215
-      g += goldBand * 165
-      b += goldBand * 82
+      // Warm gold accretion horizon band on Black Hole hemisphere
+      const horizonBand = Math.exp(-Math.pow((elev - 0.06) / 0.25, 2))
+      const frontAz = Math.max(0, Math.cos(az - 0.55))
+      const goldBand = horizonBand * Math.pow(frontAz, 1.65)
+      r += goldBand * 235
+      g += goldBand * 180
+      b += goldBand * 90
 
-      // Sharp white-gold crescent highlight for crisp metallic specular rims & Golden Record glint
-      const specAz = Math.pow(Math.max(0, Math.cos(az - 1.15)), 12)
-      const specEl = Math.exp(-Math.pow((elev - 0.32) / 0.14, 2))
+      // Sharp white-gold crescent highlight for crisp metallic bevel & Golden Record reflections
+      const specAz = Math.pow(Math.max(0, Math.cos(az - 1.05)), 10)
+      const specEl = Math.exp(-Math.pow((elev - 0.28) / 0.16, 2))
       const glint = specAz * specEl
       r += glint * 255
-      g += glint * 238
-      b += glint * 195
+      g += glint * 242
+      b += glint * 210
+
+      // Subtle violet cosmic counter-fill on dark hemisphere
+      const counterAz = Math.pow(Math.max(0, Math.cos(az - 3.9)), 2.2) * Math.exp(-elev * elev * 1.4)
+      r += counterAz * 48
+      g += counterAz * 38
+      b += counterAz * 105
 
       data[idx] = Math.min(255, Math.round(r))
       data[idx + 1] = Math.min(255, Math.round(g))
@@ -139,6 +173,18 @@ function createSpaceEnvTexture() {
       data[idx + 3] = 255
     }
   }
+
+  // Embed ~280 crisp pinpoint procedural stars into the starfield IBL reflection map
+  for (let s = 0; s < 280; s++) {
+    const sx = Math.floor(nextRand() * w)
+    const sy = Math.floor(nextRand() * h)
+    const idx = (sy * w + sx) * 4
+    const bright = 135 + Math.floor(nextRand() * 120)
+    data[idx] = Math.min(255, data[idx] + Math.round(bright * 0.85))
+    data[idx + 1] = Math.min(255, data[idx + 1] + Math.round(bright * 0.92))
+    data[idx + 2] = Math.min(255, data[idx + 2] + bright)
+  }
+
   const tex = new THREE.DataTexture(data, w, h, THREE.RGBAFormat)
   tex.mapping = THREE.EquirectangularReflectionMapping
   tex.colorSpace = THREE.SRGBColorSpace
@@ -177,6 +223,23 @@ function createGoldenRecordTexture() {
   return tex
 }
 
+// Adds a crisp Fresnel/rim highlight on hull bevels & dish edges so the probe never collapses to flat black
+function applyProbeFresnelRim(material, rimColorRgb, intensity) {
+  material.customProgramCacheKey = () => `probe-fresnel-${rimColorRgb.join('-')}-${intensity}`
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <dithering_fragment>',
+      `
+      vec3 probeFView = normalize(vViewPosition);
+      float probeFNdv = clamp(abs(dot(normalize(vNormal), probeFView)), 0.0, 1.0);
+      float probeFRim = pow(1.0 - probeFNdv, 2.75);
+      gl_FragColor.rgb += vec3(${rimColorRgb[0].toFixed(3)}, ${rimColorRgb[1].toFixed(3)}, ${rimColorRgb[2].toFixed(3)}) * probeFRim * ${intensity.toFixed(3)};
+      #include <dithering_fragment>
+      `,
+    )
+  }
+}
+
 const plumeVertexShader = /* glsl */ `
   varying vec2 vUv;
   varying vec3 vNormalView;
@@ -191,17 +254,18 @@ const plumeVertexShader = /* glsl */ `
   }
 `
 
+// 3-layer volumetric additive plasma plume:
+// uLayer = 0 (#FFFFFF white core), uLayer = 1 (#CFE6FF pale-blue inner cone), uLayer = 2 (#7B61FF violet outer sheath)
 const plumeFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uThrottle;
   uniform float uIgnitionFlash;
-  uniform float uIsOuter;
+  uniform float uLayer;
 
   varying vec2 vUv;
   varying vec3 vNormalView;
   varying vec3 vViewPos;
 
-  // WebGL-safe hash without sin artifacts
   float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
@@ -220,47 +284,61 @@ const plumeFragmentShader = /* glsl */ `
   }
 
   void main() {
-    // Plume cone base (vUv.y = 0.0) sits at nozzle exit; apex tip (vUv.y = 1.0) trails along -Z
     float axial = clamp(vUv.y, 0.0, 1.0);
     vec3 viewDir = normalize(vViewPos);
     float ndv = abs(dot(normalize(vNormalView), viewDir));
-    float rimSoft = pow(clamp(ndv, 0.0, 1.0), mix(1.5, 2.2, uIsOuter));
 
-    // Rapid scrolling exhaust turbulence
-    float flow = uTime * (12.0 + uThrottle * 14.0);
-    float n1 = noise2D(vec2(vUv.x * 10.0, axial * 8.0 - flow));
-    float n2 = noise2D(vec2(vUv.x * 20.0 + 4.3, axial * 16.0 - flow * 1.45));
-    float streakNoise = mix(0.74, 1.26, n1 * 0.65 + n2 * 0.35);
+    // Concentric radial softness eliminates flat geometric cone silhouettes
+    float rimPow = uLayer < 0.5 ? 1.35 : (uLayer < 1.5 ? 1.75 : 2.35);
+    float rimSoft = pow(clamp(ndv, 0.0, 1.0), rimPow);
 
-    float headFade = smoothstep(0.0, 0.035, axial);
-    float tailFade = pow(max(0.0, 1.0 - axial), mix(1.45, 2.05, uIsOuter));
+    float flow = uTime * (11.0 + uThrottle * 15.0);
+    float n1 = noise2D(vec2(vUv.x * 9.0, axial * 7.5 - flow));
+    float n2 = noise2D(vec2(vUv.x * 18.0 + 3.7, axial * 14.0 - flow * 1.4));
+    float streakNoise = mix(0.75, 1.25, n1 * 0.62 + n2 * 0.38);
 
-    // Longitudinal shock-diamond standing nodes clearly legible even at 0.3 cruise
-    float diamondFreq = mix(20.0, 28.0, uThrottle);
-    float diamondWave = max(0.0, cos(axial * diamondFreq));
-    float shockDiamonds = pow(diamondWave, 5.0) * (1.0 - smoothstep(0.15, 0.82, axial));
+    float headFade = smoothstep(0.0, 0.04, axial);
+    float tailExp = uLayer < 0.5 ? 1.85 : (uLayer < 1.5 ? 1.45 : 2.05);
+    float tailFade = pow(max(0.0, 1.0 - axial), tailExp);
+
+    // Animated standing + pulsing shock-diamond nodes along plume length
+    float pulseWave = 0.80 + 0.20 * sin(uTime * 16.0 - axial * 8.0);
+    float diamondFreq = mix(22.0, 30.0, uThrottle);
+    float diamondWave = max(0.0, cos(axial * diamondFreq - uTime * 3.5));
+    float shockDiamonds = pow(diamondWave, 5.5) * (1.0 - smoothstep(0.12, 0.84, axial)) * pulseWave;
 
     float activeWeight = smoothstep(0.01, 0.08, uThrottle + uIgnitionFlash);
-    float intensity = (0.52 + 1.15 * uThrottle + 1.85 * uIgnitionFlash) * headFade * tailFade * rimSoft * streakNoise;
-    intensity += shockDiamonds * (0.75 + 1.35 * uThrottle + 1.6 * uIgnitionFlash) * rimSoft;
 
-    vec3 coreWhite = vec3(1.0, 1.0, 1.0);
-    vec3 innerIceBlue = vec3(0.812, 0.902, 1.0);
-    vec3 outerViolet = vec3(0.482, 0.380, 1.0);
+    vec3 colWhite = vec3(1.0, 1.0, 1.0);
+    vec3 colPaleBlue = vec3(0.812, 0.902, 1.0); // #CFE6FF
+    vec3 colViolet = vec3(0.482, 0.380, 1.0); // #7B61FF
 
     vec3 col;
     float alpha;
-    if (uIsOuter > 0.5) {
-      col = mix(outerViolet, innerIceBlue, 0.25 + 0.5 * uIgnitionFlash);
-      alpha = clamp(intensity * 0.24, 0.0, 0.40);
+    float bloomBoost;
+
+    if (uLayer < 0.5) {
+      // Layer 0: Crisp #FFFFFF core + intense shock-diamond hot spots
+      float baseCore = (0.55 + 1.05 * uThrottle + 1.8 * uIgnitionFlash) * headFade * tailFade * rimSoft * streakNoise;
+      float diamondCore = shockDiamonds * (1.0 + 1.4 * uThrottle + 1.5 * uIgnitionFlash) * rimSoft;
+      col = mix(colPaleBlue, colWhite, 0.82 + 0.18 * exp(-axial * 3.5));
+      alpha = clamp((baseCore + diamondCore) * 0.96, 0.0, 1.0);
+      bloomBoost = 1.9 + uThrottle * 1.1 + uIgnitionFlash * 1.8;
+    } else if (uLayer < 1.5) {
+      // Layer 1: #CFE6FF pale-blue inner cone with animated shock-diamond pulses
+      float innerBody = (0.42 + 0.90 * uThrottle + 1.2 * uIgnitionFlash) * headFade * tailFade * rimSoft * streakNoise;
+      float diamondInner = shockDiamonds * (0.72 + 1.15 * uThrottle) * rimSoft;
+      col = mix(colPaleBlue, colWhite, clamp(shockDiamonds * 0.45 + exp(-axial * 6.0) * 0.3, 0.0, 1.0));
+      alpha = clamp((innerBody + diamondInner) * 0.62, 0.0, 0.85);
+      bloomBoost = 1.4 + uThrottle * 0.7 + uIgnitionFlash * 1.1;
     } else {
-      float coreMask = exp(-axial * 4.2) + shockDiamonds * 0.85 + uIgnitionFlash * 0.7;
-      col = mix(innerIceBlue, coreWhite, clamp(coreMask, 0.0, 1.0));
-      alpha = clamp(intensity * 0.95, 0.0, 1.0);
+      // Layer 2: Faint #7B61FF violet outer sheath
+      float sheathBody = (0.28 + 0.62 * uThrottle + 0.9 * uIgnitionFlash) * headFade * tailFade * rimSoft * streakNoise;
+      col = mix(colViolet, colPaleBlue, 0.18 + 0.35 * uIgnitionFlash);
+      alpha = clamp(sheathBody * 0.24, 0.0, 0.32);
+      bloomBoost = 1.15;
     }
 
-    // HDR multiplier for selective Bloom on active core & shock diamonds
-    float bloomBoost = uIsOuter > 0.5 ? 1.25 : (1.55 + uThrottle * 1.05 + uIgnitionFlash * 1.75);
     gl_FragColor = vec4(col * bloomBoost, alpha * activeWeight);
   }
 `
@@ -279,6 +357,29 @@ const shockRingFragmentShader = /* glsl */ `
     float alpha = band * fade;
     vec3 col = mix(vec3(0.812, 0.902, 1.0), vec3(1.0), 1.0 - uProgress);
     gl_FragColor = vec4(col * 2.4, alpha);
+  }
+`
+
+// Horizontal pale-blue anamorphic streak flare + bright Golden Record specular glint flash
+const recordGlintFragmentShader = /* glsl */ `
+  uniform float uIntensity;
+  varying vec2 vUv;
+
+  void main() {
+    vec2 d = abs(vUv - 0.5) * 2.0;
+    // Short horizontal pale-blue (#CFE6FF) anamorphic streak
+    float horiz = exp(-d.x * d.x * 5.2) * exp(-d.y * d.y * 36.0);
+    // Crisp bright circular gold-white flash on the record face
+    float r2 = d.x * d.x * 18.0 + d.y * d.y * 22.0;
+    float flash = exp(-r2) + exp(-r2 * 4.5) * 1.4;
+    float alpha = clamp((horiz * 0.65 + flash * 0.95) * clamp(uIntensity, 0.0, 1.35), 0.0, 1.0);
+    if (alpha <= 0.004) discard;
+
+    vec3 paleBlue = vec3(0.812, 0.902, 1.0); // #CFE6FF
+    vec3 goldFlash = vec3(1.0, 0.945, 0.78);
+    vec3 col = mix(paleBlue, goldFlash, clamp(flash * 0.85, 0.0, 1.0));
+    col = mix(col, vec3(1.0), exp(-r2 * 6.0));
+    gl_FragColor = vec4(col * 2.35, alpha);
   }
 `
 
@@ -305,15 +406,14 @@ const puffFragmentShader = /* glsl */ `
   varying vec3 vViewPos;
 
   void main() {
-    // Attitude jet cylinder has nozzle at -Y (vUv.y = 0.0) and flared exit at +Y (vUv.y = 1.0)
     float axial = clamp(vUv.y, 0.0, 1.0);
     float ndv = abs(dot(normalize(vNormalView), normalize(vViewPos)));
     float edge = pow(clamp(ndv, 0.0, 1.0), 1.4);
     float axialMask = smoothstep(0.0, 0.08, axial) * pow(max(0.0, 1.0 - axial), 1.65);
     float env = sin(clamp(uLife, 0.0, 1.0) * 3.14159265);
-    float alpha = axialMask * edge * env * 0.9;
+    float alpha = axialMask * edge * env * 0.92;
     vec3 col = mix(vec3(0.48, 0.78, 1.0), vec3(0.95, 0.98, 1.0), 1.0 - axial * 0.7);
-    gl_FragColor = vec4(col * 1.8, alpha);
+    gl_FragColor = vec4(col * 1.85, alpha);
   }
 `
 
@@ -327,13 +427,13 @@ const sharedQuadVertexShader = /* glsl */ `
 
 export function createDefaultProbeState() {
   return {
-    throttle: 0.3, // 0.0 = off, 1.0 = full burn (1.5-2.5u plume), 0.3 = cruise
-    timeScale: 1.0, // slows beacon/plume/servos during time dilation
+    throttle: 0.3,
+    timeScale: 1.0,
     trackBlackHole: true,
-    dishTargetAngle: null, // optional radians override for gimbal azimuth
-    recordGlint: 0.0, // 0..1 specular crescent glint + thin blue anamorphic streak on Golden Record
+    dishTargetAngle: null,
+    recordGlint: 0.0,
     triggerIgnition: false,
-    triggerPuffMask: 0, // 4-bit mask (1|2|4|8) firing attitude thruster quads
+    triggerPuffMask: 0,
   }
 }
 
@@ -349,6 +449,7 @@ export default function ProbeJP01({
   visible = true,
   children,
 }) {
+  const gl = useThree((state) => state.gl)
   const rootGroupRef = useRef(null)
   const internalDishRef = useRef(null)
   const internalBoomRef = useRef(null)
@@ -359,6 +460,7 @@ export default function ProbeJP01({
   const beaconMatRef = useRef(null)
   const beaconLightRef = useRef(null)
   const plumeGroupRef = useRef(null)
+  const plumeCoreMatRef = useRef(null)
   const plumeInnerMatRef = useRef(null)
   const plumeOuterMatRef = useRef(null)
   const plumeLightRef = useRef(null)
@@ -386,90 +488,103 @@ export default function ProbeJP01({
     servoJitterPhase: 0,
   })
 
-  // Procedural geometries & textures (explicitly disposed on unmount)
+  // Procedural bevelled geometries, starfield PMREM envMap, and Fresnel-rimmed materials
   const assets = useMemo(() => {
+    const spineGeo = createChamferedSpineGeometry()
     const radiatorGeo = createRadiatorGeometry()
     const jp01Tex = createJp01LabelTexture()
     const foilBumpTex = createFoilCrinkleTexture()
     const recordBumpTex = createGoldenRecordTexture()
-    const envTex = createSpaceEnvTexture()
+
+    const rawEquirect = createProceduralSpaceEnvTexture()
+    const pmremGen = new THREE.PMREMGenerator(gl)
+    pmremGen.compileEquirectangularShader()
+    const envRT = pmremGen.fromEquirectangular(rawEquirect)
+    const envTex = envRT.texture
 
     const busMat = new THREE.MeshPhysicalMaterial({
-      color: '#0E1117',
-      metalness: 0.9,
-      roughness: 0.38,
-      clearcoat: 0.3,
-      clearcoatRoughness: 0.32,
+      color: '#192130',
+      metalness: 0.88,
+      roughness: 0.30,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.24,
       envMap: envTex,
-      envMapIntensity: 1.45,
+      envMapIntensity: 1.85,
     })
+    applyProbeFresnelRim(busMat, [1.0, 0.86, 0.56], 0.58)
 
     const trimMat = new THREE.MeshStandardMaterial({
-      color: '#2A3140',
-      metalness: 0.85,
-      roughness: 0.32,
+      color: '#46546E',
+      metalness: 0.86,
+      roughness: 0.26,
       envMap: envTex,
-      envMapIntensity: 1.5,
+      envMapIntensity: 1.9,
     })
+    applyProbeFresnelRim(trimMat, [0.95, 0.88, 0.72], 0.48)
 
     const dishMat = new THREE.MeshPhysicalMaterial({
-      color: '#3A4252',
-      metalness: 0.84,
-      roughness: 0.24,
-      clearcoat: 0.55,
-      clearcoatRoughness: 0.22,
+      color: '#4B5770',
+      metalness: 0.82,
+      roughness: 0.22,
+      clearcoat: 0.65,
+      clearcoatRoughness: 0.18,
       envMap: envTex,
-      envMapIntensity: 1.5,
+      envMapIntensity: 2.15,
       side: THREE.DoubleSide,
     })
+    applyProbeFresnelRim(dishMat, [1.0, 0.89, 0.62], 0.65)
 
     const starWindowMat = new THREE.MeshPhysicalMaterial({
-      color: '#05070B',
-      metalness: 0.25,
+      color: '#070A12',
+      metalness: 0.28,
       roughness: 0.04,
       clearcoat: 1.0,
       clearcoatRoughness: 0.03,
       envMap: envTex,
-      envMapIntensity: 1.4,
+      envMapIntensity: 1.65,
     })
 
     const foilMat = new THREE.MeshStandardMaterial({
-      color: '#C9A24A',
+      color: '#D4AC4E',
       metalness: 0.92,
-      roughness: 0.28,
+      roughness: 0.26,
       bumpMap: foilBumpTex,
       bumpScale: 0.008,
       envMap: envTex,
-      envMapIntensity: 1.35,
+      envMapIntensity: 1.6,
     })
 
     const rtgBodyMat = new THREE.MeshStandardMaterial({
-      color: '#1A1F29',
-      metalness: 0.76,
-      roughness: 0.42,
+      color: '#222B3B',
+      metalness: 0.78,
+      roughness: 0.36,
       envMap: envTex,
-      envMapIntensity: 1.0,
+      envMapIntensity: 1.45,
     })
+    applyProbeFresnelRim(rtgBodyMat, [1.0, 0.82, 0.48], 0.45)
 
     const bellMat = new THREE.MeshStandardMaterial({
-      color: '#030406',
-      metalness: 0.35,
-      roughness: 0.85,
+      color: '#080B12',
+      metalness: 0.45,
+      roughness: 0.72,
+      envMap: envTex,
+      envMapIntensity: 1.0,
       side: THREE.DoubleSide,
     })
 
     const goldenRecordMat = new THREE.MeshPhysicalMaterial({
-      color: '#D4AF37',
+      color: '#DFB93E',
       metalness: 1.0,
-      roughness: 0.12,
+      roughness: 0.10,
       bumpMap: recordBumpTex,
       bumpScale: 0.004,
-      clearcoat: 0.4,
-      clearcoatRoughness: 0.08,
+      clearcoat: 0.55,
+      clearcoatRoughness: 0.06,
       envMap: envTex,
-      envMapIntensity: 1.85,
+      envMapIntensity: 2.35,
       side: THREE.DoubleSide,
     })
+    applyProbeFresnelRim(goldenRecordMat, [1.0, 0.92, 0.68], 0.55)
 
     const jp01DecalMat = new THREE.MeshBasicMaterial({
       map: jp01Tex,
@@ -480,11 +595,14 @@ export default function ProbeJP01({
     })
 
     return {
+      spineGeo,
       radiatorGeo,
       jp01Tex,
       foilBumpTex,
       recordBumpTex,
-      envTex,
+      rawEquirect,
+      pmremGen,
+      envRT,
       busMat,
       trimMat,
       dishMat,
@@ -495,14 +613,14 @@ export default function ProbeJP01({
       goldenRecordMat,
       jp01DecalMat,
     }
-  }, [])
+  }, [gl])
 
-  // Pre-build cross-strut instance transforms along 1.2-unit triangular Science Boom (+Z local boom axis)
+  // Pre-build thicker diagonal truss struts along 1.2-unit Science Boom (guaranteed >= 3-4px on screen)
   const trussTransforms = useMemo(() => {
-    const bays = 12
+    const bays = 8
     const boomLen = 1.2
     const bayLen = boomLen / bays
-    const r = 0.013
+    const r = 0.022
     const vertices = [
       new THREE.Vector3(0, r, 0),
       new THREE.Vector3(-r * 0.866, -r * 0.5, 0),
@@ -549,11 +667,14 @@ export default function ProbeJP01({
 
   useEffect(() => {
     return () => {
+      assets.spineGeo.dispose()
       assets.radiatorGeo.dispose()
       assets.jp01Tex.dispose()
       assets.foilBumpTex.dispose()
       assets.recordBumpTex.dispose()
-      assets.envTex.dispose()
+      assets.rawEquirect.dispose()
+      assets.envRT.dispose()
+      assets.pmremGen.dispose()
       assets.busMat.dispose()
       assets.trimMat.dispose()
       assets.dishMat.dispose()
@@ -566,12 +687,22 @@ export default function ProbeJP01({
     }
   }, [assets])
 
+  const plumeCoreUniforms = useMemo(
+    () => ({
+      uTime: { value: 0 },
+      uThrottle: { value: 0.3 },
+      uIgnitionFlash: { value: 0 },
+      uLayer: { value: 0 },
+    }),
+    [],
+  )
+
   const plumeInnerUniforms = useMemo(
     () => ({
       uTime: { value: 0 },
       uThrottle: { value: 0.3 },
       uIgnitionFlash: { value: 0 },
-      uIsOuter: { value: 0 },
+      uLayer: { value: 1 },
     }),
     [],
   )
@@ -581,7 +712,7 @@ export default function ProbeJP01({
       uTime: { value: 0 },
       uThrottle: { value: 0.3 },
       uIgnitionFlash: { value: 0 },
-      uIsOuter: { value: 1 },
+      uLayer: { value: 2 },
     }),
     [],
   )
@@ -623,7 +754,6 @@ export default function ProbeJP01({
     const scaledDt = dt * timeScale
     const throttle = THREE.MathUtils.clamp(ctrl.throttle ?? 0.3, 0, 1.5)
 
-    // Detect ignition pulse either by explicit flag or throttle step up
     if (ctrl.triggerIgnition || (clocks.prevThrottle < 0.12 && throttle >= 0.65)) {
       ctrl.triggerIgnition = false
       clocks.ignitionElapsed = 0
@@ -633,7 +763,6 @@ export default function ProbeJP01({
     clocks.beaconElapsed += scaledDt
     clocks.plumeElapsed += scaledDt
 
-    // Trigger attitude thruster quad puffs via bitmask
     if (ctrl.triggerPuffMask) {
       for (let i = 0; i < 4; i++) {
         if ((ctrl.triggerPuffMask & (1 << i)) !== 0) {
@@ -666,7 +795,7 @@ export default function ProbeJP01({
       boomEl.rotation.x = flex
     }
 
-    // 3. High-Gain Dish tracking (full 360 gimbal with YXZ order so concave dish aims cleanly at Black Hole even from rear)
+    // 3. High-Gain Dish tracking (full 360 gimbal with YXZ order so concave bowl aims cleanly at Black Hole)
     const dishEl = externalDishRef?.current || internalDishRef.current
     if (dishEl && rootGroupRef.current) {
       if (dishEl.rotation.order !== 'YXZ') {
@@ -712,25 +841,23 @@ export default function ProbeJP01({
       SCRATCH_INV_MAT.copy(rootGroupRef.current.matrixWorld).invert()
       SCRATCH_LOCAL_BH.copy(blackHolePosition).applyMatrix4(SCRATCH_INV_MAT)
       SCRATCH_DIR.copy(SCRATCH_LOCAL_BH).normalize()
-      // Place rim directional source slightly behind & toward Black Hole edge for dramatic gold rim
       rimLightRef.current.position.set(
-        SCRATCH_DIR.x * 3.5 - 0.6,
-        SCRATCH_DIR.y * 2.2 + 1.4,
-        SCRATCH_DIR.z * 3.5 - 1.2,
+        SCRATCH_DIR.x * 3.5 - 0.5,
+        SCRATCH_DIR.y * 2.2 + 1.5,
+        SCRATCH_DIR.z * 3.5 - 1.1,
       )
       rimLightRef.current.target = rimLightTarget
       rimLightTarget.updateMatrixWorld()
     }
 
-    // 5. Main Thruster Plume + 0.15s white ignition flash + shock ring + anamorphic streak
+    // 5. 3-Layer Thruster Plume + 0.15s ignition flash + shock ring + anamorphic streak
     const ignFlash =
       clocks.ignitionElapsed < 0.15
         ? Math.sin((clocks.ignitionElapsed / 0.15) * Math.PI)
         : 0
-    // Throttle 0 -> off; 0.3 cruise -> compact; 1.0 full burn -> sleek 1.5-2.5 world-unit fiery plume
     const burnEase = Math.pow(Math.min(1.2, throttle), 1.35)
-    const plumeScaleZ = THREE.MathUtils.lerp(0.05, 1.85, burnEase) + ignFlash * 0.65
-    const plumeScaleR = THREE.MathUtils.lerp(0.45, 0.96, Math.min(1.2, throttle)) + ignFlash * 0.35
+    const plumeScaleZ = THREE.MathUtils.lerp(0.05, 1.9, burnEase) + ignFlash * 0.65
+    const plumeScaleR = THREE.MathUtils.lerp(0.50, 1.0, Math.min(1.2, throttle)) + ignFlash * 0.35
 
     if (plumeGroupRef.current) {
       const active = throttle > 0.01 || ignFlash > 0.01
@@ -738,18 +865,18 @@ export default function ProbeJP01({
       plumeGroupRef.current.scale.set(plumeScaleR, plumeScaleR, plumeScaleZ)
     }
 
-    if (plumeInnerMatRef.current) {
-      plumeInnerMatRef.current.uniforms.uTime.value = clocks.plumeElapsed
-      plumeInnerMatRef.current.uniforms.uThrottle.value = throttle
-      plumeInnerMatRef.current.uniforms.uIgnitionFlash.value = ignFlash
+    const syncPlumeMat = (mat) => {
+      if (!mat) return
+      mat.uniforms.uTime.value = clocks.plumeElapsed
+      mat.uniforms.uThrottle.value = throttle
+      mat.uniforms.uIgnitionFlash.value = ignFlash
     }
-    if (plumeOuterMatRef.current) {
-      plumeOuterMatRef.current.uniforms.uTime.value = clocks.plumeElapsed
-      plumeOuterMatRef.current.uniforms.uThrottle.value = throttle
-      plumeOuterMatRef.current.uniforms.uIgnitionFlash.value = ignFlash
-    }
+    syncPlumeMat(plumeCoreMatRef.current)
+    syncPlumeMat(plumeInnerMatRef.current)
+    syncPlumeMat(plumeOuterMatRef.current)
+
     if (plumeLightRef.current) {
-      plumeLightRef.current.intensity = (throttle * 1.4 + ignFlash * 3.2)
+      plumeLightRef.current.intensity = throttle * 1.5 + ignFlash * 3.2
     }
 
     if (shockRingMeshRef.current && shockRingMatRef.current) {
@@ -758,13 +885,13 @@ export default function ProbeJP01({
       if (ringActive) {
         const p = clocks.ignitionElapsed / 0.22
         shockRingMatRef.current.uniforms.uProgress.value = p
-        const s = THREE.MathUtils.lerp(0.14, 0.52, p)
+        const s = THREE.MathUtils.lerp(0.14, 0.56, p)
         shockRingMeshRef.current.scale.set(s, s, 1)
       }
     }
 
     if (streakMeshRef.current && streakMatRef.current) {
-      const streakInt = throttle * 0.42 + ignFlash * 0.9
+      const streakInt = throttle * 0.44 + ignFlash * 0.92
       streakMeshRef.current.visible = streakInt > 0.015
       streakMatRef.current.uniforms.uIntensity.value = streakInt
       streakMeshRef.current.quaternion.copy(state.camera.quaternion)
@@ -776,22 +903,22 @@ export default function ProbeJP01({
       streakMeshRef.current.scale.set(wScale, 1 + ignFlash * 0.6, 1)
     }
 
-    // Golden Record crescent glint + thin blue anamorphic streak during closest pass
+    // Golden Record crescent glint + horizontal pale-blue anamorphic streak at closest pass
     if (recordGlintMeshRef.current && recordGlintMatRef.current) {
       const rg = THREE.MathUtils.clamp(ctrl.recordGlint ?? 0, 0, 1.5)
       recordGlintMeshRef.current.visible = rg > 0.01
       if (rg > 0.01) {
-        recordGlintMatRef.current.uniforms.uIntensity.value = rg * 1.15
+        recordGlintMatRef.current.uniforms.uIntensity.value = rg * 1.25
         recordGlintMeshRef.current.quaternion.copy(state.camera.quaternion)
         if (rootGroupRef.current) {
           rootGroupRef.current.getWorldQuaternion(SCRATCH_QUAT).invert()
           recordGlintMeshRef.current.quaternion.premultiply(SCRATCH_QUAT)
         }
-        recordGlintMeshRef.current.scale.set(0.65 + rg * 0.85, 0.75 + rg * 0.45, 1)
+        recordGlintMeshRef.current.scale.set(0.75 + rg * 0.85, 0.85 + rg * 0.5, 1)
       }
     }
 
-    // 6. Attitude Thruster Quad Puffs (0.12s white-blue additive jet sprites)
+    // 6. Attitude Thruster Quad Puffs
     for (let i = 0; i < 4; i++) {
       clocks.puffElapsed[i] += scaledDt
       const active = clocks.puffElapsed[i] < 0.12
@@ -809,7 +936,6 @@ export default function ProbeJP01({
     }
   })
 
-  // Precompute oriented transforms for Science Boom & Power Boom so tips never collide
   const bhCenter = useMemo(
     () => (Array.isArray(blackHolePosition) ? blackHolePosition : [blackHolePosition.x, blackHolePosition.y, blackHolePosition.z]),
     [blackHolePosition],
@@ -817,21 +943,21 @@ export default function ProbeJP01({
 
   return (
     <>
-      {/* Key gold light & brighter white-crescent accent at the Black Hole center */}
+      {/* Dedicated gold key light & white-crescent accent from the Black Hole disc */}
       {includeKeyLights && (
         <>
           <pointLight
             position={bhCenter}
             color="#FFD98A"
-            intensity={4.2}
-            distance={140}
+            intensity={5.4}
+            distance={160}
             decay={0}
           />
           <pointLight
             position={[bhCenter[0] - 1.6, bhCenter[1] + 2.4, bhCenter[2] + 0.8]}
             color="#FFF6E4"
-            intensity={3.0}
-            distance={140}
+            intensity={3.6}
+            distance={160}
             decay={0}
           />
         </>
@@ -845,87 +971,89 @@ export default function ProbeJP01({
         scale={scale}
         visible={visible}
       >
-        {/* Dim space fill + dynamic gold disc rim light */}
-        <hemisphereLight args={['#2B3A67', '#050814', 1.15]} />
+        <hemisphereLight args={['#3B4F8A', '#0A1024', 1.35]} />
         <primitive object={rimLightTarget} position={[0, 0, 0]} />
         <directionalLight
           ref={rimLightRef}
           color="#FFE3A2"
-          intensity={3.2}
+          intensity={3.6}
           position={[-2.4, 1.4, 2.2]}
         />
 
         {/* ============================================================
-            1. MAIN BUS (0.55 long: z = -0.25 .. +0.30, 8-sided tapered)
-            0.16 wide at front -> 0.11 wide at rear, 0.11 tall
+            1. CHAMFERED & BEVELLED MAIN BUS (0.55 long, 8-sided tapered)
            ============================================================ */}
-        <group position={[0, 0, 0.025]} scale={[1.0, 0.688, 1.0]}>
+        <group position={[0, 0, 0.025]} scale={[1.0, 0.70, 1.0]}>
           <group rotation={[Math.PI / 2, 0, 0]}>
+            {/* Core octagonal bus */}
             <mesh material={assets.busMat} rotation={[0, Math.PI / 8, 0]}>
-              <cylinderGeometry args={[0.0865, 0.0595, 0.55, 8, 1]} />
+              <cylinderGeometry args={[0.088, 0.062, 0.50, 8, 1]} />
             </mesh>
-            {/* Amber stripe (#FFB347) near nose end */}
+            {/* Front & rear chamfered shoulder bevel collars */}
+            <mesh material={assets.trimMat} position={[0, 0.265, 0]} rotation={[0, Math.PI / 8, 0]}>
+              <cylinderGeometry args={[0.078, 0.088, 0.030, 8, 1]} />
+            </mesh>
+            <mesh material={assets.trimMat} position={[0, -0.265, 0]} rotation={[0, Math.PI / 8, 0]}>
+              <cylinderGeometry args={[0.062, 0.052, 0.030, 8, 1]} />
+            </mesh>
+            {/* Amber identification stripe (#FFB347) near nose end */}
             <mesh position={[0, 0.215, 0]} rotation={[0, Math.PI / 8, 0]}>
-              <cylinderGeometry args={[0.0842, 0.0828, 0.012, 8, 1]} />
+              <cylinderGeometry args={[0.087, 0.085, 0.015, 8, 1]} />
               <meshStandardMaterial
                 color="#FFB347"
                 emissive="#FFB347"
-                emissiveIntensity={0.42}
+                emissiveIntensity={0.48}
                 metalness={0.5}
-                roughness={0.35}
+                roughness={0.32}
               />
             </mesh>
             {/* Gunmetal structural seam collar at bus mid-frame */}
-            <mesh material={assets.trimMat} position={[0, -0.05, 0]} rotation={[0, Math.PI / 8, 0]}>
-              <cylinderGeometry args={[0.0725, 0.0705, 0.018, 8, 1]} />
+            <mesh material={assets.trimMat} position={[0, -0.04, 0]} rotation={[0, Math.PI / 8, 0]}>
+              <cylinderGeometry args={[0.077, 0.075, 0.022, 8, 1]} />
             </mesh>
           </group>
         </group>
 
-        {/* Raised dorsal top ridge */}
-        <mesh material={assets.trimMat} position={[0, 0.053, 0.01]} rotation={[-0.032, 0, 0]}>
-          <boxGeometry args={[0.044, 0.022, 0.42]} />
-        </mesh>
+        {/* Chamfered & bevelled extruded dorsal spine ridge */}
+        <mesh geometry={assets.spineGeo} material={assets.trimMat} position={[0, 0.052, 0.01]} />
 
-        {/* Subtle "JP-01" technical hull decals (#B8BEC9 at 60% opacity) on both flanks */}
+        {/* Subtle "JP-01" technical hull decals on both flanks */}
         <mesh
           material={assets.jp01DecalMat}
-          position={[0.075, 0.01, 0.14]}
+          position={[0.078, 0.01, 0.14]}
           rotation={[0, Math.PI / 2 - 0.05, 0]}
         >
           <planeGeometry args={[0.14, 0.035]} />
         </mesh>
         <mesh
           material={assets.jp01DecalMat}
-          position={[-0.075, 0.01, 0.14]}
+          position={[-0.078, 0.01, 0.14]}
           rotation={[0, -Math.PI / 2 + 0.05, 0]}
         >
           <planeGeometry args={[0.14, 0.035]} />
         </mesh>
 
         {/* ============================================================
-            2. NOSE & SENSOR CAP (0.10 long: z = +0.30 .. +0.40 + probe tip +0.54)
+            2. BEVELLED NOSE & SENSOR CAP
            ============================================================ */}
         <group position={[0, 0, 0.35]}>
-          <group scale={[1.0, 0.688, 1.0]} rotation={[Math.PI / 2, 0, 0]}>
+          <group scale={[1.0, 0.70, 1.0]} rotation={[Math.PI / 2, 0, 0]}>
             <mesh material={assets.busMat} rotation={[0, Math.PI / 8, 0]}>
-              <cylinderGeometry args={[0.022, 0.086, 0.10, 8, 1]} />
+              <cylinderGeometry args={[0.025, 0.080, 0.10, 8, 1]} />
             </mesh>
           </group>
-          {/* Optical sensor hood + forward magnetometer tip reaching +0.54 */}
           <mesh material={assets.trimMat} position={[0, 0, 0.068]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.004, 0.014, 0.05, 12]} />
+            <cylinderGeometry args={[0.008, 0.018, 0.05, 12]} />
           </mesh>
           <mesh material={assets.trimMat} position={[0, 0, 0.12]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.0016, 0.0032, 0.12, 8]} />
+            <cylinderGeometry args={[0.004, 0.007, 0.12, 8]} />
           </mesh>
-          {/* Glossy black star-tracker window (#05070B) + tiny constant cyan glint */}
-          <group position={[0, 0.024, 0.004]} rotation={[-0.45, 0, 0]}>
+          <group position={[0, 0.026, 0.004]} rotation={[-0.45, 0, 0]}>
             <mesh material={assets.trimMat}>
-              <boxGeometry args={[0.044, 0.012, 0.036]} />
+              <boxGeometry args={[0.048, 0.014, 0.038]} />
             </mesh>
             <mesh material={assets.starWindowMat} position={[0, 0.004, 0]}>
-              <boxGeometry args={[0.036, 0.008, 0.028]} />
+              <boxGeometry args={[0.038, 0.008, 0.028]} />
             </mesh>
             <mesh position={[0.009, 0.009, 0.005]}>
               <sphereGeometry args={[0.0032, 10, 10]} />
@@ -935,139 +1063,145 @@ export default function ProbeJP01({
         </group>
 
         {/* ============================================================
-            3. HIGH-GAIN DISH (0.34 dia, 0.07 deep) on top-front motorized stalk
+            3. HIGH-GAIN DISH (0.40 dia concave bowl on motorized stalk)
            ============================================================ */}
-        <group position={[0, 0.062, 0.165]}>
-          {/* Motorized pedestal stalk */}
-          <mesh material={assets.trimMat} position={[0, 0.04, 0]}>
-            <cylinderGeometry args={[0.016, 0.022, 0.082, 12]} />
+        <group position={[0, 0.066, 0.165]}>
+          <mesh material={assets.trimMat} position={[0, 0.046, 0]}>
+            <cylinderGeometry args={[0.019, 0.025, 0.092, 12]} />
           </mesh>
-          <mesh material={assets.trimMat} position={[0, 0.082, 0]} rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[0.014, 0.014, 0.042, 12]} />
+          <mesh material={assets.trimMat} position={[0, 0.092, 0]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.016, 0.016, 0.048, 12]} />
           </mesh>
 
-          {/* Gimbaled dish pivot (exposed via dishRef for ~110 deg sweep + servo jitter) */}
           <group
             ref={(node) => {
               internalDishRef.current = node
               if (externalDishRef) externalDishRef.current = node
             }}
-            position={[0, 0.084, 0]}
+            position={[0, 0.094, 0]}
           >
-            {/* Dish face aimed along +Z of gimbal local space */}
             <group rotation={[Math.PI / 2, 0, 0]}>
-              {/* Concave spherical cap (R_s = 0.2414, south pole: apex y=0, rim y=+0.07 -> dia 0.34, depth 0.07) */}
-              <mesh material={assets.dishMat} position={[0, 0.2414, 0]}>
+              {/* Concave spherical dish bowl (0.40 diameter, 0.082 deep) */}
+              <mesh material={assets.dishMat} position={[0, 0.284, 0]}>
                 <sphereGeometry
-                  args={[0.2414, 36, 12, 0, Math.PI * 2, Math.PI - 0.781, 0.781]}
+                  args={[0.284, 40, 14, 0, Math.PI * 2, Math.PI - 0.781, 0.781]}
                 />
               </mesh>
-              {/* Dish perimeter rim lip */}
-              <mesh material={assets.trimMat} position={[0, 0.07, 0]} rotation={[Math.PI / 2, 0, 0]}>
-                <torusGeometry args={[0.17, 0.0032, 8, 40]} />
+              {/* Dish bevel rim torus */}
+              <mesh material={assets.trimMat} position={[0, 0.082, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                <torusGeometry args={[0.20, 0.0068, 10, 44]} />
               </mesh>
-              {/* 6 thin rear structural ribs along convex back */}
+              {/* 6 rear structural ribs */}
               {[0, 1, 2, 3, 4, 5].map((i) => (
                 <group key={`rib-${i}`} rotation={[0, (i * Math.PI) / 3, 0]}>
-                  <mesh material={assets.trimMat} position={[0.085, 0.032, 0]} rotation={[0, 0, 0.38]}>
-                    <boxGeometry args={[0.165, 0.004, 0.005]} />
+                  <mesh material={assets.trimMat} position={[0.10, 0.038, 0]} rotation={[0, 0, 0.38]}>
+                    <boxGeometry args={[0.195, 0.0065, 0.0075]} />
                   </mesh>
                 </group>
               ))}
               {/* 3-strut tripod supporting center feed horn */}
               {[0, 1, 2].map((i) => (
                 <group key={`strut-${i}`} rotation={[0, (i * Math.PI * 2) / 3, 0]}>
-                  <mesh material={assets.trimMat} position={[0.082, 0.125, 0]} rotation={[0, 0, 0.68]}>
-                    <cylinderGeometry args={[0.0022, 0.0026, 0.19, 6]} />
+                  <mesh material={assets.trimMat} position={[0.096, 0.145, 0]} rotation={[0, 0, 0.68]}>
+                    <cylinderGeometry args={[0.0045, 0.0052, 0.225, 8]} />
                   </mesh>
                 </group>
               ))}
-              {/* Central feed horn housing */}
-              <mesh material={assets.trimMat} position={[0, 0.185, 0]}>
-                <cylinderGeometry args={[0.015, 0.011, 0.036, 14]} />
+              <mesh material={assets.trimMat} position={[0, 0.215, 0]}>
+                <cylinderGeometry args={[0.018, 0.013, 0.042, 14]} />
               </mesh>
-              <mesh material={assets.foilMat} position={[0, 0.205, 0]}>
-                <cylinderGeometry args={[0.017, 0.014, 0.008, 14]} />
+              <mesh material={assets.foilMat} position={[0, 0.238, 0]}>
+                <cylinderGeometry args={[0.020, 0.017, 0.010, 14]} />
               </mesh>
             </group>
           </group>
         </group>
 
         {/* ============================================================
-            4. SCIENCE BOOM (1.2 long triangular truss @ ~35 deg + gold pods)
+            4. THICKENED SCIENCE BOOM (3-4px minimum screen thickness struts)
            ============================================================ */}
         <group
           ref={(node) => {
             internalBoomRef.current = node
             if (externalScienceBoomRef) externalScienceBoomRef.current = node
           }}
-          position={[-0.07, 0.022, 0.02]}
-          rotation={[0.06, -Math.PI / 2, 0.61]} // ~35 deg upward-outward along port (-X)
+          position={[-0.072, 0.024, 0.02]}
+          rotation={[0.06, -Math.PI / 2, 0.61]}
         >
-          {/* Three longitudinal longerons aligned along local +Z (0 .. 1.2) */}
+          {/* Three solid longitudinal longerons (>= 3-4px on screen) */}
           <group rotation={[Math.PI / 2, 0, 0]}>
-            <mesh material={assets.trimMat} position={[0, 0.6, 0.013]}>
-              <cylinderGeometry args={[0.0026, 0.0032, 1.2, 6]} />
+            <mesh material={assets.trimMat} position={[0, 0.6, 0.022]}>
+              <cylinderGeometry args={[0.0085, 0.0098, 1.2, 8]} />
             </mesh>
-            <mesh material={assets.trimMat} position={[-0.0112, 0.6, -0.0065]}>
-              <cylinderGeometry args={[0.0026, 0.0032, 1.2, 6]} />
+            <mesh material={assets.trimMat} position={[-0.019, 0.6, -0.011]}>
+              <cylinderGeometry args={[0.0085, 0.0098, 1.2, 8]} />
             </mesh>
-            <mesh material={assets.trimMat} position={[0.0112, 0.6, -0.0065]}>
-              <cylinderGeometry args={[0.0026, 0.0032, 1.2, 6]} />
+            <mesh material={assets.trimMat} position={[0.019, 0.6, -0.011]}>
+              <cylinderGeometry args={[0.0085, 0.0098, 1.2, 8]} />
             </mesh>
           </group>
-          {/* Instanced diagonal truss bracing */}
+          {/* Triangular bay rings along boom */}
+          {[0.3, 0.6, 0.9].map((bz) => (
+            <mesh key={`boom-ring-${bz}`} material={assets.trimMat} position={[0, 0, bz]}>
+              <torusGeometry args={[0.024, 0.0055, 6, 3]} />
+            </mesh>
+          ))}
+          {/* Thickened instanced diagonal truss bracing (zero dotted aliasing) */}
           <instancedMesh
             ref={trussBracingRef}
             args={[null, null, trussTransforms.length]}
             material={assets.trimMat}
           >
-            <cylinderGeometry args={[0.0014, 0.0014, 1, 5]} />
+            <cylinderGeometry args={[0.0062, 0.0062, 1, 6]} />
           </instancedMesh>
           {/* Tip instrument pods wrapped in crinkled gold foil (#C9A24A) */}
           <group position={[0, 0, 1.2]}>
             <mesh material={assets.foilMat}>
-              <icosahedronGeometry args={[0.03, 1]} />
+              <icosahedronGeometry args={[0.042, 1]} />
             </mesh>
-            <mesh material={assets.foilMat} position={[0.018, 0.014, -0.036]}>
-              <boxGeometry args={[0.026, 0.022, 0.038]} />
+            <mesh material={assets.foilMat} position={[0.024, 0.018, -0.044]}>
+              <boxGeometry args={[0.034, 0.028, 0.046]} />
             </mesh>
-            <mesh material={assets.trimMat} position={[-0.012, 0, 0.034]} rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[0.005, 0.008, 0.032, 8]} />
+            <mesh material={assets.trimMat} position={[-0.014, 0, 0.042]} rotation={[Math.PI / 2, 0, 0]}>
+              <cylinderGeometry args={[0.008, 0.012, 0.040, 8]} />
             </mesh>
           </group>
         </group>
 
         {/* ============================================================
-            5. POWER BOOM (0.6 long angled down & back) + 3 RTG units (#1A1F29)
+            5. POWER BOOM + 3 DISTINCT FINNED RTG CYLINDERS
            ============================================================ */}
-        <group position={[0.056, -0.024, -0.10]} rotation={[-0.54, Math.PI * 0.72, 0.48]}>
-          {/* Main power boom mast along +Z (0 .. 0.6) */}
-          <mesh material={assets.trimMat} position={[0, 0, 0.30]} rotation={[Math.PI / 2, 0, 0]}>
-            <cylinderGeometry args={[0.007, 0.01, 0.60, 10]} />
+        <group position={[0.058, -0.024, -0.10]} rotation={[-0.54, Math.PI * 0.72, 0.48]}>
+          <mesh material={assets.trimMat} position={[0, 0, 0.31]} rotation={[Math.PI / 2, 0, 0]}>
+            <cylinderGeometry args={[0.013, 0.016, 0.62, 10]} />
           </mesh>
-          {/* 3 stacked cylindrical RTG power units with fine radial cooling fins + ember glow */}
-          {[0.32, 0.44, 0.56].map((zOff, idx) => (
+          {[0.28, 0.43, 0.58].map((zOff, idx) => (
             <group key={`rtg-${idx}`} position={[0, 0, zOff]}>
+              {/* Distinct nuclear RTG cylinder + chamfered end caps */}
               <mesh material={assets.rtgBodyMat} rotation={[Math.PI / 2, 0, 0]}>
-                <cylinderGeometry args={[0.028, 0.028, 0.095, 14]} />
+                <cylinderGeometry args={[0.036, 0.036, 0.115, 16]} />
               </mesh>
-              {/* 6 radial cooling fins */}
-              {[0, 1, 2, 3, 4, 5].map((finIdx) => (
-                <group key={`fin-${finIdx}`} rotation={[0, 0, (finIdx * Math.PI) / 3]}>
-                  <mesh material={assets.trimMat} position={[0.032, 0, 0]}>
-                    <boxGeometry args={[0.014, 0.0025, 0.086]} />
+              <mesh material={assets.trimMat} position={[0, 0, 0.060]} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[0.024, 0.036, 0.014, 16]} />
+              </mesh>
+              <mesh material={assets.trimMat} position={[0, 0, -0.060]} rotation={[Math.PI / 2, 0, 0]}>
+                <cylinderGeometry args={[0.036, 0.024, 0.014, 16]} />
+              </mesh>
+              {/* 8 prominent radial cooling fin blades */}
+              {[0, 1, 2, 3, 4, 5, 6, 7].map((finIdx) => (
+                <group key={`fin-${finIdx}`} rotation={[0, 0, (finIdx * Math.PI) / 4]}>
+                  <mesh material={assets.trimMat} position={[0.044, 0, 0]}>
+                    <boxGeometry args={[0.024, 0.0055, 0.098]} />
                   </mesh>
                 </group>
               ))}
-              {/* Barely visible warm ember glow (#5A1A08) from recessed core band */}
               <mesh rotation={[Math.PI / 2, 0, 0]}>
-                <cylinderGeometry args={[0.0286, 0.0286, 0.012, 14, 1, true]} />
+                <cylinderGeometry args={[0.037, 0.037, 0.014, 16, 1, true]} />
                 <meshStandardMaterial
-                  color="#5A1A08"
-                  emissive="#5A1A08"
-                  emissiveIntensity={1.1}
-                  roughness={0.6}
+                  color="#7A240A"
+                  emissive="#7A240A"
+                  emissiveIntensity={1.25}
+                  roughness={0.55}
                 />
               </mesh>
             </group>
@@ -1075,25 +1209,24 @@ export default function ProbeJP01({
         </group>
 
         {/* ============================================================
-            6. RADIATOR FIN (0.22 tall swept tail fin on rear top)
+            6. BEVELLED RADIATOR FIN (0.24 tall swept tail blade)
            ============================================================ */}
-        <group position={[0, 0.036, -0.25]}>
+        <group position={[0, 0.038, -0.25]}>
           <mesh geometry={assets.radiatorGeo} material={assets.busMat} />
-          {/* Gunmetal leading-edge spine trim along swept blade */}
-          <mesh material={assets.trimMat} position={[0, 0.11, -0.008]} rotation={[-0.55, 0, 0]}>
-            <boxGeometry args={[0.0085, 0.255, 0.008]} />
+          <mesh material={assets.trimMat} position={[0, 0.12, -0.008]} rotation={[-0.55, 0, 0]}>
+            <boxGeometry args={[0.012, 0.275, 0.012]} />
           </mesh>
         </group>
 
         {/* ============================================================
-            7. GOLDEN RECORD (0.12 across, 0.004 thick) on 4 standoffs (+X flank)
+            7. GOLDEN RECORD (0.13 dia polished gold + closest-pass glint)
            ============================================================ */}
-        <group position={[0.094, 0.004, 0.05]} rotation={[0, 0.045, 0]}>
+        <group position={[0.098, 0.004, 0.05]} rotation={[0, 0.045, 0]}>
           <mesh material={assets.goldenRecordMat} rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[0.06, 0.06, 0.004, 36]} />
+            <cylinderGeometry args={[0.065, 0.065, 0.005, 36]} />
           </mesh>
-          <mesh material={assets.trimMat} position={[0.0022, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
-            <cylinderGeometry args={[0.008, 0.008, 0.002, 16]} />
+          <mesh material={assets.trimMat} position={[0.0028, 0, 0]} rotation={[0, 0, Math.PI / 2]}>
+            <cylinderGeometry args={[0.009, 0.009, 0.0025, 16]} />
           </mesh>
           {RECORD_STANDOFFS.map((st, idx) => (
             <mesh
@@ -1102,16 +1235,16 @@ export default function ProbeJP01({
               position={[-0.010, st[1], st[2]]}
               rotation={[0, 0, Math.PI / 2]}
             >
-              <cylinderGeometry args={[0.0022, 0.0022, 0.020, 8]} />
+              <cylinderGeometry args={[0.0026, 0.0026, 0.022, 8]} />
             </mesh>
           ))}
-          {/* Golden Record specular glint + thin blue anamorphic streak */}
-          <mesh ref={recordGlintMeshRef} position={[0.006, 0, 0]} visible={false}>
-            <planeGeometry args={[0.92, 0.044]} />
+          {/* Closest-approach bright flash + short horizontal pale-blue anamorphic streak */}
+          <mesh ref={recordGlintMeshRef} position={[0.008, 0, 0]} visible={false}>
+            <planeGeometry args={[0.72, 0.068]} />
             <shaderMaterial
               ref={recordGlintMatRef}
               vertexShader={sharedQuadVertexShader}
-              fragmentShader={streakFragmentShader}
+              fragmentShader={recordGlintFragmentShader}
               uniforms={recordGlintUniforms}
               transparent
               depthWrite={false}
@@ -1123,32 +1256,44 @@ export default function ProbeJP01({
         </group>
 
         {/* ============================================================
-            8. AFT PROPULSION DECK, ENGINE BELL (0.09 x 0.06) & THRUSTER QUADS
+            8. AFT PROPULSION DECK, ENGINE BELL & 3-LAYER ADDITIVE PLUME
            ============================================================ */}
         <group position={[0, 0, -0.325]}>
-          {/* Aft propulsion adapter collar (-0.25 .. -0.40) */}
-          <group position={[0, 0, 0.0]} scale={[1.0, 0.688, 1.0]} rotation={[Math.PI / 2, 0, 0]}>
+          <group position={[0, 0, 0]} scale={[1.0, 0.70, 1.0]} rotation={[Math.PI / 2, 0, 0]}>
             <mesh material={assets.trimMat} rotation={[0, Math.PI / 8, 0]}>
-              <cylinderGeometry args={[0.059, 0.042, 0.15, 8, 1]} />
+              <cylinderGeometry args={[0.062, 0.044, 0.15, 8, 1]} />
             </mesh>
           </group>
 
-          {/* Engine Bell (-0.40 .. -0.46 = 0.06 long, 0.09 wide exit) */}
           <group position={[0, 0, -0.105]}>
             <mesh material={assets.bellMat} rotation={[Math.PI / 2, 0, 0]}>
-              <cylinderGeometry args={[0.023, 0.045, 0.06, 24, 1, true]} />
+              <cylinderGeometry args={[0.025, 0.048, 0.065, 24, 1, true]} />
             </mesh>
-            {/* Bright metallic engine lip ring */}
-            <mesh position={[0, 0, -0.03]}>
-              <torusGeometry args={[0.045, 0.0024, 8, 28]} />
-              <meshStandardMaterial color="#8A96AA" metalness={0.95} roughness={0.2} />
+            <mesh position={[0, 0, -0.032]}>
+              <torusGeometry args={[0.048, 0.0032, 8, 28]} />
+              <meshStandardMaterial color="#96A4BA" metalness={0.95} roughness={0.18} />
             </mesh>
 
-            {/* Layered Additive Thruster Plume + Shock Diamonds + Flash + Streak */}
-            <group ref={plumeGroupRef} position={[0, 0, -0.032]}>
-              {/* Core white/ice-blue inner plume cone (apex toward -Z) */}
-              <mesh position={[0, 0, -0.22]} rotation={[-Math.PI / 2, 0, 0]}>
-                <coneGeometry args={[0.046, 0.44, 24, 1, true]} />
+            {/* 3-Layer Additive Plume: White Core + Pale-Blue Inner Cone + Violet Outer Sheath */}
+            <group ref={plumeGroupRef} position={[0, 0, -0.034]}>
+              {/* Layer 0: Tight white core (#FFFFFF) with intense shock-diamond pulses */}
+              <mesh position={[0, 0, -0.17]} rotation={[-Math.PI / 2, 0, 0]}>
+                <coneGeometry args={[0.030, 0.34, 24, 1, true]} />
+                <shaderMaterial
+                  ref={plumeCoreMatRef}
+                  vertexShader={plumeVertexShader}
+                  fragmentShader={plumeFragmentShader}
+                  uniforms={plumeCoreUniforms}
+                  transparent
+                  depthWrite={false}
+                  blending={THREE.AdditiveBlending}
+                  side={THREE.DoubleSide}
+                  toneMapped={false}
+                />
+              </mesh>
+              {/* Layer 1: Pale-blue inner cone (#CFE6FF) with animated shock diamonds */}
+              <mesh position={[0, 0, -0.25]} rotation={[-Math.PI / 2, 0, 0]}>
+                <coneGeometry args={[0.054, 0.50, 24, 1, true]} />
                 <shaderMaterial
                   ref={plumeInnerMatRef}
                   vertexShader={plumeVertexShader}
@@ -1161,9 +1306,9 @@ export default function ProbeJP01({
                   toneMapped={false}
                 />
               </mesh>
-              {/* Soft #7B61FF violet outer sheath at ~20% opacity */}
-              <mesh position={[0, 0, -0.27]} rotation={[-Math.PI / 2, 0, 0]}>
-                <coneGeometry args={[0.072, 0.54, 24, 1, true]} />
+              {/* Layer 2: Faint violet outer sheath (#7B61FF) */}
+              <mesh position={[0, 0, -0.32]} rotation={[-Math.PI / 2, 0, 0]}>
+                <coneGeometry args={[0.086, 0.64, 24, 1, true]} />
                 <shaderMaterial
                   ref={plumeOuterMatRef}
                   vertexShader={plumeVertexShader}
@@ -1176,19 +1321,17 @@ export default function ProbeJP01({
                   toneMapped={false}
                 />
               </mesh>
-              {/* Blue rear engine point light */}
               <pointLight
                 ref={plumeLightRef}
-                color="#9FD0FF"
-                intensity={0.45}
-                distance={6}
+                color="#CFE6FF"
+                intensity={0.55}
+                distance={7}
                 decay={1.5}
                 position={[0, 0, -0.08]}
               />
             </group>
 
-            {/* 0.15s radial ignition shock ring */}
-            <mesh ref={shockRingMeshRef} position={[0, 0, -0.034]} visible={false}>
+            <mesh ref={shockRingMeshRef} position={[0, 0, -0.036]} visible={false}>
               <planeGeometry args={[1, 1]} />
               <shaderMaterial
                 ref={shockRingMatRef}
@@ -1203,9 +1346,8 @@ export default function ProbeJP01({
               />
             </mesh>
 
-            {/* Subtle horizontal anamorphic optical streak flare */}
-            <mesh ref={streakMeshRef} position={[0, 0, -0.04]} visible={false}>
-              <planeGeometry args={[0.62, 0.042]} />
+            <mesh ref={streakMeshRef} position={[0, 0, -0.042]} visible={false}>
+              <planeGeometry args={[0.64, 0.044]} />
               <shaderMaterial
                 ref={streakMatRef}
                 vertexShader={sharedQuadVertexShader}
@@ -1220,14 +1362,13 @@ export default function ProbeJP01({
             </mesh>
           </group>
 
-          {/* Faint blue aft status LED */}
-          <mesh position={[0.036, 0.024, -0.04]}>
-            <sphereGeometry args={[0.004, 8, 8]} />
+          <mesh position={[0.038, 0.025, -0.04]}>
+            <sphereGeometry args={[0.0042, 8, 8]} />
             <meshBasicMaterial color={[0.35, 1.15, 1.85]} toneMapped={false} />
           </mesh>
         </group>
 
-        {/* 4 tiny attitude-thruster quad clusters & 0.12s white-blue additive jet puffs */}
+        {/* 4 attitude-thruster quad clusters & 0.12s white-blue additive jet puffs */}
         {THRUSTER_QUADS.map((quad, i) => {
           SCRATCH_DIR.set(quad.dir[0], quad.dir[1], quad.dir[2]).normalize()
           SCRATCH_QUAT.setFromUnitVectors(SCRATCH_AXIS_Y, SCRATCH_DIR)
@@ -1235,24 +1376,21 @@ export default function ProbeJP01({
           const qAngle = Math.atan2(quad.pos[1], quad.pos[0])
           return (
             <group key={`quad-${i}`} position={quad.pos}>
-              {/* Thruster quad block */}
               <mesh material={assets.trimMat} rotation={[0, 0, qAngle]}>
-                <boxGeometry args={[0.016, 0.012, 0.018]} />
+                <boxGeometry args={[0.018, 0.014, 0.020]} />
               </mesh>
-              {/* Two orthogonal micro-nozzles */}
-              <mesh material={assets.trimMat} position={[quad.dir[0] * 0.009, quad.dir[1] * 0.009, 0]} rotation={qRot}>
-                <cylinderGeometry args={[0.0018, 0.003, 0.007, 6]} />
+              <mesh material={assets.trimMat} position={[quad.dir[0] * 0.010, quad.dir[1] * 0.010, 0]} rotation={qRot}>
+                <cylinderGeometry args={[0.0024, 0.0038, 0.009, 6]} />
               </mesh>
-              {/* 0.12s white-blue additive attitude puff jet flaring outward from nozzle */}
               <mesh
                 ref={(el) => {
                   puffMeshRefs.current[i] = el
                 }}
                 visible={false}
-                position={[quad.dir[0] * 0.048, quad.dir[1] * 0.048, 0]}
+                position={[quad.dir[0] * 0.052, quad.dir[1] * 0.052, 0]}
                 rotation={qRot}
               >
-                <cylinderGeometry args={[0.015, 0.0022, 0.085, 10, 1, true]} />
+                <cylinderGeometry args={[0.018, 0.003, 0.095, 10, 1, true]} />
                 <shaderMaterial
                   ref={(el) => {
                     puffMatRefs.current[i] = el
@@ -1274,7 +1412,7 @@ export default function ProbeJP01({
         {/* ============================================================
             9. AMBER BEACON (#FFB347 blinking 1.2s ON every 5.0s, crisp 30% size)
            ============================================================ */}
-        <group position={[0, 0.068, -0.08]}>
+        <group position={[0, 0.072, -0.08]}>
           <mesh>
             <sphereGeometry args={[0.002, 10, 10]} />
             <meshStandardMaterial

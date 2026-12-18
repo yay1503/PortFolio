@@ -264,7 +264,7 @@ export default function DepartureStarfield() {
   const galaxyMatRef = useRef(null)
 
   const departureCurve = useMemo(() => createDepartureCurve(), [])
-  const warpedLut = useMemo(() => buildDepartureWarpedLut(512), [])
+  const warpedLut = useMemo(() => buildDepartureWarpedLut(512, departureCurve), [departureCurve])
 
   // Halved star counts: ~10,000 desktop / ~3,500 mobile across 3 distinct depth layers
   const starCounts = useMemo(

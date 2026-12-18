@@ -34,8 +34,8 @@ const SLINGSHOT_BURN_FOV = 60
 const RELEASE_CHASE_FOV = 75
 const REAR_CAM_FOV = 52
 const MAX_SCROLL = 2.0
-const PHASE3_FOLLOW_CAM = new THREE.Vector3(61.85, 6.85, -162.6)
-const PHASE3_FOLLOW_LOOK = new THREE.Vector3(63.4, 9.2, -179.4)
+const PHASE3_FOLLOW_CAM = new THREE.Vector3(62.8, 10.1, -168.5)
+const PHASE3_FOLLOW_LOOK = new THREE.Vector3(63.4, 11.2, -180.6)
 const REAR_CAM_LOOK = STOP_BY_ID.contact.sectionPos.clone().lerp(HOME_GALAXY_POS, 0.36)
 const PROBE_POS_SCRATCH = new THREE.Vector3()
 const PROBE_QUAT_SCRATCH = new THREE.Quaternion()
@@ -61,7 +61,7 @@ export default function FlightController() {
 
   const { cameraCurve, lookCurve } = useMemo(() => createFlightCurves(), [])
   const departureCurve = useMemo(() => createDepartureCurve(), [])
-  const warpedLut = useMemo(() => buildDepartureWarpedLut(512), [])
+  const warpedLut = useMemo(() => buildDepartureWarpedLut(512, departureCurve), [departureCurve])
 
   // Phase 4 -> Phase 6 chase camera & look splines (keeps BH in lower-left while Probe pulls upper-right)
   const chaseCamCurve = useMemo(

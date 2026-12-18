@@ -4,8 +4,10 @@ import {
   Bloom,
   ChromaticAberration,
   EffectComposer,
+  FXAA,
   LensDistortion,
   Noise,
+  SMAA,
   Vignette,
 } from '@react-three/postprocessing'
 import * as THREE from 'three'
@@ -209,6 +211,7 @@ function PostEffects() {
           offset={[0.0003, 0.0003]}
         />
       )}
+      {isMobile ? <FXAA /> : <SMAA />}
       <Noise ref={noiseRef} opacity={0.025} premultiply />
       <Vignette ref={vignetteRef} offset={0.45} darkness={0.32} />
     </EffectComposer>
