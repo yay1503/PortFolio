@@ -25,6 +25,7 @@ import DepartureEdgeHaze from './components/act5/DepartureEdgeHaze'
 import DepartureForegroundDust from './components/act5/DepartureForegroundDust'
 import DepartureLandmarks from './components/act5/DepartureLandmarks'
 import DepartureStarfield from './components/act5/DepartureStarfield'
+import DepartureWormhole from './components/act5/DepartureWormhole'
 import DepartureSystem from './components/act5/DepartureSystem'
 import DistantRepoGalaxy from './components/act5/DistantRepoGalaxy'
 import FlightController from './components/act5/FlightController'
@@ -122,7 +123,14 @@ function PostEffects() {
     const dep = activeAct === 5 ? departureProgressRef.current : 0
     const releaseCa =
       activeAct === 5 && dep >= 0.39
-        ? THREE.MathUtils.smoothstep(dep, 0.39, 0.52) * 0.0014 * (1 - THREE.MathUtils.smoothstep(dep, 0.72, 0.80))
+        ? THREE.MathUtils.smoothstep(dep, 0.39, 0.52) * 0.0014 * (1 - THREE.MathUtils.smoothstep(dep, 0.752, 0.765))
+        : 0
+    // Intensify subtle optical edge chromatic aberration diving into & through wormhole (0.67 -> 0.755)
+    const wormholeCa =
+      activeAct === 5 && dep >= 0.67 && dep <= 0.764
+        ? THREE.MathUtils.smoothstep(dep, 0.67, 0.715) *
+          (1 - THREE.MathUtils.smoothstep(dep, 0.752, 0.762)) *
+          0.0016
         : 0
     const isLookBack = activeAct === 5 && dep >= 0.52 && dep < 0.59
     const silenceFade =
@@ -130,13 +138,13 @@ function PostEffects() {
         ? 1 - THREE.MathUtils.smoothstep(dep, 0.79, 0.88)
         : 1
 
-    // Transition scene background smoothly to pure #000000 across Edge & Haze (0.73 -> 0.80) or calm reduced-motion fade
+    // Transition scene background cleanly to pure #000000 right on wormhole exit (0.752 -> 0.762)
     if (state.scene.background instanceof THREE.Color) {
       const voidT =
         activeAct === 5
           ? reducedMotion
             ? THREE.MathUtils.smoothstep(dep, 0.02, 0.25)
-            : THREE.MathUtils.smoothstep(dep, 0.73, 0.80)
+            : THREE.MathUtils.smoothstep(dep, 0.752, 0.762)
           : 0
       state.scene.background.lerpColors(BG_SPACE_COLOR, BG_PURE_BLACK, voidT)
     }
@@ -155,7 +163,7 @@ function PostEffects() {
       const ca = isLookBack
         ? 0.0005
         : activeAct === 5 && dep >= 0.39
-          ? 0.0003 * silenceFade + releaseCa
+          ? 0.0003 * silenceFade + releaseCa + wormholeCa
           : 0.0003 + holdSq * 0.0085
       chromaticRef.current.offset.set(ca, ca)
     }
@@ -282,6 +290,7 @@ export default function App() {
             <DepartureEdgeHaze />
             <DepartureStarfield />
             <DepartureLandmarks />
+            <DepartureWormhole />
             <DepartureForegroundDust />
             <DepartureSystem />
           </>

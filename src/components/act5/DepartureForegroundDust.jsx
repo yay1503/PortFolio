@@ -171,11 +171,11 @@ export default function DepartureForegroundDust() {
     const dep = act === 5 ? departureProgressRef.current : 0
     const isRearCam = dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
 
-    // Active across 0.39 -> 0.76 (fading out before 46.5 Gly & paused cleanly during Rear Cam optical dish shot)
+    // Active across 0.39 -> 0.75 (completely gone before 0.765 void exit & 46.5 Gly; hidden in Rear Cam)
     const fadeIn = smoothstep(DEPARTURE_PHASE4_START, 0.43, dep)
-    const fadeOut = 1.0 - smoothstep(0.69, 0.76, dep)
+    const fadeOut = 1.0 - smoothstep(0.68, 0.748, dep)
     const opacity =
-      act === 5 && !getPrefersReducedMotion() && !isRearCam && dep >= DEPARTURE_PHASE4_START && dep <= 0.76
+      act === 5 && !getPrefersReducedMotion() && !isRearCam && dep >= DEPARTURE_PHASE4_START && dep <= 0.75
         ? fadeIn * fadeOut
         : 0.0
 

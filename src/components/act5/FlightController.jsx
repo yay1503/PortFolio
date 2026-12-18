@@ -32,6 +32,7 @@ import { getPrefersReducedMotion } from '../../utils/reducedMotion'
 const BASE_FOV = 45
 const SLINGSHOT_BURN_FOV = 60
 const RELEASE_CHASE_FOV = 75
+const WORMHOLE_PEAK_FOV = 98
 const REAR_CAM_FOV = 52
 const MAX_SCROLL = 2.0
 const PHASE3_FOLLOW_CAM = new THREE.Vector3(62.8, 10.1, -168.5)
@@ -350,6 +351,11 @@ export default function FlightController() {
       if (!reducedMotion) {
         if (isLookBack) {
           targetFov = REAR_CAM_FOV
+        } else if (dep >= 0.67 && dep <= 0.768) {
+          // Smoothly widen 75° -> 98° diving into wormhole throat, hold inside tunnel, return 98° -> 75° on exit
+          const whIn = smoothstep(0.67, 0.712, dep)
+          const whOut = 1.0 - smoothstep(0.750, 0.765, dep)
+          targetFov = RELEASE_CHASE_FOV + (WORMHOLE_PEAK_FOV - RELEASE_CHASE_FOV) * (whIn * whOut)
         } else if (dep >= DEPARTURE_PHASE5_END) {
           targetFov = RELEASE_CHASE_FOV
         } else if (dep >= DEPARTURE_PHASE4_START) {
@@ -487,10 +493,11 @@ export default function FlightController() {
         .addScaledVector(BH_RIGHT_SCRATCH, (1.45 * bhFrameWeight + 0.95 * (1 - bhFrameWeight)) + swingSide)
         .addScaledVector(BH_UP_SCRATCH, 1.35 * bhFrameWeight + 0.85 * (1 - bhFrameWeight))
 
-      // Subtle rule-of-thirds lead (~60% X, ~44% Y during Release, easing gently to center through Thinning)
+      // Center ProbeJP01 dead-center foreground inside the wormhole throat (0.67 -> 0.755)
       const thirdsWeight = 1.0 - smoothstep(DEPARTURE_PHASE5_END, 0.66, dep)
-      const ndcTargetX = 0.22 * thirdsWeight + 0.04 * (1.0 - thirdsWeight)
-      const ndcTargetY = 0.12 * thirdsWeight + 0.02 * (1.0 - thirdsWeight)
+      const whCenterFade = 1.0 - smoothstep(0.665, 0.695, dep)
+      const ndcTargetX = (0.22 * thirdsWeight + 0.04 * (1.0 - thirdsWeight)) * whCenterFade
+      const ndcTargetY = (0.12 * thirdsWeight + 0.02 * (1.0 - thirdsWeight)) * whCenterFade
 
       FORWARD_SCRATCH.subVectors(PROBE_POS_SCRATCH, CHASE_POS_SCRATCH)
       const distP = Math.max(1.0, FORWARD_SCRATCH.length())
@@ -626,14 +633,23 @@ export default function FlightController() {
     CAM_POS_SCRATCH.addScaledVector(RIGHT_SCRATCH, parallaxXRef.current)
     CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, parallaxYRef.current)
 
-    // Subtle engine-ignition camera micro-shake during Phase 3 full burn (0.26 -> 0.31)
-    if (!reducedMotion && dep < DEPARTURE_PHASE4_START && burnCamT > 0.002 && state.size.width >= 768) {
+    // Subtle engine-ignition camera micro-shake (0.26 -> 0.31) & rising wormhole transit shake (0.67 -> 0.755)
+    if (!reducedMotion && state.size.width >= 768) {
       const elapsed = state.clock.elapsedTime
-      const shakeEnv = Math.sin(burnCamT * Math.PI * 0.85) * 0.015
-      const sx = (Math.sin(elapsed * 43.7) * 0.65 + Math.cos(elapsed * 73.1) * 0.35) * shakeEnv
-      const sy = (Math.cos(elapsed * 51.3) * 0.65 + Math.sin(elapsed * 67.9) * 0.35) * shakeEnv
-      CAM_POS_SCRATCH.addScaledVector(RIGHT_SCRATCH, sx)
-      CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, sy)
+      let shakeEnv = 0
+      if (dep < DEPARTURE_PHASE4_START && burnCamT > 0.002) {
+        shakeEnv = Math.sin(burnCamT * Math.PI * 0.85) * 0.015
+      } else if (dep >= 0.67 && dep <= 0.76) {
+        const whShakeIn = smoothstep(0.67, 0.715, dep)
+        const whShakeOut = 1.0 - smoothstep(0.750, 0.760, dep)
+        shakeEnv = whShakeIn * whShakeOut * 0.068
+      }
+      if (shakeEnv > 0.0005) {
+        const sx = (Math.sin(elapsed * 43.7) * 0.65 + Math.cos(elapsed * 73.1) * 0.35) * shakeEnv
+        const sy = (Math.cos(elapsed * 51.3) * 0.65 + Math.sin(elapsed * 67.9) * 0.35) * shakeEnv
+        CAM_POS_SCRATCH.addScaledVector(RIGHT_SCRATCH, sx)
+        CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, sy)
+      }
     }
 
     // Apply critically-damped cinema spring lag (~0.12s trail) during chase & ignition burn;
