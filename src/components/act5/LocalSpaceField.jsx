@@ -323,13 +323,13 @@ export default function LocalSpaceField() {
     const act = usePortfolioStore.getState().act
     const jt = journeyTimelineRef.current.time
 
-    // Cross-fade into local space at Dive end, and hand off seamlessly to DepartureStarfield across 0.31 -> 0.56
+    // Cross-fade into local space at Dive end, and hand off seamlessly to DepartureStarfield across Release (0.39 -> 0.59)
     const baseFade =
       act >= 5
         ? 1
         : THREE.MathUtils.clamp((jt - 7.6) / 1.2, 0, 1)
     const dep = act >= 5 ? departureProgressRef.current : 0
-    const depHandoff = dep <= 0.31 ? 1 : 1 - THREE.MathUtils.smoothstep(dep, 0.31, 0.56)
+    const depHandoff = dep <= 0.39 ? 1 : 1 - THREE.MathUtils.smoothstep(dep, 0.39, 0.59)
     const fade = baseFade * depHandoff
 
     if (groupRef.current) {

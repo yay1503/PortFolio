@@ -10,18 +10,18 @@ import { spaceAudio } from '../../utils/spaceAudio'
 
 function formatVelocity(dep) {
   if (dep >= 0.86) return '—'
-  if (dep < 0.18) {
-    const v = (dep / 0.18) * 0.02
+  if (dep < 0.23) {
+    const v = Math.max(0, (dep - 0.09) / 0.14) * 0.02
     return `${v.toFixed(2)}c`
   }
-  if (dep < 0.31) {
-    const t = (dep - 0.18) / 0.13
+  if (dep < 0.39) {
+    const t = (dep - 0.23) / 0.16
     const ease = t * t * (3 - 2 * t)
     const v = 0.02 + ease * 0.29
     return `${v.toFixed(2)}c`
   }
-  if (dep < 0.68) {
-    const t = (dep - 0.31) / 0.37
+  if (dep < 0.73) {
+    const t = (dep - 0.39) / 0.34
     const ease = 1 - Math.pow(1 - t, 1.85)
     const v = 0.31 + ease * 0.68
     return `${v.toFixed(2)}c`
@@ -31,37 +31,37 @@ function formatVelocity(dep) {
 
 function formatDistanceFromHome(dep) {
   if (dep >= 0.86) return '—'
-  if (dep < 0.18) {
-    const ly = (dep / 0.18) * 0.15
+  if (dep < 0.23) {
+    const ly = Math.max(0, (dep - 0.09) / 0.14) * 0.15
     return `${ly.toFixed(2)} LY`
   }
-  if (dep < 0.38) {
-    const t = (dep - 0.18) / 0.20
+  if (dep < 0.43) {
+    const t = (dep - 0.23) / 0.20
     const ly = 0.2 + Math.pow(t, 2.4) * 949.8
     return `${ly.toFixed(1)} LY`
   }
-  if (dep < 0.49) {
-    const t = (dep - 0.38) / 0.11
+  if (dep < 0.52) {
+    const t = (dep - 0.43) / 0.09
     const kly = 1.0 + Math.pow(t, 1.8) * 99.0
     return `${kly.toFixed(kly >= 100 ? 0 : 1)} kLY`
   }
-  if (dep < 0.515) {
-    const t = (dep - 0.49) / 0.025
+  if (dep < 0.56) {
+    const t = (dep - 0.52) / 0.04
     const kly = 100 + t * 880
     return `${Math.round(kly)} kLY`
   }
-  if (dep < 0.56) {
-    const t = (dep - 0.515) / 0.045
+  if (dep < 0.61) {
+    const t = (dep - 0.56) / 0.05
     const mly = 1.0 + t * 1.5
     return `${mly.toFixed(1)} MLY`
   }
-  if (dep < 0.62) {
-    const t = (dep - 0.56) / 0.06
+  if (dep < 0.65) {
+    const t = (dep - 0.61) / 0.04
     const mly = 2.5 + Math.pow(t, 1.9) * 987.5
     return `${mly >= 100 ? Math.round(mly) : mly.toFixed(1)} MLY`
   }
   if (dep < 0.73) {
-    const t = (dep - 0.62) / 0.11
+    const t = (dep - 0.65) / 0.08
     const gly = 1.0 + Math.pow(t, 1.35) * 45.5
     return `${gly.toFixed(1)} Gly`
   }
@@ -157,10 +157,10 @@ export default function DepartureHUD() {
         departureAudio.update(0, now * 0.001, reducedMotion)
       }
 
-      // Phase 1 Wake (0.00 -> 0.07): slide in 7vh bars; Phase 8 Last Light (0.82 -> 0.89): slide smoothly back out
+      // Wake (0.09 -> 0.15): slide in 7vh bars; Last Light (0.82 -> 0.88): slide smoothly back out
       const showCinematics = !reducedMotion
-      const barIn = showCinematics && u >= 0.96 ? Math.max(0, Math.min(1, p / 0.07)) : 0
-      const barOut = p >= 0.82 ? 1 - Math.max(0, Math.min(1, (p - 0.82) / 0.07)) : 1
+      const barIn = showCinematics && u >= 0.96 ? Math.max(0, Math.min(1, (p - 0.09) / 0.06)) : 0
+      const barOut = p >= 0.82 ? 1 - Math.max(0, Math.min(1, (p - 0.82) / 0.06)) : 1
       const barT = barIn * barOut
       const barEase = barT * barT * (3 - 2 * barT)
 
@@ -175,7 +175,7 @@ export default function DepartureHUD() {
 
       // Corner Telemetry HUD active across 0.02 -> 0.92 (stays inside safe margin below 7vh letterbox bar)
       const hudIn = showCinematics && isEligible && p > 0.02 ? Math.min(1, (p - 0.02) / 0.04) : 0
-      const hudOut = p >= 0.88 ? 1 - Math.min(1, (p - 0.88) / 0.04) : 1
+      const hudOut = p >= 0.875 ? 1 - Math.min(1, (p - 0.875) / 0.03) : 1
       const hudFade = hudIn * hudOut
 
       const topSafeOffsetPx = barEase * 12

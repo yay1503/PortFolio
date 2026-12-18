@@ -45,10 +45,10 @@ export const FLIGHT_STOPS = [
     id: 'contact',
     label: 'Contact',
     t: 1.0,
-    // Framed at D=18.5, X=+2.943 with massScale=1.20 so R occupies ~21% of viewport height
-    // and sits cleanly at ~38% from left edge, leaving the right half open for the Contact UI.
-    cameraPos: new THREE.Vector3(60.943, 7.2, -163.5),
-    lookAt: new THREE.Vector3(60.943, 7.2, -182.0),
+    // Framed at D=18.5, X=+3.48 with massScale=1.20 so R occupies ~21% of viewport height
+    // and sits cleanly at ~36% from left edge, keeping the outer disc tip clear of the Contact UI.
+    cameraPos: new THREE.Vector3(61.48, 7.2, -163.5),
+    lookAt: new THREE.Vector3(61.48, 7.2, -182.0),
     sectionPos: new THREE.Vector3(58.0, 7.2, -182.0),
   },
 ]

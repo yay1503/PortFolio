@@ -24,7 +24,7 @@ export default function DepartureRearCamOverlay() {
     const sync = () => {
       const dep = isEligible ? departureProgressRef.current : 0
       const u = isEligible ? scrollProgressRef.current : 0
-      const active = isEligible && u >= 0.99 && dep >= 0.47 && dep < 0.54
+      const active = isEligible && u >= 0.99 && dep >= 0.52 && dep < 0.59
 
       if (rootRef.current) {
         rootRef.current.style.opacity = active ? '1' : '0'

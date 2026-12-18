@@ -107,11 +107,11 @@ export default function DepartureEdgeHaze() {
     const act = usePortfolioStore.getState().act
     const dep = act === 5 ? departureProgressRef.current : 0
 
-    // Swell in 0.68 -> 0.74, fade completely to #000000 by 0.79
-    const swell = smoothstep(0.68, 0.74, dep)
-    const fadeOut = 1.0 - smoothstep(0.74, 0.79, dep)
+    // Swell in 0.73 -> 0.765, fade completely to #000000 by 0.80
+    const swell = smoothstep(0.73, 0.765, dep)
+    const fadeOut = 1.0 - smoothstep(0.765, 0.80, dep)
     const opacity =
-      act === 5 && !getPrefersReducedMotion() && dep >= 0.68 && dep <= 0.79
+      act === 5 && !getPrefersReducedMotion() && dep >= 0.73 && dep <= 0.80
         ? swell * fadeOut
         : 0.0
 

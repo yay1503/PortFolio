@@ -176,8 +176,8 @@ class DepartureAudioEngine {
     const now = this.ctx.currentTime
     const tc = 0.06
 
-    // Reduced-motion path or Ending silence (0.89 -> 1.00): complete silence
-    if (reducedMotion || dep <= 0.002 || dep >= 0.89) {
+    // Reduced-motion path or Ending silence (0.88 -> 1.00): complete silence
+    if (reducedMotion || dep <= 0.09 || dep >= 0.88) {
       this.subGain.gain.setTargetAtTime(0, now, 0.04)
       this.toneGain.gain.setTargetAtTime(0, now, 0.04)
       this.noiseGain.gain.setTargetAtTime(0, now, 0.04)
@@ -186,19 +186,19 @@ class DepartureAudioEngine {
       return
     }
 
-    // 1. Sub-hum: Wake (0.00->0.07) steady -> swells in Slingshot roar (0.18->0.31) -> drops in Thinning (0.54->0.68)
-    const wakeIn = smoothstep(0.0, 0.06, dep)
-    const slingshotRoar = smoothstep(0.20, 0.28, dep) * (1 - smoothstep(0.32, 0.44, dep))
-    const thinningDrop = 1 - smoothstep(0.54, 0.67, dep)
+    // 1. Sub-hum: Wake (0.09->0.15) steady -> swells in Slingshot roar (0.23->0.39) -> drops in Thinning (0.59->0.73)
+    const wakeIn = smoothstep(0.09, 0.14, dep)
+    const slingshotRoar = smoothstep(0.28, 0.36, dep) * (1 - smoothstep(0.39, 0.49, dep))
+    const thinningDrop = 1 - smoothstep(0.59, 0.72, dep)
     const subLvl = wakeIn * (0.14 + slingshotRoar * 0.28) * thinningDrop
-    const subFreq = 46 + slingshotRoar * 18 + smoothstep(0.31, 0.47, dep) * 8
+    const subFreq = 46 + slingshotRoar * 18 + smoothstep(0.39, 0.52, dep) * 8
     this.subOsc.frequency.setTargetAtTime(subFreq, now, tc)
     this.subGain.gain.setTargetAtTime(subLvl, now, tc)
 
-    // 2. Entry tension tone -> Release velocity rise -> Thinning filter close
-    const entryRise = smoothstep(0.07, 0.18, dep)
-    const releaseClimb = smoothstep(0.31, 0.47, dep)
-    const thinClose = 1 - smoothstep(0.54, 0.68, dep)
+    // 2. Entry tension tone (0.15->0.23) -> Release velocity rise (0.39->0.52) -> Thinning filter close (0.59->0.73)
+    const entryRise = smoothstep(0.15, 0.23, dep)
+    const releaseClimb = smoothstep(0.39, 0.52, dep)
+    const thinClose = 1 - smoothstep(0.59, 0.73, dep)
     const toneFreq = 68 + entryRise * 42 + releaseClimb * 96
     const toneCutoff = (180 + entryRise * 240 + slingshotRoar * 360 + releaseClimb * 540) * (0.25 + 0.75 * thinClose)
     const toneLvl = entryRise * (0.08 + releaseClimb * 0.09) * thinClose
@@ -206,27 +206,27 @@ class DepartureAudioEngine {
     this.toneFilter.frequency.setTargetAtTime(Math.max(80, toneCutoff), now, tc)
     this.toneGain.gain.setTargetAtTime(toneLvl, now, tc)
 
-    // 3. Gravitational whoosh (0.18 -> 0.267) -> ignition roar (0.267 -> 0.31) -> drops away by 0.68
-    const whooshIn = smoothstep(0.16, 0.25, dep)
-    const ignitionPeak = smoothstep(0.265, 0.295, dep) * (1 - smoothstep(0.315, 0.40, dep))
+    // 3. Gravitational whoosh (0.23->0.345) -> ignition roar (0.345->0.39) -> drops away by 0.73
+    const whooshIn = smoothstep(0.22, 0.32, dep)
+    const ignitionPeak = smoothstep(0.345, 0.375, dep) * (1 - smoothstep(0.39, 0.47, dep))
     const noiseCut = (110 + whooshIn * 180 + ignitionPeak * 580 + releaseClimb * 260) * (0.15 + 0.85 * thinClose)
     const noiseLvl = whooshIn * (0.09 + ignitionPeak * 0.32 + releaseClimb * 0.07) * thinClose
     this.noiseFilter.frequency.setTargetAtTime(Math.max(70, noiseCut), now, tc)
     this.noiseGain.gain.setTargetAtTime(noiseLvl, now, tc)
 
-    // 4. The Edge (0.68 -> 0.79): faint high ethereal drone
-    const edgeIn = smoothstep(0.68, 0.735, dep)
-    const edgeOut = 1 - smoothstep(0.75, 0.795, dep)
+    // 4. Edge & Haze (0.73 -> 0.80): faint high ethereal drone
+    const edgeIn = smoothstep(0.73, 0.765, dep)
+    const edgeOut = 1 - smoothstep(0.77, 0.805, dep)
     const ethLvl = edgeIn * edgeOut * 0.085
     this.etherealOscA.frequency.setTargetAtTime(428 + edgeIn * 10, now, tc)
     this.etherealOscB.frequency.setTargetAtTime(642 + edgeIn * 15, now, tc)
     this.etherealGain.gain.setTargetAtTime(ethLvl, now, tc)
 
-    // 5. Last Light (0.79 -> 0.88): one soft, final fading tone
-    const llIn = smoothstep(0.785, 0.815, dep)
-    const llOut = 1 - smoothstep(0.835, 0.88, dep)
+    // 5. Last Light (0.80 -> 0.88): one soft, final fading tone
+    const llIn = smoothstep(0.795, 0.82, dep)
+    const llOut = 1 - smoothstep(0.84, 0.88, dep)
     const llLvl = llIn * llOut * 0.11
-    const llFreq = 264 - smoothstep(0.79, 0.88, dep) * 48
+    const llFreq = 264 - smoothstep(0.80, 0.88, dep) * 48
     this.lastLightOsc.frequency.setTargetAtTime(llFreq, now, tc)
     this.lastLightGain.gain.setTargetAtTime(llLvl, now, tc)
   }

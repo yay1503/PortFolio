@@ -268,7 +268,7 @@ export const usePortfolioStore = create((set) => ({
     const reduced = getPrefersReducedMotion()
     departureAutoPlayRef.current = !reduced
     set({
-      targetScrollProgress: reduced ? 1.96 : 1.07,
+      targetScrollProgress: reduced ? 1.96 : 1.09,
       selectedPlanet: null,
       focusedConstellation: null,
       focusedActivityMonth: null,
@@ -289,7 +289,7 @@ export const usePortfolioStore = create((set) => ({
   stepDepartureBack: () => {
     departureAutoPlayRef.current = false
     const cur = departureProgressRef.current
-    const targetDep = cur <= 0.14 ? 0 : cur - 0.12
+    const targetDep = cur <= 0.16 ? 0 : cur - 0.12
     set({
       targetScrollProgress: 1.0 + targetDep,
       selectedPlanet: null,

@@ -643,16 +643,16 @@ export default function ProbeJP01({
       ctrl.triggerPuffMask = 0
     }
 
-    // 1. Blinking #FFB347 amber beacon (1.2s ON every 5.0s, modulated by timeScale)
+    // 1. Blinking #FFB347 amber beacon (30% bloom/radius so it never glares as a yellow blob)
     const beaconMod = clocks.beaconElapsed % 5.0
     const beaconRise = THREE.MathUtils.smoothstep(beaconMod, 0.0, 0.06)
     const beaconFall = 1.0 - THREE.MathUtils.smoothstep(beaconMod, 1.10, 1.24)
     const beaconOn = beaconMod < 1.26 ? beaconRise * beaconFall : 0.0
     if (beaconMatRef.current) {
-      beaconMatRef.current.emissiveIntensity = 0.08 + beaconOn * 3.8
+      beaconMatRef.current.emissiveIntensity = 0.024 + beaconOn * 1.14
     }
     if (beaconLightRef.current) {
-      beaconLightRef.current.intensity = beaconOn * 0.45
+      beaconLightRef.current.intensity = beaconOn * 0.135
     }
 
     // 2. Science Boom damped spring flex (+/- 0.01 rad over 1.5s on ignition)
@@ -1272,16 +1272,16 @@ export default function ProbeJP01({
         })}
 
         {/* ============================================================
-            9. AMBER BEACON (#FFB347 blinking 1.2s ON every 5.0s)
+            9. AMBER BEACON (#FFB347 blinking 1.2s ON every 5.0s, crisp 30% size)
            ============================================================ */}
         <group position={[0, 0.068, -0.08]}>
           <mesh>
-            <sphereGeometry args={[0.0065, 10, 10]} />
+            <sphereGeometry args={[0.002, 10, 10]} />
             <meshStandardMaterial
               ref={beaconMatRef}
               color="#FFB347"
               emissive="#FFB347"
-              emissiveIntensity={0.1}
+              emissiveIntensity={0.03}
               toneMapped={false}
             />
           </mesh>
@@ -1289,7 +1289,7 @@ export default function ProbeJP01({
             ref={beaconLightRef}
             color="#FFB347"
             intensity={0}
-            distance={1.6}
+            distance={0.5}
             decay={2}
           />
         </group>

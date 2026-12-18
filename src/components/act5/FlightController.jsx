@@ -271,10 +271,10 @@ export default function FlightController() {
     // Pause camera flight updates when a project modal is open
     if (selectedPlanet !== null) return
 
-    // Gentle auto-scroll when "Begin departure ↓" is active (stops on manual scroll or Phase 3 end 1.31)
+    // Gentle auto-scroll when "Begin departure ↓" is active (33s pace; stops on manual scroll or Slingshot end 1.39)
     if (departureAutoPlayRef.current && act === 5) {
-      scrollTargetRef.current = Math.min(1.31, scrollTargetRef.current + dt * 0.0365)
-      if (scrollTargetRef.current >= 1.31) {
+      scrollTargetRef.current = Math.min(1.39, scrollTargetRef.current + dt * 0.0303)
+      if (scrollTargetRef.current >= 1.39) {
         departureAutoPlayRef.current = false
       }
     }
@@ -293,13 +293,13 @@ export default function FlightController() {
 
     const reducedMotion = getPrefersReducedMotion()
 
-    // Phase 3 burn FOV (45 -> 60 across 0.26..0.31), Phase 4 release (60 -> 75 across 0.31..0.47),
-    // Phase 5 Look Back cut (52 deg across 0.47..0.54), cutting back cleanly to 75 deg at 0.54+
-    const burnCamT = reducedMotion ? 0 : smoothstep(0.26, DEPARTURE_PHASE4_START, dep)
+    // Slingshot burn FOV (45 -> 60 across 0.345..0.39), Release (60 -> 75 across 0.39..0.52),
+    // Rear Camera cut (52 deg across 0.52..0.59), cutting back cleanly to 75 deg at 0.59+
+    const burnCamT = reducedMotion ? 0 : smoothstep(0.345, DEPARTURE_PHASE4_START, dep)
     const releaseT = reducedMotion
       ? 0
       : THREE.MathUtils.clamp(
-          (dep - DEPARTURE_PHASE4_START) / 0.25,
+          (dep - DEPARTURE_PHASE4_START) / 0.22,
           0,
           1,
         )
@@ -315,7 +315,7 @@ export default function FlightController() {
         } else if (dep >= DEPARTURE_PHASE4_START) {
           const chaseFovT = smoothstep(DEPARTURE_PHASE4_START, DEPARTURE_PHASE5_START, dep)
           targetFov = SLINGSHOT_BURN_FOV + (RELEASE_CHASE_FOV - SLINGSHOT_BURN_FOV) * chaseFovT
-        } else if (dep > 0.26) {
+        } else if (dep > 0.345) {
           targetFov = BASE_FOV + (SLINGSHOT_BURN_FOV - BASE_FOV) * burnCamT
         }
       }
@@ -391,10 +391,10 @@ export default function FlightController() {
     } else if (!reducedMotion && dep >= DEPARTURE_PHASE4_START) {
       chaseCamCurve.getPointAt(releaseT, CAM_POS_SCRATCH)
       chaseLookCurve.getPointAt(releaseT, LOOK_AT_SCRATCH)
-      if (dep > 0.56) {
-        // Hold camera smoothly after 0.72 so ProbeJP01 pulls deep into the Phase 8 void as a tiny pinpoint
-        const camDep = Math.min(dep, 0.72)
-        const extraAdvance = (camDep - 0.56) * 265.0
+      if (dep > 0.61) {
+        // Hold camera smoothly after 0.74 so ProbeJP01 pulls deep into the Last Light void as a tiny pinpoint
+        const camDep = Math.min(dep, 0.74)
+        const extraAdvance = (camDep - 0.61) * 265.0
         departureCurve.getTangentAt(1, PROBE_TAN_SCRATCH).normalize()
         CAM_POS_SCRATCH.addScaledVector(PROBE_TAN_SCRATCH, extraAdvance)
         LOOK_AT_SCRATCH.addScaledVector(PROBE_TAN_SCRATCH, extraAdvance)
@@ -467,8 +467,8 @@ export default function FlightController() {
     CAM_POS_SCRATCH.add(focusCamOffsetRef.current)
     LOOK_AT_SCRATCH.add(focusLookOffsetRef.current)
 
-    // Subtle weighty pointer parallax along camera basis (softens out as departure progresses)
-    const parallaxFade = 1 - THREE.MathUtils.smoothstep(dep, 0.0, 0.08)
+    // Subtle weighty pointer parallax along camera basis (settles cleanly at rest and softens out across Wake)
+    const parallaxFade = 1 - THREE.MathUtils.smoothstep(dep, 0.04, 0.14)
     parallaxXRef.current = THREE.MathUtils.damp(
       parallaxXRef.current,
       state.pointer.x * 0.28 * parallaxFade,

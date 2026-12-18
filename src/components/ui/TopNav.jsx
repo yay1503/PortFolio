@@ -36,7 +36,7 @@ export default function TopNav() {
     let rafId = 0
     const syncOpacity = () => {
       const p = departureProgressRef.current
-      const t = p <= 0.001 ? 0 : Math.min(1, p / 0.07)
+      const t = p <= 0.015 ? 0 : Math.min(1, (p - 0.015) / 0.045)
       const ease = t * t * (3 - 2 * t)
       const alpha = Math.max(0, 1 - ease)
       el.style.opacity = alpha.toFixed(3)

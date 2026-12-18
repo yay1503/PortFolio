@@ -6,9 +6,25 @@ import {
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import { getPrefersReducedMotion } from '../../utils/reducedMotion'
-import { createDepartureCurve, smoothstep } from './departurePath'
+import {
+  buildDepartureWarpedLut,
+  createDepartureCurve,
+  DEPARTURE_PHASE4_START,
+  DEPARTURE_PHASE5_END,
+  DEPARTURE_PHASE5_START,
+  sampleDepartureProbePose,
+  smoothstep,
+} from './departurePath'
 
 const Z_SPAN = 220.0
+
+const SCRATCH_CAM_FWD = new THREE.Vector3()
+const SCRATCH_CAM_RIGHT = new THREE.Vector3()
+const SCRATCH_CAM_UP = new THREE.Vector3()
+const SCRATCH_PROBE_POS = new THREE.Vector3()
+const SCRATCH_PROBE_QUAT = new THREE.Quaternion()
+const SCRATCH_PROBE_TAN = new THREE.Vector3()
+const SCRATCH_VANISH_WORLD = new THREE.Vector3()
 
 function createSeededRandom(seed) {
   let state = seed >>> 0
@@ -25,9 +41,11 @@ const starStreakVertexShader = /* glsl */ `
   uniform float uTravel;
   uniform vec3 uLayerFade;
   uniform vec3 uCamPos;
-  uniform vec3 uForward;
-  uniform vec3 uRight;
-  uniform vec3 uUp;
+  uniform vec3 uCamFwd;
+  uniform vec3 uCamRight;
+  uniform vec3 uCamUp;
+  uniform vec3 uVanishWorld;
+  uniform vec3 uProbeDir;
   uniform vec2 uResolution;
   uniform float uPixelRatio;
 
@@ -35,12 +53,15 @@ const starStreakVertexShader = /* glsl */ `
   attribute float aBaseZ;
   attribute float aLayer;
   attribute float aSize;
+  attribute float aBrightness;
+  attribute float aBrightNorm;
   attribute vec3 aColor;
   attribute float aSeed;
 
   varying vec2 vQuadUv;
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vHeadGlow;
 
   void main() {
     vec2 aCorner = position.xy;
@@ -53,71 +74,81 @@ const starStreakVertexShader = /* glsl */ `
       return;
     }
 
-    float layerSpeed = aLayer < 0.5 ? 1.85 : (aLayer < 1.5 ? 1.0 : 0.42);
-    float camProj = dot(uCamPos, uForward);
-    float zRel = mod(aBaseZ - uTravel * layerSpeed - camProj, ${Z_SPAN.toFixed(1)}) - ${(Z_SPAN * 0.5).toFixed(1)};
-
-    vec3 worldHead = uCamPos + uRight * aRadial.x + uUp * aRadial.y + uForward * zRel;
-    vec4 viewHead = viewMatrix * vec4(worldHead, 1.0);
-    if (viewHead.z > -1.2) {
+    // Sequential brightness thinning without popping: dimmer stars vanish ahead of rare bright stars
+    float brightFactor = smoothstep(0.0, 0.45, layerFade) * mix(layerFade, 1.0, aBrightNorm * 0.45);
+    if (brightFactor <= 0.003) {
       gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
       vAlpha = 0.0;
       return;
     }
 
-    // Restrained streak tail offset backward along -uForward so all streaks radiate cleanly from vanishing point
-    float streakWorld = layerSpeed * (uSpeed * 0.75 + uSpeed * uSpeed * 4.6) * (0.45 + 0.55 * aSeed);
-    vec3 worldTail = worldHead - uForward * streakWorld;
-    vec4 viewTail = viewMatrix * vec4(worldTail, 1.0);
-    if (viewTail.z > -0.65) {
-      float tSafe = (-0.65 - viewHead.z) / min(-0.0001, viewTail.z - viewHead.z);
-      viewTail.xyz = mix(viewHead.xyz, viewTail.xyz, clamp(tSafe, 0.0, 1.0));
+    // Far layer (aLayer=2) nearly static crisp pinpoints; Mid (1) moderate; Near (0) sparse, fast
+    float layerSpeed = aLayer < 0.5 ? 1.95 : (aLayer < 1.5 ? 0.55 : 0.06);
+    float camProj = dot(uCamPos, uCamFwd);
+    float zRel = mod(aBaseZ - uTravel * layerSpeed - camProj, ${Z_SPAN.toFixed(1)}) - ${(Z_SPAN * 0.5).toFixed(1)};
+
+    vec3 worldHead = uCamPos + uCamRight * aRadial.x + uCamUp * aRadial.y + uCamFwd * zRel;
+    vec4 viewHead = viewMatrix * vec4(worldHead, 1.0);
+    if (viewHead.z > -1.4) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      vAlpha = 0.0;
+      return;
     }
 
-    vec4 clipHead = projectionMatrix * vec4(viewHead.xyz, 1.0);
-    vec4 clipTail = projectionMatrix * vec4(viewTail.xyz, 1.0);
+    vec4 clipHead = projectionMatrix * viewHead;
     vec2 ndcHead = clipHead.xy / max(abs(clipHead.w), 0.0001);
-    vec2 ndcTail = clipTail.xy / max(abs(clipTail.w), 0.0001);
+
+    // Project the probe's true forward vanishing point into NDC
+    vec4 viewVanish = viewMatrix * vec4(uVanishWorld, 1.0);
+    vec4 clipVanish = projectionMatrix * vec4(viewVanish.xyz, 1.0);
+    vec2 ndcVanish = viewVanish.z < -0.5
+      ? (clipVanish.xy / max(abs(clipVanish.w), 0.0001))
+      : vec2(0.0, 0.0);
 
     float aspect = uResolution.x / max(uResolution.y, 1.0);
-    vec2 deltaPx = (ndcTail - ndcHead) * vec2(aspect, 1.0);
-    float lenScreen = length(deltaPx);
+    vec2 radialAspect = (ndcHead - ndcVanish) * vec2(aspect, 1.0);
+    float rScreen = length(radialAspect);
+    vec2 dirAspect = rScreen > 0.0003 ? (radialAspect / rScreen) : vec2(1.0, 0.0);
 
-    // Cap screen streak length cleanly so streaks stay sharp and restrained (no cartoon hyperspace tubes)
-    vec2 dirAspect = lenScreen > 0.0002 ? (deltaPx / lenScreen) : vec2(1.0, 0.0);
-    float minLenNdc = (aSize * 2.0 * uPixelRatio) / max(uResolution.y, 1.0);
-    float cappedLen = min(max(lenScreen, minLenNdc), 0.24);
-    vec2 endNdc = ndcHead + (dirAspect * cappedLen) / vec2(aspect, 1.0);
+    // Radial streak length strictly proportional to r^2 from the vanishing point
+    // Far layer (aLayer=2) stays as crisp nearly-static pinpoints; Mid short; Near long & sparse
+    float r2 = rScreen * rScreen;
+    float streakBase = aLayer < 0.5
+      ? r2 * (0.14 + 0.36 * uSpeed) * (0.65 + 0.70 * aSeed)
+      : (aLayer < 1.5
+          ? r2 * (0.04 + 0.11 * uSpeed) * (0.70 + 0.60 * aSeed)
+          : 0.0);
+    float maxCap = aLayer < 0.5 ? 0.32 : (aLayer < 1.5 ? 0.10 : 0.0);
+    float streakLen = min(streakBase, min(maxCap, rScreen * 0.78));
+
+    // Leading head sits at ndcHead; tail points strictly inward toward ndcVanish
+    float minPinNdc = (aSize * 2.2 * uPixelRatio) / max(uResolution.y, 1.0);
+    float effLen = max(streakLen, minPinNdc);
+    vec2 ndcTail = ndcHead - (dirAspect * effLen) / vec2(aspect, 1.0);
 
     vec2 perpAspect = vec2(-dirAspect.y, dirAspect.x);
-    // Keep rasterized quad wide enough (>= 1.8px half-width) so fragments never drop between pixel centers,
-    // while fragment shader carves a crisp 1.2px tapered hairline core inside the quad.
-    float halfWidthPx = max(1.85, aSize * 1.45) * uPixelRatio;
+    float halfWidthPx = max(1.65, aSize * (aLayer < 0.5 ? 1.55 : 1.25)) * uPixelRatio;
     float halfWidthNdc = halfWidthPx / max(uResolution.y, 1.0);
     vec2 perpNdc = (perpAspect * halfWidthNdc) / vec2(aspect, 1.0);
 
-    vec2 spineNdc = mix(ndcHead, endNdc, aCorner.y);
+    vec2 spineNdc = mix(ndcHead, ndcTail, aCorner.y);
     vec2 finalNdc = spineNdc + perpNdc * aCorner.x;
 
-    // Gentle distance attenuation near cylinder bounds + subtle relativistic Doppler tinting
+    // Gentle distance fade + ahead-of-travel pale blue tint (#CFE6FF), zero per-star RGB splitting
     float dist = length(viewHead.xyz);
     float edgeDistFade = 1.0 - smoothstep(82.0, 110.0, abs(zRel));
-    float forwardDot = clamp(dot(normalize(worldHead - uCamPos), uForward), -1.0, 1.0);
+    float aheadDot = clamp(dot(normalize(worldHead - uCamPos), uProbeDir), 0.0, 1.0);
 
-    vec3 coolShift = vec3(0.812, 0.902, 1.0); // #CFE6FF
-    vec3 warmAmber = vec3(1.0, 0.702, 0.278); // #FFB347
-    vec3 warmRed = vec3(0.761, 0.192, 0.039); // #C2310A
-    vec3 rearTarget = mix(warmAmber, warmRed, smoothstep(0.35, 0.95, -forwardDot));
+    vec3 paleBlue = vec3(0.812, 0.902, 1.0); // #CFE6FF
+    vec3 starTint = mix(aColor, paleBlue, smoothstep(0.05, 0.85, aheadDot) * (0.35 + 0.65 * uSpeed));
 
-    vec3 tinted = mix(aColor, coolShift, smoothstep(0.08, 0.90, forwardDot) * uSpeed * 0.68);
-    tinted = mix(tinted, rearTarget, smoothstep(0.08, 0.90, -forwardDot) * uSpeed * 0.75);
-
-    float layerAlpha = aLayer < 0.5 ? 0.96 : (aLayer < 1.5 ? 0.84 : 0.62);
-    float distScale = clamp(82.0 / max(dist, 12.0), 0.42, 1.20);
+    float layerAlpha = aLayer < 0.5 ? 0.95 : (aLayer < 1.5 ? 0.82 : 0.72);
+    float distScale = clamp(82.0 / max(dist, 14.0), 0.48, 1.18);
 
     vQuadUv = vec2(aCorner.x, aCorner.y);
-    vColor = tinted * (1.05 + uSpeed * 0.85);
-    vAlpha = layerFade * edgeDistFade * layerAlpha * distScale;
+    vColor = starTint * aBrightness * (1.0 + uSpeed * 0.45);
+    vAlpha = brightFactor * edgeDistFade * layerAlpha * distScale;
+    vHeadGlow = clamp(streakLen / max(effLen, 0.0001), 0.0, 1.0);
 
     gl_Position = vec4(finalNdc * clipHead.w, clipHead.z, clipHead.w);
   }
@@ -128,22 +159,24 @@ const starStreakFragmentShader = /* glsl */ `
   varying vec2 vQuadUv;
   varying vec3 vColor;
   varying float vAlpha;
+  varying float vHeadGlow;
 
   void main() {
-    if (vAlpha <= 0.004) discard;
+    if (vAlpha <= 0.003) discard;
 
     float along = clamp(vQuadUv.y, 0.0, 1.0);
-    // Sharp, anti-aliased hairline core inside wider rasterized quad (never thick hyperspace tubes)
-    float taperWidth = mix(0.55, 0.18, along);
-    float crossNorm = abs(vQuadUv.x) / max(taperWidth, 0.16);
-    float crossAlpha = exp(-crossNorm * crossNorm * 4.8);
-    float headCore = exp(-along * along * 24.0) * exp(-vQuadUv.x * vQuadUv.x * 5.2);
-    float tailAlpha = pow(max(0.0001, 1.0 - along), mix(0.75, 1.55, uSpeed));
+    // Tapering streak: crisp circular leading head fading smoothly along tail toward vanishing point
+    float taperWidth = mix(0.58, 0.14, along);
+    float crossNorm = abs(vQuadUv.x) / max(taperWidth, 0.14);
+    float crossAlpha = exp(-crossNorm * crossNorm * 5.0);
+    float headSpot = exp(-along * along * 28.0) * exp(-vQuadUv.x * vQuadUv.x * 5.0);
+    float tailFalloff = pow(max(0.0001, 1.0 - along), mix(1.0, 1.9, vHeadGlow));
 
-    float alpha = (crossAlpha * tailAlpha + headCore * 0.75) * vAlpha;
+    float alpha = (crossAlpha * tailFalloff * 0.78 + headSpot * 0.95) * vAlpha;
     if (alpha <= 0.004) discard;
 
-    gl_FragColor = vec4(vColor, clamp(alpha, 0.0, 1.0));
+    vec3 finalCol = mix(vColor, vColor * 1.25 + vec3(0.08), headSpot * 0.45);
+    gl_FragColor = vec4(finalCol, clamp(alpha, 0.0, 1.0));
   }
 `
 
@@ -152,9 +185,9 @@ const distantGalaxyVertexShader = /* glsl */ `
   uniform float uTravel;
   uniform float uSpeed;
   uniform vec3 uCamPos;
-  uniform vec3 uForward;
-  uniform vec3 uRight;
-  uniform vec3 uUp;
+  uniform vec3 uCamFwd;
+  uniform vec3 uCamRight;
+  uniform vec3 uCamUp;
 
   attribute vec2 aRadial;
   attribute float aBaseZ;
@@ -174,26 +207,27 @@ const distantGalaxyVertexShader = /* glsl */ `
       return;
     }
 
-    float camProj = dot(uCamPos, uForward);
-    float zRel = mod(aBaseZ - uTravel * 0.38 - camProj, ${Z_SPAN.toFixed(1)}) - ${(Z_SPAN * 0.5).toFixed(1)};
-    vec3 worldCenter = uCamPos + uRight * aRadial.x + uUp * aRadial.y + uForward * zRel;
+    float camProj = dot(uCamPos, uCamFwd);
+    float zRel = mod(aBaseZ - uTravel * 0.08 - camProj, ${Z_SPAN.toFixed(1)}) - ${(Z_SPAN * 0.5).toFixed(1)};
+    vec3 worldCenter = uCamPos + uCamRight * aRadial.x + uCamUp * aRadial.y + uCamFwd * zRel;
+    if ((viewMatrix * vec4(worldCenter, 1.0)).z > -4.0) {
+      gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+      vAlpha = 0.0;
+      return;
+    }
 
     float edgeFade = 1.0 - smoothstep(82.0, 108.0, abs(zRel));
     float c = cos(aTilt);
     float s = sin(aTilt);
-    vec2 rotCorner = vec2(aCorner.x * c - aCorner.y * s, (aCorner.x * s + aCorner.y * c) * 0.45);
+    vec2 rotCorner = vec2(aCorner.x * c - aCorner.y * s, (aCorner.x * s + aCorner.y * c) * 0.42);
 
     vec3 camRight = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
     vec3 camUp = vec3(viewMatrix[0][1], viewMatrix[1][1], viewMatrix[2][1]);
     vec3 worldPos = worldCenter + (camRight * rotCorner.x + camUp * rotCorner.y) * aScale;
 
-    float forwardDot = clamp(dot(normalize(worldCenter - uCamPos), uForward), -1.0, 1.0);
-    vec3 tint = mix(aColor, vec3(0.812, 0.902, 1.0), smoothstep(0.1, 0.9, forwardDot) * uSpeed * 0.45);
-    tint = mix(tint, vec3(1.0, 0.65, 0.25), smoothstep(0.1, 0.9, -forwardDot) * uSpeed * 0.55);
-
     vUv = aCorner * 0.5 + 0.5;
-    vColor = tint;
-    vAlpha = uFade * edgeFade * 0.24;
+    vColor = mix(aColor, vec3(0.812, 0.902, 1.0), 0.25 + 0.25 * uSpeed);
+    vAlpha = uFade * edgeFade * 0.20;
 
     gl_Position = projectionMatrix * viewMatrix * vec4(worldPos, 1.0);
   }
@@ -215,8 +249,8 @@ const distantGalaxyFragmentShader = /* glsl */ `
     float alpha = (core * 0.75 + disc * 0.42) * vAlpha;
     if (alpha <= 0.003) discard;
 
-    vec3 col = mix(vColor, vec3(1.0, 0.94, 0.85), core * 0.65);
-    gl_FragColor = vec4(col * 0.85, alpha);
+    vec3 col = mix(vColor, vec3(0.92, 0.96, 1.0), core * 0.55);
+    gl_FragColor = vec4(col * 0.8, alpha);
   }
 `
 
@@ -229,20 +263,15 @@ export default function DepartureStarfield() {
   const starMatRef = useRef(null)
   const galaxyMatRef = useRef(null)
 
-  const departureAxis = useMemo(() => {
-    const curve = createDepartureCurve()
-    const fwd = curve.getTangentAt(1).normalize()
-    const upRef = new THREE.Vector3(0, 1, 0)
-    const right = new THREE.Vector3().crossVectors(fwd, upRef).normalize()
-    const up = new THREE.Vector3().crossVectors(right, fwd).normalize()
-    return { fwd, right, up }
-  }, [])
+  const departureCurve = useMemo(() => createDepartureCurve(), [])
+  const warpedLut = useMemo(() => buildDepartureWarpedLut(512), [])
 
+  // Halved star counts: ~10,000 desktop / ~3,500 mobile across 3 distinct depth layers
   const starCounts = useMemo(
     () =>
       isMobile
-        ? { near: 1200, mid: 2400, deep: 2400, galaxies: 16 }
-        : { near: 4000, mid: 8000, deep: 8000, galaxies: 40 },
+        ? { near: 420, mid: 980, deep: 2100, galaxies: 10 }
+        : { near: 1200, mid: 2800, deep: 6000, galaxies: 24 },
     [isMobile],
   )
 
@@ -262,14 +291,16 @@ export default function DepartureStarfield() {
     const baseZs = new Float32Array(total)
     const layers = new Float32Array(total)
     const sizes = new Float32Array(total)
+    const brightnesses = new Float32Array(total)
+    const brightNorms = new Float32Array(total)
     const colors = new Float32Array(total * 3)
     const seeds = new Float32Array(total)
 
     const palette = [
       new THREE.Color('#eef4ff'),
-      new THREE.Color('#fff4e0'),
-      new THREE.Color('#b8d4ff'),
-      new THREE.Color('#ffd9a8'),
+      new THREE.Color('#cfe6ff'),
+      new THREE.Color('#dceaff'),
+      new THREE.Color('#f7f9ff'),
     ]
 
     for (let i = 0; i < total; i++) {
@@ -281,16 +312,20 @@ export default function DepartureStarfield() {
             : 2
       layers[i] = layer
 
-      // Radial belt scaling outward cleanly by layer
-      const rMin = layer === 0 ? 5.0 : layer === 1 ? 14.0 : 28.0
-      const rMax = layer === 0 ? 58.0 : layer === 1 ? 98.0 : 155.0
+      const rMin = layer === 0 ? 4.0 : layer === 1 ? 10.0 : 20.0
+      const rMax = layer === 0 ? 78.0 : layer === 1 ? 128.0 : 185.0
       const r = rMin + Math.pow(rand(), 0.72) * (rMax - rMin)
       const ang = rand() * Math.PI * 2
       radials[i * 2] = Math.cos(ang) * r
       radials[i * 2 + 1] = Math.sin(ang) * r
 
       baseZs[i] = rand() * Z_SPAN
-      sizes[i] = layer === 0 ? 1.05 + rand() * 0.75 : layer === 1 ? 0.8 + rand() * 0.55 : 0.65 + rand() * 0.45
+      sizes[i] = layer === 0 ? 1.0 + rand() * 0.65 : layer === 1 ? 0.78 + rand() * 0.45 : 0.62 + rand() * 0.40
+
+      // Power-law brightness distribution (many dim stars, very few standout bright ones)
+      const brightNorm = Math.pow(rand(), 4.2)
+      brightNorms[i] = brightNorm
+      brightnesses[i] = (0.16 + brightNorm * 1.65) * (layer === 0 ? 1.08 : layer === 1 ? 0.94 : 0.85)
       seeds[i] = rand()
 
       const col = palette[Math.floor(rand() * palette.length)]
@@ -306,6 +341,8 @@ export default function DepartureStarfield() {
     geo.setAttribute('aBaseZ', new THREE.InstancedBufferAttribute(baseZs, 1))
     geo.setAttribute('aLayer', new THREE.InstancedBufferAttribute(layers, 1))
     geo.setAttribute('aSize', new THREE.InstancedBufferAttribute(sizes, 1))
+    geo.setAttribute('aBrightness', new THREE.InstancedBufferAttribute(brightnesses, 1))
+    geo.setAttribute('aBrightNorm', new THREE.InstancedBufferAttribute(brightNorms, 1))
     geo.setAttribute('aColor', new THREE.InstancedBufferAttribute(colors, 3))
     geo.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 1))
     geo.instanceCount = total
@@ -331,13 +368,13 @@ export default function DepartureStarfield() {
     const colors = new Float32Array(count * 3)
 
     const galColors = [
-      new THREE.Color('#ffdca8'),
-      new THREE.Color('#c6d8ff'),
-      new THREE.Color('#c7b4ff'),
+      new THREE.Color('#cfe6ff'),
+      new THREE.Color('#e2ecff'),
+      new THREE.Color('#b8ccff'),
     ]
 
     for (let i = 0; i < count; i++) {
-      const r = 42.0 + rand() * 115.0
+      const r = 46.0 + rand() * 125.0
       const ang = rand() * Math.PI * 2
       radials[i * 2] = Math.cos(ang) * r
       radials[i * 2 + 1] = Math.sin(ang) * r
@@ -368,13 +405,15 @@ export default function DepartureStarfield() {
       uTravel: { value: 0 },
       uLayerFade: { value: new THREE.Vector3(0, 0, 0) },
       uCamPos: { value: new THREE.Vector3() },
-      uForward: { value: departureAxis.fwd.clone() },
-      uRight: { value: departureAxis.right.clone() },
-      uUp: { value: departureAxis.up.clone() },
+      uCamFwd: { value: new THREE.Vector3(0, 0, -1) },
+      uCamRight: { value: new THREE.Vector3(1, 0, 0) },
+      uCamUp: { value: new THREE.Vector3(0, 1, 0) },
+      uVanishWorld: { value: new THREE.Vector3() },
+      uProbeDir: { value: new THREE.Vector3(0, 0, -1) },
       uResolution: { value: new THREE.Vector2(1440, 900) },
       uPixelRatio: { value: Math.min(gl.getPixelRatio(), 1.5) },
     }),
-    [departureAxis, gl],
+    [gl],
   )
 
   const galaxyUniforms = useMemo(
@@ -383,11 +422,11 @@ export default function DepartureStarfield() {
       uTravel: { value: 0 },
       uSpeed: { value: 0 },
       uCamPos: { value: new THREE.Vector3() },
-      uForward: { value: departureAxis.fwd.clone() },
-      uRight: { value: departureAxis.right.clone() },
-      uUp: { value: departureAxis.up.clone() },
+      uCamFwd: { value: new THREE.Vector3(0, 0, -1) },
+      uCamRight: { value: new THREE.Vector3(1, 0, 0) },
+      uCamUp: { value: new THREE.Vector3(0, 1, 0) },
     }),
-    [departureAxis],
+    [],
   )
 
   useEffect(() => {
@@ -402,43 +441,83 @@ export default function DepartureStarfield() {
   useFrame((state) => {
     const act = usePortfolioStore.getState().act
     const dep = act === 5 ? departureProgressRef.current : 0
-    const active = act === 5 && !getPrefersReducedMotion() && dep >= 0.305 && dep <= 0.685
+    const isRearCam = dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
+    const active = act === 5 && !getPrefersReducedMotion() && dep >= DEPARTURE_PHASE4_START - 0.005 && dep <= 0.735
 
     if (groupRef.current) {
       groupRef.current.visible = active
     }
     if (!active) return
 
-    // Crossfade smoothly with LocalSpaceField (0.31 -> 0.44), then fade out in 3 distinct depth waves:
-    // Layer 1 (Near): 0.54 -> 0.60 | Layer 2 (Mid): 0.58 -> 0.65 | Layer 3 (Deep + galaxies): 0.62 -> 0.68
-    const fadeIn = smoothstep(0.31, 0.44, dep)
-    const fade1 = fadeIn * (1.0 - smoothstep(0.54, 0.60, dep))
-    const fade2 = fadeIn * (1.0 - smoothstep(0.58, 0.65, dep))
-    const fade3 = fadeIn * (1.0 - smoothstep(0.62, 0.68, dep))
+    // Crossfade smoothly during Release (0.39 -> 0.50); fade cleanly out during Thinning in strict order:
+    // Near gone by 0.62 | Mid gone by 0.68 | Far + galaxies gone by 0.73
+    const fadeIn = smoothstep(DEPARTURE_PHASE4_START, 0.50, dep)
+    const rearCamCalm = isRearCam ? 0.35 : 1.0
+    const fadeNear = fadeIn * rearCamCalm * (1.0 - smoothstep(0.54, 0.62, dep))
+    const fadeMid = fadeIn * rearCamCalm * (1.0 - smoothstep(0.59, 0.68, dep))
+    const fadeFar = fadeIn * (isRearCam ? 0.55 : 1.0) * (1.0 - smoothstep(0.64, 0.73, dep))
 
-    // Speed ramps up in Phase 4 (0 -> 0.42) and peaks in Phase 6 (0.42 -> 1.0)
-    const speed = smoothstep(0.31, 0.47, dep) * 0.42 + smoothstep(0.54, 0.64, dep) * 0.58
-    // Deterministic monotonic travel integral so backward scroll reverses positions identically
-    const normT = Math.max(0, (dep - 0.31) / 0.37)
-    const travel = 135.0 * Math.pow(normT, 1.95)
+    const speed = isRearCam
+      ? 0.0
+      : smoothstep(DEPARTURE_PHASE4_START, DEPARTURE_PHASE5_START, dep) * 0.45 +
+        smoothstep(DEPARTURE_PHASE5_END, 0.67, dep) * 0.55
+
+    const normT = Math.max(0, (dep - DEPARTURE_PHASE4_START) / (0.73 - DEPARTURE_PHASE4_START))
+    const travel = 120.0 * Math.pow(normT, 1.8)
     const pr = Math.min(state.gl.getPixelRatio(), 1.5)
+
+    // Camera-space basis ensures even frustum fill across whole viewport
+    SCRATCH_CAM_FWD.set(0, 0, -1).applyQuaternion(state.camera.quaternion).normalize()
+    SCRATCH_CAM_RIGHT.set(1, 0, 0).applyQuaternion(state.camera.quaternion).normalize()
+    SCRATCH_CAM_UP.set(0, 1, 0).applyQuaternion(state.camera.quaternion).normalize()
+
+    // Compute forward vanishing point directly from camera through probe travel direction so
+    // ndcVanish sits visibly inside the viewport ahead of ProbeJP01 (never off-screen parallel rain)
+    sampleDepartureProbePose(
+      departureCurve,
+      warpedLut,
+      dep,
+      state.clock.elapsedTime,
+      SCRATCH_PROBE_POS,
+      SCRATCH_PROBE_QUAT,
+      SCRATCH_PROBE_TAN,
+    )
+    SCRATCH_VANISH_WORLD.subVectors(SCRATCH_PROBE_POS, state.camera.position)
+    if (SCRATCH_VANISH_WORLD.lengthSq() < 1e-5) {
+      SCRATCH_VANISH_WORLD.copy(SCRATCH_CAM_FWD)
+    } else {
+      SCRATCH_VANISH_WORLD.normalize()
+    }
+    if (isRearCam) {
+      SCRATCH_VANISH_WORLD.copy(SCRATCH_CAM_FWD)
+    }
+    SCRATCH_PROBE_TAN.copy(SCRATCH_VANISH_WORLD)
+    SCRATCH_VANISH_WORLD.multiplyScalar(4000.0).add(state.camera.position)
 
     if (starMatRef.current) {
       const uni = starMatRef.current.uniforms
       uni.uSpeed.value = speed
       uni.uTravel.value = travel
-      uni.uLayerFade.value.set(fade1, fade2, fade3)
+      uni.uLayerFade.value.set(fadeNear, fadeMid, fadeFar)
       uni.uCamPos.value.copy(state.camera.position)
+      uni.uCamFwd.value.copy(SCRATCH_CAM_FWD)
+      uni.uCamRight.value.copy(SCRATCH_CAM_RIGHT)
+      uni.uCamUp.value.copy(SCRATCH_CAM_UP)
+      uni.uVanishWorld.value.copy(SCRATCH_VANISH_WORLD)
+      uni.uProbeDir.value.copy(SCRATCH_PROBE_TAN)
       uni.uResolution.value.set(state.size.width, state.size.height)
       uni.uPixelRatio.value = pr
     }
 
     if (galaxyMatRef.current) {
       const uni = galaxyMatRef.current.uniforms
-      uni.uFade.value = fade3
+      uni.uFade.value = fadeFar
       uni.uTravel.value = travel
       uni.uSpeed.value = speed
       uni.uCamPos.value.copy(state.camera.position)
+      uni.uCamFwd.value.copy(SCRATCH_CAM_FWD)
+      uni.uCamRight.value.copy(SCRATCH_CAM_RIGHT)
+      uni.uCamUp.value.copy(SCRATCH_CAM_UP)
     }
   })
 

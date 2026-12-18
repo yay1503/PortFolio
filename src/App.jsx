@@ -117,22 +117,22 @@ function PostEffects() {
 
     const dep = activeAct === 5 ? departureProgressRef.current : 0
     const releaseCa =
-      activeAct === 5 && dep >= 0.31
-        ? THREE.MathUtils.smoothstep(dep, 0.31, 0.47) * 0.0014 * (1 - THREE.MathUtils.smoothstep(dep, 0.68, 0.80))
+      activeAct === 5 && dep >= 0.39
+        ? THREE.MathUtils.smoothstep(dep, 0.39, 0.52) * 0.0014 * (1 - THREE.MathUtils.smoothstep(dep, 0.72, 0.80))
         : 0
-    const isLookBack = activeAct === 5 && dep >= 0.47 && dep < 0.54
+    const isLookBack = activeAct === 5 && dep >= 0.52 && dep < 0.59
     const silenceFade =
-      activeAct === 5 && dep >= 0.78
-        ? 1 - THREE.MathUtils.smoothstep(dep, 0.78, 0.89)
+      activeAct === 5 && dep >= 0.79
+        ? 1 - THREE.MathUtils.smoothstep(dep, 0.79, 0.88)
         : 1
 
-    // Transition scene background smoothly to pure #000000 across Phase 7-8 (0.68 -> 0.79) or calm reduced-motion fade
+    // Transition scene background smoothly to pure #000000 across Edge & Haze (0.73 -> 0.80) or calm reduced-motion fade
     if (state.scene.background instanceof THREE.Color) {
       const voidT =
         activeAct === 5
           ? reducedMotion
             ? THREE.MathUtils.smoothstep(dep, 0.02, 0.25)
-            : THREE.MathUtils.smoothstep(dep, 0.68, 0.79)
+            : THREE.MathUtils.smoothstep(dep, 0.73, 0.80)
           : 0
       state.scene.background.lerpColors(BG_SPACE_COLOR, BG_PURE_BLACK, voidT)
     }
@@ -142,7 +142,7 @@ function PostEffects() {
         ? 0.012
         : isLookBack
           ? 0.06
-          : activeAct === 5 && dep >= 0.31
+          : activeAct === 5 && dep >= 0.39
             ? 0.03
             : 0.025
     const targetNoise = baseNoise * silenceFade
@@ -150,7 +150,7 @@ function PostEffects() {
     if (chromaticRef.current && !isMobile && !reducedMotion) {
       const ca = isLookBack
         ? 0.0009
-        : activeAct === 5 && dep >= 0.31
+        : activeAct === 5 && dep >= 0.39
           ? 0.0003 * silenceFade + releaseCa
           : 0.0003 + holdSq * 0.0085
       chromaticRef.current.offset.set(ca, ca)
@@ -167,8 +167,8 @@ function PostEffects() {
       } else if (isLookBack) {
         vignetteRef.current.offset = 0.38
         vignetteRef.current.darkness = 0.46
-      } else if (activeAct === 5 && dep >= 0.31) {
-        const vigT = THREE.MathUtils.smoothstep(dep, 0.31, 0.47)
+      } else if (activeAct === 5 && dep >= 0.39) {
+        const vigT = THREE.MathUtils.smoothstep(dep, 0.39, 0.52)
         vignetteRef.current.offset = 0.45 - vigT * 0.06
         vignetteRef.current.darkness = (0.32 + vigT * 0.08) * silenceFade
       } else {

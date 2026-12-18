@@ -27,7 +27,9 @@ export default function ContactOverlay() {
   const [entered, setEntered] = useState(false)
   const [copied, setCopied] = useState(false)
 
+  const wrapperRef = useRef(null)
   const panelRef = useRef(null)
+  const lockedHiddenRef = useRef(false)
   const departurePromptWrapRef = useRef(null)
   const departurePromptBtnRef = useRef(null)
   const emailBeaconRef = useRef(null)
@@ -105,27 +107,45 @@ export default function ContactOverlay() {
       lastTs = now
       const u = scrollProgressRef.current
       const dep = departureProgressRef.current
-      const wakeT = dep <= 0.001 ? 0 : Math.min(1, dep / 0.07)
+
+      // Lock ContactOverlay strictly hidden once dep >= 0.04 with hysteresis (unlocks only when dep < 0.025)
+      if (!lockedHiddenRef.current && dep >= 0.04) {
+        lockedHiddenRef.current = true
+      } else if (lockedHiddenRef.current && dep < 0.025) {
+        lockedHiddenRef.current = false
+      }
+
+      const isLockedHidden = lockedHiddenRef.current || !isContactActive || u < 0.88
+      const wakeT = dep <= 0.025 ? 0 : Math.min(1, (dep - 0.025) / 0.015)
       const wakeEase = wakeT * wakeT * (3 - 2 * wakeT)
 
       const revealFade =
-        u <= 0.88 ? 0 : Math.max(0, Math.min(1, (u - 0.88) / 0.08))
+        u <= 0.86 ? 0 : Math.max(0, Math.min(1, (u - 0.86) / 0.08))
 
-      // Smoothly reveal at Stop 5 (0.88 -> 0.96) and fade out cleanly during Phase 1 Wake (0.00 -> 0.07)
+      if (wrapperRef.current) {
+        wrapperRef.current.style.opacity = isLockedHidden ? '0' : '1'
+        wrapperRef.current.style.visibility = isLockedHidden ? 'hidden' : 'visible'
+        wrapperRef.current.style.pointerEvents = 'none'
+      }
+
+      // Smoothly reveal at Stop 5 (0.86 -> 0.94) and lock hidden past 0.04 (zero ghosting during Departure)
       if (panelRef.current) {
-        const fade = revealFade * (1 - wakeEase)
-        const slideY = (1 - revealFade) * 16 + wakeEase * 12
+        const fade = isLockedHidden ? 0 : revealFade * (1 - wakeEase)
+        const slideY = isLockedHidden ? 12 : (1 - revealFade) * 8 + wakeEase * 10
         panelRef.current.style.opacity = fade.toFixed(3)
+        panelRef.current.style.visibility = isLockedHidden || fade <= 0.005 ? 'hidden' : 'visible'
         panelRef.current.style.transform = `translate3d(0, ${slideY.toFixed(2)}px, 0)`
       }
 
       if (departurePromptWrapRef.current) {
-        const promptFade = revealFade * (1 - Math.min(1, dep / 0.05))
+        const promptFade = isLockedHidden ? 0 : revealFade * (1 - wakeEase)
         departurePromptWrapRef.current.style.opacity = promptFade.toFixed(3)
-        departurePromptWrapRef.current.style.transform = `translate3d(0, ${(Math.min(1, dep / 0.07) * 10).toFixed(2)}px, 0)`
+        departurePromptWrapRef.current.style.visibility =
+          isLockedHidden || promptFade <= 0.005 ? 'hidden' : 'visible'
+        departurePromptWrapRef.current.style.transform = `translate3d(0, ${(wakeEase * 8).toFixed(2)}px, 0)`
       }
 
-      const restInteractive = isContactActive && u >= 0.88 && wakeEase < 0.45
+      const restInteractive = !isLockedHidden && wakeEase < 0.25
       if (emailBeaconRef.current) {
         emailBeaconRef.current.style.pointerEvents = restInteractive ? 'auto' : 'none'
       }
@@ -134,7 +154,7 @@ export default function ContactOverlay() {
       }
       if (departurePromptBtnRef.current) {
         departurePromptBtnRef.current.style.pointerEvents =
-          isContactActive && u >= 0.88 && dep <= 0.02 ? 'auto' : 'none'
+          restInteractive && dep < 0.025 ? 'auto' : 'none'
       }
       if (!restInteractive && hoveredChannelRef.current) {
         hoveredChannelRef.current = null
@@ -155,7 +175,7 @@ export default function ContactOverlay() {
       // Hover Light Beam connecting hovered channel rim to live Black Hole center
       const hovered = hoveredChannelRef.current
       const bh = blackHoleScreenRef.current
-      const targetBeamOp = hovered && bh.visible && u >= 0.88 && wakeEase < 0.45 ? 1 : 0
+      const targetBeamOp = hovered && bh.visible && restInteractive ? 1 : 0
       beamOpacityRef.current +=
         (targetBeamOp - beamOpacityRef.current) * Math.min(1, dt * 12)
 
@@ -262,8 +282,9 @@ export default function ContactOverlay() {
 
   return (
     <div
+      ref={wrapperRef}
       aria-hidden={!isContactActive}
-      className={`pointer-events-none fixed inset-0 z-20 select-none transition-opacity duration-700 ease-out ${
+      className={`pointer-events-none fixed inset-0 z-20 select-none transition-opacity duration-300 ease-out ${
         showSection ? 'opacity-100' : 'opacity-0'
       }`}
     >
@@ -338,7 +359,7 @@ export default function ContactOverlay() {
         <section
           ref={panelRef}
           aria-label="Contact Jay Patil"
-          className="w-full md:ml-[58%] md:w-[34%]"
+          className="w-full md:ml-[62%] md:w-[33%]"
         >
           {/* Header */}
           <p className="text-[10px] font-medium uppercase tracking-[0.32em] text-[#38bdf8] sm:text-[11px]">

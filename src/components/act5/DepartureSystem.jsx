@@ -15,9 +15,11 @@ import {
   buildDepartureWarpedLut,
   createDepartureCurve,
   DEPARTURE_ENTRY_START,
+  DEPARTURE_PHASE4_START,
   DEPARTURE_PHASE5_END,
   DEPARTURE_PHASE5_START,
   DEPARTURE_PROBE_SCALE,
+  DEPARTURE_WAKE_START,
   getDepartureSpeedMultiplier,
   HOME_GALAXY_POS,
   PHASE8_RECEDE_DIR,
@@ -323,18 +325,18 @@ export default function DepartureSystem() {
     const prevDep = prevDepRef.current
     prevDepRef.current = dep
 
-    // Phase 1 Wake (0.00 -> 0.07): Black Hole disc spin speeds up +10% cleanly & reversibly
-    const wakeT = smoothstep(0.0, DEPARTURE_ENTRY_START, dep)
+    // Wake (0.09 -> 0.15): Black Hole disc spin speeds up +10% cleanly & reversibly (zero jump at 0.00..0.09)
+    const wakeT = smoothstep(DEPARTURE_WAKE_START, DEPARTURE_ENTRY_START, dep)
     blackHoleUniformsRef.current.spinSpeed = 1.0 + 0.10 * wakeT
 
-    const isProbeVisible = !reduced && dep >= DEPARTURE_ENTRY_START - 0.005 && dep < 0.882
+    const isProbeVisible = !reduced && dep >= DEPARTURE_ENTRY_START - 0.004 && dep < 0.882
     if (probeGroupRef.current) {
       probeGroupRef.current.visible = isProbeVisible
     }
 
     const isLookBack = dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
     if (trailMeshRef.current) {
-      trailMeshRef.current.visible = dep > DEPARTURE_ENTRY_START + 0.002 && !isLookBack && dep < 0.675
+      trailMeshRef.current.visible = dep > DEPARTURE_ENTRY_START + 0.002 && !isLookBack && dep < 0.725
     }
 
     // Update distant spiral galaxy smudge & diagonal lens scatter shaft during Phase 5 Look Back (0.47 -> 0.54)
@@ -397,50 +399,50 @@ export default function DepartureSystem() {
     // Slow amber beacon & plume turbulence proportionally during 40% slow-mo pass
     probeStateRef.current.timeScale = getDepartureSpeedMultiplier(dep)
 
-    // Golden Record specular glint + thin blue anamorphic streak at closest approach (~0.22 -> 0.26)
-    const glintBell = smoothstep(0.21, 0.225, dep) * (1 - smoothstep(0.255, 0.272, dep))
+    // Golden Record specular glint + thin blue anamorphic streak at closest approach (Slingshot ~0.27 -> 0.34)
+    const glintBell = smoothstep(0.265, 0.285, dep) * (1 - smoothstep(0.325, 0.345, dep))
     probeStateRef.current.recordGlint = glintBell * 1.25
 
-    // Phase 2: 2 attitude puffs during coast (0.115 & 0.155)
-    if (prevDep < 0.115 && dep >= 0.115) {
+    // Entry (0.15 -> 0.23): 2 crisp attitude puffs during inward curve (0.175 & 0.210)
+    if (prevDep < 0.175 && dep >= 0.175) {
       probeStateRef.current.triggerPuffMask |= 1
     }
-    if (prevDep < 0.155 && dep >= 0.155) {
+    if (prevDep < 0.210 && dep >= 0.210) {
       probeStateRef.current.triggerPuffMask |= 4
     }
 
-    // Phase 3: 4 attitude puffs at 0.260, then ignition flash + full burn at 0.267 -> 0.31
-    if (prevDep < 0.260 && dep >= 0.260) {
+    // Slingshot (0.23 -> 0.39): 4 attitude puffs at 0.338, then ignition flash + full burn across 0.345 -> 0.39
+    if (prevDep < 0.338 && dep >= 0.338) {
       probeStateRef.current.triggerPuffMask |= 15
     }
-    if (prevDep < 0.267 && dep >= 0.267) {
+    if (prevDep < 0.345 && dep >= 0.345) {
       probeStateRef.current.triggerIgnition = true
     }
 
-    // Phase 4: 2 post-burn attitude puffs right after 0.31 (0.322 & 0.352)
-    if (prevDep < 0.322 && dep >= 0.322) {
+    // Release (0.39 -> 0.52): 2 post-burn attitude puffs right after 0.39 (0.402 & 0.432)
+    if (prevDep < 0.402 && dep >= 0.402) {
       probeStateRef.current.triggerPuffMask |= 2
     }
-    if (prevDep < 0.352 && dep >= 0.352) {
+    if (prevDep < 0.432 && dep >= 0.432) {
       probeStateRef.current.triggerPuffMask |= 8
     }
 
-    // Thruster plume: 0.0 coast -> 1.0 full burn (0.267..0.31) -> 0.35 cruise (0.385..0.79) -> shrink to zero (0.81..0.875)
+    // Thruster plume: 0.0 coast -> 1.0 full burn (0.345..0.39) -> 0.35 cruise (0.46..0.80) -> shrink to zero (0.81..0.875)
     let liveThrottle = 0.0
-    if (dep >= 0.267 && dep < 0.31) {
-      liveThrottle = smoothstep(0.267, 0.282, dep)
-    } else if (dep >= 0.31 && dep < 0.79) {
-      const releaseEase = smoothstep(0.31, 0.385, dep)
+    if (dep >= 0.345 && dep < DEPARTURE_PHASE4_START) {
+      liveThrottle = smoothstep(0.345, 0.362, dep)
+    } else if (dep >= DEPARTURE_PHASE4_START && dep < 0.80) {
+      const releaseEase = smoothstep(DEPARTURE_PHASE4_START, 0.46, dep)
       liveThrottle = THREE.MathUtils.lerp(1.0, 0.35, releaseEase)
-    } else if (dep >= 0.79) {
+    } else if (dep >= 0.80) {
       liveThrottle = 0.35 * (1.0 - smoothstep(0.81, 0.875, dep))
     }
     probeStateRef.current.throttle = liveThrottle
 
-    // Phase 8 Last Light (0.76 -> 0.88): blue-white pinpoint with one subtle flicker before full extinction at 0.88
+    // Last Light (0.80 -> 0.88): blue-white pinpoint with one subtle flicker before full extinction at 0.88
     if (pinpointMeshRef.current && pinpointMatRef.current) {
-      const pinFadeIn = smoothstep(0.75, 0.80, dep)
-      const pinDim = 1.0 - smoothstep(0.81, 0.878, dep) * 0.82
+      const pinFadeIn = smoothstep(0.77, 0.81, dep)
+      const pinDim = 1.0 - smoothstep(0.815, 0.878, dep) * 0.82
       const pinCut = 1.0 - smoothstep(0.872, 0.880, dep)
       const flickerDip = Math.exp(-Math.pow((dep - 0.858) / 0.0045, 2))
       const flickerRebound = Math.exp(-Math.pow((dep - 0.867) / 0.0035, 2))
@@ -458,14 +460,14 @@ export default function DepartureSystem() {
       }
     }
 
-    // Faint short vanishing trail behind the Phase 8 pinpoint (0.77 -> 0.872)
+    // Faint short vanishing trail behind the Last Light pinpoint (0.79 -> 0.872)
     if (vanishTrailMeshRef.current && vanishTrailMatRef.current) {
-      const vtFade = smoothstep(0.77, 0.805, dep) * (1.0 - smoothstep(0.835, 0.872, dep))
+      const vtFade = smoothstep(0.79, 0.815, dep) * (1.0 - smoothstep(0.84, 0.872, dep))
       vanishTrailMeshRef.current.visible = vtFade > 0.005
       if (vanishTrailMeshRef.current.visible) {
         const posAttr = vanishTrailGeo.getAttribute('position')
         const tailLen = 22.0 * (1.0 - smoothstep(0.81, 0.87, dep))
-        const dirMix = smoothstep(0.72, 0.78, dep)
+        const dirMix = smoothstep(0.74, 0.80, dep)
         SCRATCH_FORWARD.copy(SCRATCH_TAN).lerp(PHASE8_RECEDE_DIR, dirMix).normalize()
         posAttr.setXYZ(0, SCRATCH_POS.x, SCRATCH_POS.y, SCRATCH_POS.z)
         posAttr.setXYZ(
@@ -485,8 +487,8 @@ export default function DepartureSystem() {
       trailMatRef.current.uniforms.uHeadU.value = headOffset
       trailMatRef.current.uniforms.uTrailSpan.value = THREE.MathUtils.lerp(0.14, 0.28, liveThrottle)
       trailMatRef.current.uniforms.uIgnitionBoost.value = Math.min(1, liveThrottle * 1.15)
-      const phase4Fade = (1 - smoothstep(0.39, 0.465, dep) * 0.45) * (1 - smoothstep(0.58, 0.67, dep))
-      trailMatRef.current.uniforms.uOpacity.value = smoothstep(DEPARTURE_ENTRY_START, 0.10, dep) * phase4Fade
+      const phase4Fade = (1 - smoothstep(0.45, 0.52, dep) * 0.45) * (1 - smoothstep(0.62, 0.72, dep))
+      trailMatRef.current.uniforms.uOpacity.value = smoothstep(DEPARTURE_ENTRY_START, 0.18, dep) * phase4Fade
     }
   })
 
