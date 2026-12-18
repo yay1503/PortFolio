@@ -35,6 +35,16 @@ const OPEN_SPACE_WISPS = [
 // Distant spinning pulsar off to the upper-left during open deep-space cruise (0.28 -> 0.36, hidden outside 0.26 -> 0.38)
 const PULSAR_POS = new THREE.Vector3(218.0, 72.0, -288.0)
 
+// Supernova remnant shockwave filaments right after REAR CAM leading into galaxy (0.56 -> 0.62, hidden outside 0.55 -> 0.64)
+const SUPERNOVA_FILAMENTS = [
+  { pos: [262, 81, -162], rot: [0.22, -1.08, 0.42], scale: [46, 30], seed: 3.1, phase: 0.0 },
+  { pos: [266, 73, -148], rot: [-0.18, -1.24, -0.52], scale: [52, 34], seed: 7.4, phase: 0.35 },
+  { pos: [272, 84, -155], rot: [0.14, -1.16, 0.78], scale: [58, 36], seed: 11.9, phase: 0.72 },
+  { pos: [278, 75, -144], rot: [-0.26, -1.32, -0.28], scale: [62, 40], seed: 16.5, phase: 0.18 },
+  { pos: [284, 83, -159], rot: [0.08, -1.12, 0.64], scale: [68, 42], seed: 21.2, phase: 0.58 },
+  { pos: [290, 78, -146], rot: [-0.12, -1.28, -0.44], scale: [74, 46], seed: 27.8, phase: 0.88 },
+]
+
 // Post-Rear-Cam transit corridor (Probe at 0.63 ≈ [140.2, 45.8, -161.0], tangent ≈ [0.92, 0.38, 0.12])
 const GALAXY_POS = new THREE.Vector3(326.0, 102.0, -140.0)
 const GALAXY_ROT = new THREE.Euler(0.86, -0.36, -0.48)
@@ -553,9 +563,9 @@ const pulsarJetFragmentShader = /* glsl */ `
       ? mix(colIceBlue, colWhite, exp(-axial * 3.8) * 0.82)
       : mix(colViolet, colIceBlue, exp(-axial * 4.5) * 0.42);
 
-    float hdr = uCoreMode > 0.5 ? 1.85 : 1.15;
-    float density = uCoreMode > 0.5 ? 0.72 : 0.38;
-    float alpha = clamp(density * radialSoft * launch * tipFade * plasma * uOpacity, 0.0, 0.95);
+    float hdr = uCoreMode > 0.5 ? 1.55 : 1.05;
+    float density = uCoreMode > 0.5 ? 0.66 : 0.34;
+    float alpha = clamp(density * radialSoft * launch * tipFade * plasma * uOpacity, 0.0, 0.92);
     if (alpha <= 0.003) discard;
 
     gl_FragColor = vec4(col * hdr, alpha);
@@ -605,6 +615,64 @@ const pulsarFlareFragmentShader = /* glsl */ `
   }
 `
 
+// ---------------------------------------------------------------------------
+// 4. Supernova Remnant Shockwave Filaments (0.56 -> 0.62, Teal / Violet / Gold)
+// ---------------------------------------------------------------------------
+const filamentFragmentShader = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+  uniform float uSeed;
+  uniform float uPhase;
+
+  varying vec2 vUv;
+
+  ${sharedNoiseGLSL}
+
+  void main() {
+    if (uOpacity <= 0.003) discard;
+
+    vec2 p = (vUv - 0.5) * 2.0;
+    float r = length(p);
+    if (r >= 0.99) discard;
+
+    // Soft super-Gaussian radial mask guarantees zero hard quad edges or top-edge clipping
+    float edgeMask = pow(max(0.0, 1.0 - r), 2.8) * smoothstep(0.95, 0.28, r);
+
+    vec2 q = p * vec2(1.85, 2.35) + vec2(uSeed * 1.43, -uSeed * 0.87);
+    vec2 drift = vec2(uTime * 0.010, -uTime * 0.007);
+
+    // Domain-warped ridge FBM yields delicate lacy shockwave arcs leaving #02030A deeply dark
+    vec2 warp = vec2(
+      fbm2D(q + drift),
+      fbm2D(q - drift * 0.8 + vec2(4.2, 2.1))
+    );
+    float f1 = fbm2D(q + warp * 2.15 + vec2(0.0, 1.7));
+    float f2 = fbm2D(q * 1.75 - warp * 1.4 + vec2(6.3, 3.8));
+
+    // Crisp thin shockwave ridges: 1.0 - abs(2*f - 1) creates bright filaments separated by dark void
+    float ridge1 = pow(clamp(1.0 - abs(f1 * 2.0 - 1.0), 0.0, 1.0), 5.4);
+    float ridge2 = pow(clamp(1.0 - abs(f2 * 2.0 - 1.0), 0.0, 1.0), 6.6);
+    float fineVeil = smoothstep(0.55, 0.90, f1) * 0.05;
+
+    // Subtle arc sweep shaping so filaments read as curving supernova shock shells
+    float arcEnv = exp(-pow((p.x * 0.65 + sin(p.y * 1.8 + uSeed) * 0.35), 2.0) * 3.8);
+    float strands = (ridge1 * 0.88 + ridge2 * 0.68 + fineVeil) * mix(0.28, 1.0, arcEnv) * edgeMask;
+
+    vec3 colTeal = vec3(0.239, 0.851, 0.769);   // #3DD9C4
+    vec3 colViolet = vec3(0.353, 0.243, 0.620); // #5A3E9E
+    vec3 colGold = vec3(0.898, 0.710, 0.404);   // #E5B567
+
+    float colorMix = fract(uPhase + warp.x * 0.55);
+    vec3 col = mix(colViolet, colTeal, smoothstep(0.18, 0.78, colorMix));
+    col = mix(col, colGold, clamp(ridge2 * 0.72 * smoothstep(0.45, 0.92, f2), 0.0, 0.78));
+
+    float alpha = clamp(strands * 0.26 * uOpacity, 0.0, 0.26);
+    if (alpha <= 0.003) discard;
+
+    gl_FragColor = vec4(col * 0.92, alpha);
+  }
+`
+
 // Deterministic craggy asteroid geometry (irregular rocky facets, never round bubbles)
 function createCraggyAsteroidGeometry() {
   const geo = new THREE.IcosahedronGeometry(1, 2)
@@ -643,6 +711,8 @@ export default function DepartureLandmarks() {
   const atmMatRef = useRef(null)
   const ringMatRef = useRef(null)
   const transitGroupRef = useRef(null)
+  const filamentGroupRef = useRef(null)
+  const filamentMatRefs = useRef([])
   const nebulaMatRefs = useRef([])
   const galaxyStarMatRef = useRef(null)
   const galaxyCoreMatRef = useRef(null)
@@ -695,6 +765,17 @@ export default function DepartureLandmarks() {
         uOpacity: { value: 0 },
         uSeed: { value: layer.seed },
         uTintMix: { value: layer.tint },
+      })),
+    [],
+  )
+
+  const filamentUniformsList = useMemo(
+    () =>
+      SUPERNOVA_FILAMENTS.map((f) => ({
+        uTime: { value: 0 },
+        uOpacity: { value: 0 },
+        uSeed: { value: f.seed },
+        uPhase: { value: f.phase },
       })),
     [],
   )
@@ -854,6 +935,7 @@ export default function DepartureLandmarks() {
     const cMat = galaxyCoreMatRef.current
     const nMats = nebulaMatRefs.current.slice()
     const wMats = openWispMatRefs.current.slice()
+    const fMats = filamentMatRefs.current.slice()
     const pfMat = pulsarFlareMatRef.current
     const pjOA = pulsarJetOuterAMatRef.current
     const pjCA = pulsarJetCoreAMatRef.current
@@ -875,6 +957,7 @@ export default function DepartureLandmarks() {
       pjCB?.dispose()
       nMats.forEach((m) => m?.dispose())
       wMats.forEach((m) => m?.dispose())
+      fMats.forEach((m) => m?.dispose())
     }
   }, [galaxyGeo, asteroidGeo])
 
@@ -971,6 +1054,22 @@ export default function DepartureLandmarks() {
       }
     }
 
+    // 1b. Supernova Remnant Filaments (active 0.56 -> 0.62, strictly hidden outside 0.55 -> 0.64)
+    const filamentWindow = act === 5 && !reduced && dep >= 0.55 && dep <= 0.64
+    if (filamentGroupRef.current) {
+      filamentGroupRef.current.visible = filamentWindow
+    }
+    if (filamentWindow) {
+      const filOp = smoothstep(0.552, 0.572, dep) * (1.0 - smoothstep(0.618, 0.638, dep))
+      for (let i = 0; i < SUPERNOVA_FILAMENTS.length; i++) {
+        const mat = filamentMatRefs.current[i]
+        if (mat) {
+          mat.uniforms.uTime.value = t
+          mat.uniforms.uOpacity.value = filOp
+        }
+      }
+    }
+
     // 2. Volumetric FBM Nebula + Deep 3D Spiral Galaxy (clears completely by 0.652 so 0.67 is pure dark space)
     const transitOp =
       act === 5 && !reduced
@@ -1060,15 +1159,15 @@ export default function DepartureLandmarks() {
       >
         {/* Blazing ice-blue neutron star core */}
         <mesh renderOrder={3}>
-          <sphereGeometry args={[1.05, 24, 24]} />
-          <meshBasicMaterial color={[1.65, 2.05, 2.6]} toneMapped={false} />
+          <sphereGeometry args={[0.78, 24, 24]} />
+          <meshBasicMaterial color={[1.55, 1.95, 2.5]} toneMapped={false} />
         </mesh>
 
         {/* Slowly precessing relativistic magnetic axis + opposing jet beams */}
         <group ref={pulsarPrecessRef} rotation={[0.38, 0, -0.68]}>
           {/* +Y relativistic jet (violet outer sheath + ice-blue blazing core) */}
           <mesh position={[0, 62, 0]} renderOrder={2}>
-            <cylinderGeometry args={[3.9, 0.42, 124, 18, 1, true]} />
+            <cylinderGeometry args={[2.9, 0.34, 124, 18, 1, true]} />
             <shaderMaterial
               ref={pulsarJetOuterAMatRef}
               vertexShader={pulsarJetVertexShader}
@@ -1082,7 +1181,7 @@ export default function DepartureLandmarks() {
             />
           </mesh>
           <mesh position={[0, 60, 0]} renderOrder={3}>
-            <cylinderGeometry args={[1.45, 0.16, 120, 14, 1, true]} />
+            <cylinderGeometry args={[1.05, 0.13, 120, 14, 1, true]} />
             <shaderMaterial
               ref={pulsarJetCoreAMatRef}
               vertexShader={pulsarJetVertexShader}
@@ -1099,7 +1198,7 @@ export default function DepartureLandmarks() {
           {/* -Y opposing relativistic jet */}
           <group rotation={[Math.PI, 0, 0]}>
             <mesh position={[0, 62, 0]} renderOrder={2}>
-              <cylinderGeometry args={[3.9, 0.42, 124, 18, 1, true]} />
+              <cylinderGeometry args={[2.9, 0.34, 124, 18, 1, true]} />
               <shaderMaterial
                 ref={pulsarJetOuterBMatRef}
                 vertexShader={pulsarJetVertexShader}
@@ -1113,7 +1212,7 @@ export default function DepartureLandmarks() {
               />
             </mesh>
             <mesh position={[0, 60, 0]} renderOrder={3}>
-              <cylinderGeometry args={[1.45, 0.16, 120, 14, 1, true]} />
+              <cylinderGeometry args={[1.05, 0.13, 120, 14, 1, true]} />
               <shaderMaterial
                 ref={pulsarJetCoreBMatRef}
                 vertexShader={pulsarJetVertexShader}
@@ -1131,7 +1230,7 @@ export default function DepartureLandmarks() {
 
         {/* Subtle volumetric core lens flare billboard */}
         <mesh ref={pulsarFlareMeshRef} renderOrder={4}>
-          <planeGeometry args={[46, 46]} />
+          <planeGeometry args={[38, 38]} />
           <shaderMaterial
             ref={pulsarFlareMatRef}
             vertexShader={nebulaVertexShader}
@@ -1199,6 +1298,35 @@ export default function DepartureLandmarks() {
             toneMapped={false}
           />
         </mesh>
+      </group>
+
+      {/* ============================================================
+          1b. SUPERNOVA REMNANT FILAMENTS (0.56 -> 0.62, hidden outside 0.55 -> 0.64)
+         ============================================================ */}
+      <group ref={filamentGroupRef} name="departure-supernova-filaments" visible={false}>
+        {SUPERNOVA_FILAMENTS.map((fil, idx) => (
+          <mesh
+            key={`filament-${idx}`}
+            position={fil.pos}
+            rotation={fil.rot}
+            renderOrder={1}
+          >
+            <planeGeometry args={[fil.scale[0], fil.scale[1]]} />
+            <shaderMaterial
+              ref={(el) => {
+                filamentMatRefs.current[idx] = el
+              }}
+              vertexShader={nebulaVertexShader}
+              fragmentShader={filamentFragmentShader}
+              uniforms={filamentUniformsList[idx]}
+              transparent
+              depthWrite={false}
+              blending={THREE.AdditiveBlending}
+              side={THREE.DoubleSide}
+              toneMapped={false}
+            />
+          </mesh>
+        ))}
       </group>
 
       {/* ============================================================

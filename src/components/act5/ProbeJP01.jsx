@@ -729,8 +729,8 @@ const ionWakeFragmentShader = /* glsl */ `
   }
 
   void main() {
-    float active = smoothstep(0.02, 0.12, uThrottle + uIgnitionFlash);
-    if (active <= 0.004) discard;
+    float wakeWeight = smoothstep(0.02, 0.12, uThrottle + uIgnitionFlash);
+    if (wakeWeight <= 0.004) discard;
 
     // axial: 0.0 at engine bell mouth -> 1.0 at soft vanished wake tip
     float axial = clamp(1.0 - vUv.y, 0.0, 1.0);
@@ -771,8 +771,8 @@ const ionWakeFragmentShader = /* glsl */ `
     float coreHot = exp(-axial * 5.6) * (uSheetMode > 0.5 ? 1.0 : 0.75);
     float hdr = mix(0.72, 1.65, coreHot) + uIgnitionFlash * 0.75;
 
-    float baseDensity = uSheetMode < 0.5 ? 0.36 : 0.44;
-    float alpha = clamp(baseDensity * lateral * headFade * tailFade * wisps * (0.48 + 0.52 * min(1.1, uThrottle)) * active, 0.0, 0.72);
+    float baseDensity = uSheetMode < 0.5 ? 0.52 : 0.62;
+    float alpha = clamp(baseDensity * lateral * headFade * tailFade * wisps * (0.56 + 0.44 * min(1.1, uThrottle)) * wakeWeight, 0.0, 0.82);
     if (alpha <= 0.003) discard;
 
     gl_FragColor = vec4(col * hdr, alpha);
@@ -1302,8 +1302,8 @@ export default function ProbeJP01({
       const wakeActive = throttle > 0.02 || ignFlash > 0.02
       ionWakeGroupRef.current.visible = wakeActive
       if (wakeActive) {
-        let wakeLenZ = THREE.MathUtils.lerp(0.65, 1.55, Math.min(1.0, throttle)) + ignFlash * 0.45
-        const wakeRad = THREE.MathUtils.lerp(0.85, 1.22, Math.min(1.0, throttle)) + ignFlash * 0.25
+        let wakeLenZ = THREE.MathUtils.lerp(1.05, 1.95, Math.min(1.0, throttle)) + ignFlash * 0.45
+        const wakeRad = THREE.MathUtils.lerp(0.95, 1.32, Math.min(1.0, throttle)) + ignFlash * 0.25
 
         // Project bell exit and wake tip in NDC to cap horizontal/screen-space length to ~15% of viewport width
         ionWakeGroupRef.current.getWorldPosition(SCRATCH_WAKE_HEAD)
