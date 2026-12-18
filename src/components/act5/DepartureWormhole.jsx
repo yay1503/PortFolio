@@ -23,6 +23,7 @@ const WORLD_UP = new THREE.Vector3(0, 1, 0)
 const TUNNEL_FWD_REF = new THREE.Vector3(0, 0, -1)
 
 const sharedNoiseGLSL = /* glsl */ `
+  // WebGL2-safe hash (zero sin precision artifacts)
   float hash12(vec2 p) {
     vec3 p3 = fract(vec3(p.xyx) * 0.1031);
     p3 += dot(p3, p3.yzx + 33.33);
@@ -42,23 +43,36 @@ const sharedNoiseGLSL = /* glsl */ `
 
   float fbm3(vec2 p) {
     float v = 0.0;
-    float a = 0.52;
+    float a = 0.54;
     mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
     for (int i = 0; i < 3; i++) {
       v += a * noise2D(p);
-      p = rot * p * 2.03 + vec2(2.3, 4.1);
-      a *= 0.5;
+      p = rot * p * 2.02 + vec2(2.7, 3.9);
+      a *= 0.48;
     }
     return v;
+  }
+
+  // Smooth multi-layered refractive caustic network (like sunlight through clear curved glass/water)
+  float glassCaustic(vec2 p, float t) {
+    vec2 w = vec2(fbm3(p * 0.85 + vec2(t * 0.11, -t * 0.08)), fbm3(p * 0.85 + vec2(-t * 0.09, t * 0.13) + 4.1));
+    vec2 q = p + (w - 0.5) * 1.65;
+    float c1 = 1.0 - abs(sin(q.x * 2.1 + sin(q.y * 1.7 + t * 0.35)));
+    float c2 = 1.0 - abs(sin(q.y * 2.6 - cos(q.x * 1.9 - t * 0.28)));
+    vec2 q2 = mat2(0.76, -0.65, 0.65, 0.76) * q * 1.42;
+    float c3 = 1.0 - abs(sin(q2.x * 1.9 + sin(q2.y * 2.1 + t * 0.22)));
+    float net = pow(clamp(c1 * c2, 0.0, 1.0), 3.4) * 0.72 + pow(clamp(c3 * c1, 0.0, 1.0), 4.0) * 0.48;
+    return clamp(net, 0.0, 1.0);
   }
 `
 
 // ---------------------------------------------------------------------------
-// 1. Spherical Gravitational Lens Aperture (0.67 -> 0.705)
+// 1. Approach: Transparent Hyper-Refractive Ellis Crystal Sphere (0.68 -> 0.735)
 // ---------------------------------------------------------------------------
-const apertureVertexShader = /* glsl */ `
+const sphereVertexShader = /* glsl */ `
   varying vec3 vWorldNormal;
   varying vec3 vWorldPos;
+  varying vec3 vViewNormal;
   varying vec3 vLocalDir;
 
   void main() {
@@ -66,66 +80,20 @@ const apertureVertexShader = /* glsl */ `
     vec4 wp = modelMatrix * vec4(position, 1.0);
     vWorldPos = wp.xyz;
     vWorldNormal = normalize(mat3(modelMatrix) * normal);
+    vViewNormal = normalize(normalMatrix * normal);
     gl_Position = projectionMatrix * viewMatrix * wp;
   }
 `
 
-// Outer lensing shell: Fresnel-bent star smears & razor-sharp shimmering Einstein ring
-const lensShellFragmentShader = /* glsl */ `
+// Inside the crystal sphere: radial fisheye view of destination 46.5 Gly void
+const ellisInteriorFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
-  uniform float uProgress;
+  uniform float uApproach;
 
   varying vec3 vWorldNormal;
   varying vec3 vWorldPos;
-  varying vec3 vLocalDir;
-
-  ${sharedNoiseGLSL}
-
-  void main() {
-    if (uOpacity <= 0.004) discard;
-
-    vec3 n = normalize(vWorldNormal);
-    vec3 v = normalize(cameraPosition - vWorldPos);
-    float ndv = clamp(abs(dot(n, v)), 0.0, 1.0);
-
-    // View-space Fresnel lensing band peaking razor-sharp at the Einstein ring perimeter
-    float einstein = exp(-pow((ndv - 0.105) / 0.046, 2.0));
-    float innerHalo = exp(-pow((ndv - 0.24) / 0.12, 2.0)) * 0.42;
-    float outerBend = pow(clamp(1.0 - ndv, 0.0, 1.0), 4.6);
-
-    // Azimuthal angle around ring to stretch refracted starlight tangentially
-    float az = atan(vLocalDir.y, vLocalDir.x);
-    float swirl = fbm3(vec2(az * 4.5 + uTime * 0.25, ndv * 8.0 - uProgress * 4.0));
-    float starArcs = pow(noise2D(vec2(az * 24.0 + swirl * 3.2 - uTime * 0.35, ndv * 14.0)), 6.0);
-    float ringShimmer = 0.76 + 0.24 * sin(az * 6.0 - uTime * 1.8 + swirl * 4.0);
-
-    vec3 colIce = vec3(0.624, 0.816, 1.0);     // #9FD0FF
-    vec3 colGold = vec3(1.0, 0.914, 0.690);    // #FFE9B0
-    vec3 colViolet = vec3(0.482, 0.380, 1.0);  // #7B61FF
-
-    float bandMix = sin(az * 2.0 + uTime * 0.45) * 0.5 + 0.5;
-    vec3 ringCol = mix(colIce, colGold, bandMix * 0.52);
-    ringCol = mix(ringCol, colViolet, smoothstep(0.18, 0.52, ndv) * 0.65);
-
-    vec3 col =
-      ringCol * (einstein * 1.18 * ringShimmer + innerHalo * 0.52) +
-      colIce * (starArcs * outerBend * 1.35);
-
-    float alpha = clamp((einstein * 0.92 + innerHalo * 0.38 + starArcs * outerBend * 0.55) * uOpacity, 0.0, 1.0);
-    if (alpha <= 0.004) discard;
-    gl_FragColor = vec4(col * 1.10, alpha);
-  }
-`
-
-// Inner throat core: warped #040818 deep-space abyss pulling plasma filaments inward
-const throatCoreFragmentShader = /* glsl */ `
-  uniform float uTime;
-  uniform float uOpacity;
-  uniform float uProgress;
-
-  varying vec3 vWorldNormal;
-  varying vec3 vWorldPos;
+  varying vec3 vViewNormal;
   varying vec3 vLocalDir;
 
   ${sharedNoiseGLSL}
@@ -136,36 +104,139 @@ const throatCoreFragmentShader = /* glsl */ `
     vec3 n = normalize(vWorldNormal);
     vec3 v = normalize(cameraPosition - vWorldPos);
     float ndv = clamp(dot(n, v), 0.0, 1.0);
+    float edge = 1.0 - ndv;
 
-    // Polar-pinch-free swirling planar coordinates pulled toward throat center
-    float rPlanar = length(vLocalDir.xy);
-    float swirlAngle = (1.0 - rPlanar) * 3.2 - uTime * 0.35 - uProgress * 2.4;
-    float cs = cos(swirlAngle);
-    float sn = sin(swirlAngle);
-    vec2 sp = mat2(cs, -sn, sn, cs) * vLocalDir.xy * (2.6 + (1.0 - ndv) * 2.8);
-    float warp = fbm3(sp + vec2(uTime * 0.14, -uProgress * 1.8));
-    float filaments = smoothstep(0.48, 0.90, fbm3(sp * 1.7 + vec2(warp * 2.4, -warp * 1.6)));
+    // Radial fisheye projection (r -> atan(r * k)) mapping curved view-normal onto destination universe
+    vec2 disc = vViewNormal.xy;
+    float r = length(disc);
+    float k = mix(2.2, 3.1, uApproach);
+    float rFisheye = atan(r * k) / atan(k);
+    vec2 dir = r > 1e-4 ? disc / r : vec2(0.0);
+    vec2 uvDest = dir * rFisheye;
 
-    // True linear #040818 deep-space abyss pulling ice-blue, violet & faint gold plasma threads inward
-    vec3 abyss = vec3(0.0012, 0.0024, 0.0085); // linear #040818
-    vec3 colIce = vec3(0.624, 0.816, 1.0);     // #9FD0FF
-    vec3 colViolet = vec3(0.482, 0.380, 1.0);  // #7B61FF
-    vec3 colGold = vec3(1.0, 0.914, 0.690);    // #FFE9B0
+    // Stark, eerie deep-void sky on the far side (#010207 linear)
+    vec3 colVoid = vec3(0.0005, 0.0008, 0.0018);
 
-    float edgeWrap = pow(clamp(1.0 - ndv, 0.0, 1.0), 3.4);
-    float radialFade = smoothstep(0.08, 0.92, rPlanar);
-    vec3 filCol = mix(colViolet, colIce, smoothstep(0.20, 0.85, edgeWrap + warp * 0.35));
-    filCol = mix(filCol, colGold, smoothstep(0.76, 0.96, filaments * edgeWrap) * 0.45);
+    // Subtle undulating #2A0A06 CMB redshift glow deep inside the far universe
+    vec2 drift = vec2(uTime * 0.008, -uTime * 0.006);
+    float cmbNoise = fbm3(uvDest * 2.1 + drift);
+    float cmbMask = smoothstep(0.28, 0.88, cmbNoise) * (1.0 - smoothstep(0.55, 1.0, rFisheye));
+    vec3 colCmb = vec3(0.024, 0.0034, 0.0020); // linear #2A0A06
+    vec3 colCmbCrest = vec3(0.055, 0.0085, 0.0032);
+    vec3 destCmb = mix(colCmb, colCmbCrest, smoothstep(0.76, 0.96, cmbNoise)) * cmbMask;
 
-    vec3 col = abyss + filCol * filaments * radialFade * (0.14 + 0.68 * edgeWrap) + colIce * pow(edgeWrap, 2.8) * 0.32;
-    gl_FragColor = vec4(col, uOpacity);
+    // Handful of ultra-distant dim stars warped radially by the fisheye lens
+    vec2 starGrid = uvDest * 16.0;
+    vec2 sId = floor(starGrid);
+    vec2 sF = fract(starGrid) - 0.5;
+    float sRand = hash12(sId);
+    vec2 sOff = (vec2(hash12(sId + 7.1), hash12(sId + 13.7)) - 0.5) * 0.65;
+    float sDist = length(sF - sOff);
+    float sPoint = step(0.955, sRand) * exp(-sDist * sDist * 48.0) * (0.35 + 0.65 * fract(sRand * 19.3));
+    vec3 destStars = mix(vec3(0.81, 0.90, 1.0), vec3(1.0, 0.91, 0.72), fract(sRand * 7.7)) * sPoint * 0.65;
+
+    // Ultra-delicate internal glass caustic reflection near the curved wall
+    float innerCaustic = glassCaustic(uvDest * 2.4 + vec2(0.0, uTime * 0.04), uTime * 0.55) * smoothstep(0.55, 0.96, edge);
+    vec3 colRefr = mix(vec3(0.624, 0.816, 1.0), vec3(1.0, 0.914, 0.690), innerCaustic) * innerCaustic * 0.24;
+
+    // Subtle glassy Fresnel rim blending smoothly into the concentric Einstein rings
+    vec3 innerRim = vec3(0.812, 0.902, 1.0) * pow(edge, 5.2) * 0.26;
+
+    vec3 col = colVoid + destCmb + destStars + colRefr + innerRim;
+    gl_FragColor = vec4(col, uOpacity * 0.96);
+  }
+`
+
+// Two razor-sharp concentric Einstein rings + subtle glass-like dispersion strictly on the thin rim
+const ellisRimFragmentShader = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+
+  varying vec3 vWorldNormal;
+  varying vec3 vWorldPos;
+  varying vec3 vViewNormal;
+
+  ${sharedNoiseGLSL}
+
+  float ringBand(float edge, float center, float width) {
+    return exp(-pow((edge - center) / max(0.002, width), 2.0));
+  }
+
+  void main() {
+    if (uOpacity <= 0.004) discard;
+
+    vec3 n = normalize(vWorldNormal);
+    vec3 v = normalize(cameraPosition - vWorldPos);
+    float edge = 1.0 - clamp(abs(dot(n, v)), 0.0, 1.0);
+
+    // Azimuthal smear for bent distant galaxy arcs wrapping smoothly around the crystal rim
+    float az = atan(vViewNormal.y, vViewNormal.x);
+    float swirl = fbm3(vec2(cos(az) * 1.8 + 3.0, sin(az) * 1.8 + 3.0 + uTime * 0.08));
+    float arcMod = 0.68 + 0.32 * sin(az * 2.0 + swirl * 3.8 + uTime * 0.28);
+    float fineArc = 0.45 + 0.55 * smoothstep(0.32, 0.85, fbm3(vec2(cos(az) * 4.2 - uTime * 0.06, sin(az) * 4.2)));
+
+    // Chromatic glass dispersion STRICTLY on the thin primary Einstein ring (edge ≈ 0.90)
+    float rBandR = ringBand(edge, 0.907, 0.017);
+    float rBandG = ringBand(edge, 0.900, 0.017);
+    float rBandB = ringBand(edge, 0.892, 0.017);
+    vec3 primaryRing = vec3(
+      rBandR * mix(1.0, 0.96, arcMod),
+      rBandG * mix(0.92, 0.95, arcMod),
+      rBandB * mix(0.76, 1.0, 1.0 - arcMod * 0.55)
+    );
+
+    // Second finer concentric Einstein ring (edge ≈ 0.805)
+    float innerRing = ringBand(edge, 0.805, 0.011) * (0.55 + 0.45 * fineArc);
+    vec3 colGold = vec3(1.0, 0.914, 0.690);   // #FFE9B0
+    vec3 colIce = vec3(0.812, 0.902, 1.0);    // #CFE6FF
+    vec3 secondaryCol = mix(colIce, colGold, arcMod * 0.58) * innerRing * 0.82;
+
+    // Subtle smeared golden/ice galaxy arcs clinging between the two rings
+    float arcGlow = exp(-pow((edge - 0.855) / 0.042, 2.0)) * fineArc * 0.28;
+    vec3 galaxyArcs = mix(colGold, colIce, 0.5 + 0.5 * sin(az * 3.0 - 0.6)) * arcGlow;
+
+    vec3 col = primaryRing * (0.95 + 0.35 * fineArc) * 1.15 + secondaryCol + galaxyArcs;
+    float alpha = clamp((max(rBandR, max(rBandG, rBandB)) * 0.95 + innerRing * 0.68 + arcGlow) * uOpacity, 0.0, 1.0);
+    if (alpha <= 0.003) discard;
+
+    gl_FragColor = vec4(col, alpha);
+  }
+`
+
+// Subtle outer warping halo bending faint star smears tangentially around the crystal sphere
+const ellisHaloFragmentShader = /* glsl */ `
+  uniform float uTime;
+  uniform float uOpacity;
+
+  varying vec3 vWorldNormal;
+  varying vec3 vWorldPos;
+  varying vec3 vViewNormal;
+
+  ${sharedNoiseGLSL}
+
+  void main() {
+    if (uOpacity <= 0.004) discard;
+
+    vec3 n = normalize(vWorldNormal);
+    vec3 v = normalize(cameraPosition - vWorldPos);
+    float ndv = clamp(dot(-n, v), 0.0, 1.0);
+    float az = atan(vViewNormal.y, vViewNormal.x);
+
+    // Thin curved optical warp threads drifting right outside the sphere perimeter
+    float ringEnv = exp(-pow((ndv - 0.26) / 0.16, 2.0)) * smoothstep(0.02, 0.14, ndv);
+    float warpThreads = pow(noise2D(vec2(cos(az) * 6.0 + 1.5, sin(az) * 6.0 + ndv * 8.0 - uTime * 0.12)), 4.0);
+    vec3 col = mix(vec3(0.624, 0.816, 1.0), vec3(1.0, 0.914, 0.690), 0.35 + 0.35 * sin(az * 2.0));
+    float alpha = clamp((ringEnv * 0.16 + ringEnv * warpThreads * 0.28) * uOpacity, 0.0, 0.45);
+    if (alpha <= 0.003) discard;
+
+    gl_FragColor = vec4(col * 0.95, alpha);
   }
 `
 
 // ---------------------------------------------------------------------------
-// 2. Dual-Layer Concentric Caustic Tunnel Shaders (0.695 -> 0.756)
+// 2. Throat Transit: Glass-Like Relativistic Caustic Sheets (0.728 -> 0.795)
 // ---------------------------------------------------------------------------
-const tunnelVertexShader = /* glsl */ `
+const throatVertexShader = /* glsl */ `
   varying vec2 vUv;
   void main() {
     vUv = uv;
@@ -173,11 +244,12 @@ const tunnelVertexShader = /* glsl */ `
   }
 `
 
-// Outer layer: deep midnight-indigo #05091A space-time ribs & distorted star-smears
-const outerTunnelFragmentShader = /* glsl */ `
+// Deep ink-black/midnight-navy interior with delicate flowing pale-gold & ice-blue caustic curtains
+const causticThroatFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uScroll;
   uniform float uOpacity;
+  uniform float uVoidOpen;
 
   varying vec2 vUv;
 
@@ -189,49 +261,39 @@ const outerTunnelFragmentShader = /* glsl */ `
     float along = clamp(vUv.x, 0.0, 1.0);
     float angle = vUv.y * 6.2831853;
 
-    // Seamless periodic horizontal wrapping around circumference
-    vec2 pWrap = vec2(cos(angle) * 2.6 + 5.0, sin(angle) * 2.6 + 5.0);
-    float flow = along * 10.0 - uScroll * 18.0 - uTime * 0.55;
+    // Seamless periodic wrapping around tube circumference (no UV seam)
+    vec2 wrapCoord = vec2(cos(angle) * 2.4 + 4.0, sin(angle) * 2.4 + 4.0);
+    float flow = along * 7.2 - uScroll * 10.5 - uTime * 0.18;
 
-    float warp = fbm3(vec2(pWrap.x + flow * 0.16, pWrap.y + flow * 0.12));
-    float ribs = 0.5 + 0.5 * sin(along * 40.0 - uScroll * 42.0 + warp * 4.8);
-    float waveBand = pow(ribs, 2.4);
+    // Two offset glass-like caustic curtain layers scrolling gently for true refractive depth
+    float cLayerA = glassCaustic(wrapCoord * 1.1 + vec2(flow * 0.85, flow * 0.35), uTime * 0.75);
+    float cLayerB = glassCaustic(wrapCoord * 1.65 + vec2(-flow * 0.55, flow * 0.92) + 3.2, uTime * 0.52);
 
-    // Delicate razor-thin longitudinal star-smears rushing past midnight-indigo walls
-    float colIdx = floor(vUv.y * 140.0);
-    float colFrac = fract(vUv.y * 140.0) - 0.5;
-    float rowPos = (along - uScroll * 3.1) * 10.0;
-    float streakSeed = hash12(vec2(colIdx, floor(rowPos)));
-    float streakPos = fract(rowPos);
-    float thinLine = exp(-pow(colFrac / 0.14, 2.0));
-    float starSmear = step(0.955, streakSeed) * exp(-pow((streakPos - 0.5) / 0.24, 2.0)) * thinLine;
+    float entryFade = smoothstep(0.0, 0.14, along);
+    // Gradually open the quiet destination void from far end toward camera across transit
+    float destClear = smoothstep(mix(0.86, 0.36, uVoidOpen), mix(1.0, 0.72, uVoidOpen), along);
 
-    // Fade gently at entry & blaze softly into bright white-blue #E6F4FF horizon at far end
-    float entryFade = smoothstep(0.0, 0.12, along);
-    float horizonFog = pow(smoothstep(0.42, 0.98, along), 1.65);
+    // True linear #02040C ink-black/midnight-navy base + pale-gold & ice-blue refractive caustics
+    vec3 colBase = vec3(0.0006, 0.0012, 0.0038);
+    vec3 colIce = vec3(0.624, 0.816, 1.0);     // #9FD0FF
+    vec3 colGold = vec3(1.0, 0.914, 0.690);    // #FFE9B0
+    vec3 colCmbHint = vec3(0.022, 0.0032, 0.0018);
 
-    // True linear #05091A midnight-indigo base for dramatic space-time contrast
-    vec3 colBase = vec3(0.0016, 0.0030, 0.0110); // linear #05091A
-    vec3 colIndigo = vec3(0.018, 0.028, 0.088);
-    vec3 colViolet = vec3(0.28, 0.19, 0.68);
-    vec3 colIce = vec3(0.624, 0.816, 1.0);       // #9FD0FF
-    vec3 colHorizon = vec3(0.902, 0.957, 1.0);   // #E6F4FF
+    vec3 causticCol = colIce * (cLayerA * 0.72 + cLayerB * 0.25) + colGold * (cLayerB * 0.44 + cLayerA * 0.14);
+    float curtainAlpha = (cLayerA * 0.52 + cLayerB * 0.36) * (1.0 - destClear * 0.82);
 
-    vec3 col = mix(colBase, colIndigo, waveBand * 0.68 + warp * 0.28);
-    col = mix(col, colViolet, waveBand * 0.24 * (1.0 - horizonFog));
-    col += colIce * starSmear * 0.85 * (1.0 - horizonFog * 0.45);
-    col = mix(col, colHorizon, horizonFog * 0.94);
-
-    float alpha = clamp(entryFade * (0.94 + 0.06 * horizonFog) * uOpacity, 0.0, 1.0);
+    vec3 col = mix(colBase + causticCol * 0.78, colCmbHint * 0.45, destClear * 0.85);
+    float alpha = clamp(entryFade * (0.86 + 0.14 * curtainAlpha) * (1.0 - destClear * 0.45) * uOpacity, 0.0, 1.0);
     gl_FragColor = vec4(col, alpha);
   }
 `
 
-// Inner layer: delicate domain-warped FBM additive caustic light filaments scrolling faster for parallax
-const innerCausticFragmentShader = /* glsl */ `
+// Secondary inner shimmering caustic ribbon veil for glassy parallax depth inside throat
+const causticVeilFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uScroll;
   uniform float uOpacity;
+  uniform float uVoidOpen;
 
   varying vec2 vUv;
 
@@ -241,61 +303,69 @@ const innerCausticFragmentShader = /* glsl */ `
     if (uOpacity <= 0.004) discard;
 
     float along = clamp(vUv.x, 0.0, 1.0);
-    float angle = vUv.y * 6.2831853 + along * 2.4 - uScroll * 1.8;
+    float angle = vUv.y * 6.2831853 + along * 0.85;
+    vec2 wrapCoord = vec2(cos(angle) * 2.0 + 2.5, sin(angle) * 2.0 + 2.5);
+    float flow = along * 6.0 - uScroll * 13.5 - uTime * 0.26;
 
-    vec2 p = vec2(cos(angle) * 1.8 + along * 3.5 - uScroll * 14.0, sin(angle) * 1.8 + along * 1.6 - uTime * 0.32);
-    float q = fbm3(p);
-    float r = fbm3(p * 1.8 + vec2(q * 2.8, -q * 1.9));
-    float caustic = pow(smoothstep(0.46, 0.92, r), 1.65);
+    float veil = glassCaustic(wrapCoord * 1.35 + vec2(flow * 0.9, -flow * 0.38), uTime * 0.92);
+    float ridge = smoothstep(0.32, 0.92, veil);
+    float entryFade = smoothstep(0.02, 0.18, along);
+    float farFade = 1.0 - smoothstep(mix(0.76, 0.30, uVoidOpen), mix(0.98, 0.65, uVoidOpen), along);
 
-    float entryFade = smoothstep(0.0, 0.16, along);
-    float horizonFog = smoothstep(0.55, 0.98, along);
+    vec3 colIce = vec3(0.624, 0.816, 1.0);   // #9FD0FF
+    vec3 colGold = vec3(1.0, 0.914, 0.690);  // #FFE9B0
+    vec3 col = mix(colIce, colGold, clamp(smoothstep(0.45, 0.95, veil) * 0.65, 0.0, 1.0));
 
-    vec3 colIce = vec3(0.624, 0.816, 1.0);       // #9FD0FF
-    vec3 colViolet = vec3(0.482, 0.380, 1.0);    // #7B61FF
-    vec3 colGold = vec3(1.0, 0.914, 0.690);      // #FFE9B0
-    vec3 colHorizon = vec3(0.902, 0.957, 1.0);   // #E6F4FF
-
-    vec3 col = mix(colViolet, colIce, clamp(q * 1.35, 0.0, 1.0));
-    col = mix(col, colGold, smoothstep(0.76, 0.96, caustic) * 0.38);
-    col = mix(col, colHorizon, horizonFog * 0.72);
-
-    float alpha = clamp((caustic * 0.48 + horizonFog * 0.38) * entryFade * uOpacity, 0.0, 0.82);
+    float alpha = clamp(ridge * 0.36 * entryFade * farFade * uOpacity, 0.0, 0.55);
     if (alpha <= 0.003) discard;
-    gl_FragColor = vec4(col * 1.15, alpha);
+    gl_FragColor = vec4(col * 1.05, alpha);
   }
 `
 
-const tunnelHorizonCapFragmentShader = /* glsl */ `
+// Quiet pitch-black/faint-red destination void expanding steadily ahead at center of throat
+const destinationCapFragmentShader = /* glsl */ `
+  uniform float uTime;
   uniform float uOpacity;
+  uniform float uVoidOpen;
+
   varying vec2 vUv;
+
+  ${sharedNoiseGLSL}
 
   void main() {
     if (uOpacity <= 0.004) discard;
     vec2 d = (vUv - 0.5) * 2.0;
     float r = length(d);
     if (r >= 1.0) discard;
-    float glow = exp(-r * r * 2.4);
-    float core = exp(-r * r * 6.5);
-    vec3 col = mix(vec3(0.624, 0.816, 1.0), vec3(0.92, 0.97, 1.0), clamp(glow * 1.15, 0.0, 1.0));
-    col = mix(col, vec3(1.0, 1.0, 1.0), core * 0.85);
-    float alpha = clamp((glow * 0.95 + core * 0.45) * (1.0 - smoothstep(0.78, 1.0, r)) * uOpacity, 0.0, 1.0);
-    gl_FragColor = vec4(col * 1.35, alpha);
+
+    // Quiet destination void with subtle #2A0A06 CMB hint and sparse distant stars
+    vec3 voidCol = vec3(0.0005, 0.0005, 0.0008);
+    float cmb = smoothstep(0.32, 0.88, fbm3(d * 2.2 + vec2(uTime * 0.006, -uTime * 0.004)));
+    vec3 colCmb = vec3(0.020, 0.0028, 0.0016) * cmb * (1.0 - r * 0.45);
+
+    vec2 sg = d * 12.0;
+    vec2 sId = floor(sg);
+    vec2 sF = fract(sg) - 0.5;
+    float sRand = hash12(sId);
+    float star = step(0.962, sRand) * exp(-dot(sF, sF) * 56.0) * 0.48;
+    vec3 colStar = vec3(0.81, 0.90, 1.0) * star;
+
+    // Thin pale-gold/ice inner aperture rim hugging the expanding destination opening
+    float rimPos = mix(0.36, 0.72, uVoidOpen);
+    float apertureRim = exp(-pow((r - rimPos) / 0.065, 2.0)) * (1.0 - uVoidOpen * 0.65);
+    vec3 colRim = mix(vec3(0.624, 0.816, 1.0), vec3(1.0, 0.914, 0.690), 0.42) * apertureRim * 0.58;
+
+    float edgeFade = 1.0 - smoothstep(0.76, 1.0, r);
+    vec3 col = voidCol + colCmb + colStar + colRim;
+    float alpha = clamp((0.88 + apertureRim * 0.12) * edgeFade * uOpacity, 0.0, 1.0);
+    gl_FragColor = vec4(col, alpha);
   }
 `
 
 // ---------------------------------------------------------------------------
-// 3. Exit Shockwave Ring & Single Smooth 0.35s Pale-Blue/White Bloom
+// 3. Clean Exit: Expanding Einstein Ring & Soft 0.25s Pale-Blue Lens Bloom
 // ---------------------------------------------------------------------------
-const exitShockVertexShader = /* glsl */ `
-  varying vec2 vUv;
-  void main() {
-    vUv = uv;
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`
-
-const exitShockFragmentShader = /* glsl */ `
+const exitRingFragmentShader = /* glsl */ `
   uniform float uProgress;
   uniform float uOpacity;
   varying vec2 vUv;
@@ -306,16 +376,15 @@ const exitShockFragmentShader = /* glsl */ `
     float r = length(d);
     if (r >= 1.0) discard;
 
-    float ringR = mix(0.06, 0.92, uProgress);
-    float thick = mix(0.11, 0.035, uProgress);
-    float band = exp(-pow((r - ringR) / max(0.01, thick), 2.0));
-    float innerWash = exp(-pow(r / max(0.05, ringR + 0.12), 2.0)) * 0.28 * (1.0 - uProgress);
-    float edgeFade = 1.0 - smoothstep(0.84, 1.0, r);
-
-    vec3 col = mix(vec3(0.624, 0.816, 1.0), vec3(0.95, 0.985, 1.0), band);
-    float alpha = clamp((band * 0.92 + innerWash) * edgeFade * uOpacity, 0.0, 1.0);
+    float ringR = mix(0.18, 0.94, uProgress);
+    float thick = mix(0.035, 0.018, uProgress);
+    float bandR = exp(-pow((r - (ringR + 0.008)) / thick, 2.0));
+    float bandG = exp(-pow((r - ringR) / thick, 2.0));
+    float bandB = exp(-pow((r - (ringR - 0.008)) / thick, 2.0));
+    vec3 col = vec3(bandR * 0.92, bandG * 0.96, bandB * 1.0) * 1.25;
+    float alpha = clamp(max(bandR, max(bandG, bandB)) * (1.0 - smoothstep(0.86, 1.0, r)) * uOpacity * 0.85, 0.0, 1.0);
     if (alpha <= 0.003) discard;
-    gl_FragColor = vec4(col * 1.85, alpha);
+    gl_FragColor = vec4(col, alpha);
   }
 `
 
@@ -329,66 +398,76 @@ const exitBloomFragmentShader = /* glsl */ `
   uniform float uFlash;
   void main() {
     if (uFlash <= 0.002) discard;
-    // One smooth pale-blue (#EAF6FF) -> pure white (#FFFFFF) bloom pulse (zero flicker)
-    vec3 col = mix(vec3(0.918, 0.965, 1.0), vec3(1.0, 1.0, 1.0), uFlash);
-    gl_FragColor = vec4(col, clamp(uFlash, 0.0, 1.0));
+    // Brief, soft pale-blue lens bloom (#CFE6FF, never a harsh solid white flash)
+    gl_FragColor = vec4(vec3(0.812, 0.902, 1.0), clamp(uFlash * 0.42, 0.0, 0.45));
   }
 `
 
 export default function DepartureWormhole() {
   const apertureGroupRef = useRef(null)
-  const shellMatRef = useRef(null)
-  const coreMatRef = useRef(null)
+  const interiorMatRef = useRef(null)
+  const rimMatRef = useRef(null)
+  const haloMatRef = useRef(null)
   const tunnelGroupRef = useRef(null)
-  const outerTubeMatRef = useRef(null)
-  const innerTubeMatRef = useRef(null)
-  const lightKeyRef = useRef(null)
-  const lightRimRef = useRef(null)
-  const shockMeshRef = useRef(null)
-  const shockMatRef = useRef(null)
-  const capMatRef = useRef(null)
+  const throatMatRef = useRef(null)
+  const veilMatRef = useRef(null)
+  const destCapMatRef = useRef(null)
+  const destCapMeshRef = useRef(null)
+  const lightGoldRef = useRef(null)
+  const lightBlueRef = useRef(null)
+  const exitRingMeshRef = useRef(null)
+  const exitRingMatRef = useRef(null)
   const bloomMeshRef = useRef(null)
   const bloomMatRef = useRef(null)
 
   const departureCurve = useMemo(() => createDepartureCurve(), [])
   const warpedLut = useMemo(() => buildDepartureWarpedLut(512, departureCurve), [departureCurve])
 
-  // Build gentle curved concentric TubeGeometry tunnels oriented along local -Z
+  // Gentle curved concentric tubes keeping ProbeJP01 dead-center inside glass caustic walls
   const { outerTubeGeo, innerTubeGeo } = useMemo(() => {
     const spine = new THREE.CatmullRomCurve3(
       [
         new THREE.Vector3(0, 0, 8.0),
-        new THREE.Vector3(0.8, 0.4, -18.0),
-        new THREE.Vector3(-1.4, -0.7, -48.0),
-        new THREE.Vector3(1.2, 0.9, -82.0),
+        new THREE.Vector3(0.45, 0.22, -22.0),
+        new THREE.Vector3(-0.75, -0.35, -54.0),
+        new THREE.Vector3(0.55, 0.40, -86.0),
         new THREE.Vector3(0.0, 0.0, -112.0),
       ],
       false,
       'centripetal',
       0.5,
     )
-    const outer = new THREE.TubeGeometry(spine, 96, 13.8, 40, false)
-    const inner = new THREE.TubeGeometry(spine, 84, 9.6, 36, false)
-    return { outerTubeGeo: outer, innerTubeGeo: inner }
+    return {
+      outerTubeGeo: new THREE.TubeGeometry(spine, 96, 13.8, 44, false),
+      innerTubeGeo: new THREE.TubeGeometry(spine, 84, 10.6, 40, false),
+    }
   }, [])
 
-  const shellUniforms = useMemo(
-    () => ({ uTime: { value: 0 }, uOpacity: { value: 0 }, uProgress: { value: 0 } }),
+  const interiorUniforms = useMemo(
+    () => ({ uTime: { value: 0 }, uOpacity: { value: 0 }, uApproach: { value: 0 } }),
     [],
   )
-  const coreUniforms = useMemo(
-    () => ({ uTime: { value: 0 }, uOpacity: { value: 0 }, uProgress: { value: 0 } }),
+  const rimUniforms = useMemo(
+    () => ({ uTime: { value: 0 }, uOpacity: { value: 0 } }),
     [],
   )
-  const outerUniforms = useMemo(
-    () => ({ uTime: { value: 0 }, uScroll: { value: 0 }, uOpacity: { value: 0 } }),
+  const haloUniforms = useMemo(
+    () => ({ uTime: { value: 0 }, uOpacity: { value: 0 } }),
     [],
   )
-  const innerUniforms = useMemo(
-    () => ({ uTime: { value: 0 }, uScroll: { value: 0 }, uOpacity: { value: 0 } }),
+  const throatUniforms = useMemo(
+    () => ({ uTime: { value: 0 }, uScroll: { value: 0 }, uOpacity: { value: 0 }, uVoidOpen: { value: 0 } }),
     [],
   )
-  const shockUniforms = useMemo(
+  const veilUniforms = useMemo(
+    () => ({ uTime: { value: 0 }, uScroll: { value: 0 }, uOpacity: { value: 0 }, uVoidOpen: { value: 0 } }),
+    [],
+  )
+  const destCapUniforms = useMemo(
+    () => ({ uTime: { value: 0 }, uOpacity: { value: 0 }, uVoidOpen: { value: 0 } }),
+    [],
+  )
+  const exitRingUniforms = useMemo(
     () => ({ uProgress: { value: 0 }, uOpacity: { value: 0 } }),
     [],
   )
@@ -396,12 +475,13 @@ export default function DepartureWormhole() {
 
   useEffect(() => {
     const mats = [
-      shellMatRef.current,
-      coreMatRef.current,
-      outerTubeMatRef.current,
-      innerTubeMatRef.current,
-      shockMatRef.current,
-      capMatRef.current,
+      interiorMatRef.current,
+      rimMatRef.current,
+      haloMatRef.current,
+      throatMatRef.current,
+      veilMatRef.current,
+      destCapMatRef.current,
+      exitRingMatRef.current,
       bloomMatRef.current,
     ]
     return () => {
@@ -414,43 +494,50 @@ export default function DepartureWormhole() {
   useFrame((state) => {
     const act = usePortfolioStore.getState().act
     const dep = act === 5 ? departureProgressRef.current : 0
-    const active = act === 5 && !getPrefersReducedMotion() && dep >= 0.67 && dep <= 0.805
+    const active = act === 5 && !getPrefersReducedMotion() && dep >= 0.672 && dep <= 0.806
     const t = state.clock.elapsedTime
 
-    // 1. Spherical Refractive Aperture (0.675 -> 0.722)
+    // 1. Approach: Transparent Hyper-Refractive Crystal Sphere (0.675 -> 0.738, hero check at 0.70)
     const apertureOp = active
-      ? smoothstep(0.675, 0.692, dep) * (1.0 - smoothstep(0.710, 0.722, dep))
+      ? smoothstep(0.675, 0.690, dep) * (1.0 - smoothstep(0.725, 0.739, dep))
       : 0.0
     if (apertureGroupRef.current) {
       apertureGroupRef.current.visible = apertureOp > 0.004
       if (apertureOp > 0.004) {
-        sampleDepartureProbePose(departureCurve, warpedLut, 0.715, t, SCRATCH_POS, SCRATCH_QUAT, SCRATCH_TAN)
-        apertureGroupRef.current.position.copy(SCRATCH_POS).addScaledVector(SCRATCH_TAN, 11.5)
+        sampleDepartureProbePose(departureCurve, warpedLut, 0.73, t, SCRATCH_POS, SCRATCH_QUAT, SCRATCH_TAN)
+        // Sit directly ahead of ProbeJP01 and swell cleanly to enclose the camera by 0.73
+        apertureGroupRef.current.position.copy(SCRATCH_POS).addScaledVector(SCRATCH_TAN, 9.5)
         apertureGroupRef.current.quaternion.copy(state.camera.quaternion)
-        const approachSwell = THREE.MathUtils.lerp(0.88, 1.38, smoothstep(0.678, 0.720, dep))
-        apertureGroupRef.current.scale.setScalar(approachSwell)
+        const approachT = smoothstep(0.68, 0.735, dep)
+        const swell = THREE.MathUtils.lerp(0.86, 1.85, Math.pow(approachT, 1.45))
+        apertureGroupRef.current.scale.setScalar(swell)
       }
     }
-    if (shellMatRef.current && apertureOp > 0.004) {
-      shellMatRef.current.uniforms.uTime.value = t
-      shellMatRef.current.uniforms.uOpacity.value = apertureOp
-      shellMatRef.current.uniforms.uProgress.value = THREE.MathUtils.clamp((dep - 0.68) / 0.04, 0, 1)
-    }
-    if (coreMatRef.current && apertureOp > 0.004) {
-      coreMatRef.current.uniforms.uTime.value = t
-      coreMatRef.current.uniforms.uOpacity.value = apertureOp
-      coreMatRef.current.uniforms.uProgress.value = THREE.MathUtils.clamp((dep - 0.68) / 0.04, 0, 1)
+    if (apertureOp > 0.004) {
+      const approachP = THREE.MathUtils.clamp((dep - 0.68) / 0.05, 0, 1)
+      if (interiorMatRef.current) {
+        interiorMatRef.current.uniforms.uTime.value = t
+        interiorMatRef.current.uniforms.uOpacity.value = apertureOp
+        interiorMatRef.current.uniforms.uApproach.value = approachP
+      }
+      if (rimMatRef.current) {
+        rimMatRef.current.uniforms.uTime.value = t
+        rimMatRef.current.uniforms.uOpacity.value = apertureOp
+      }
+      if (haloMatRef.current) {
+        haloMatRef.current.uniforms.uTime.value = t
+        haloMatRef.current.uniforms.uOpacity.value = apertureOp
+      }
     }
 
-    // 2. Concentric Dual-Layer Caustic Tunnel (0.706 -> 0.790)
+    // 2. Throat Transit: Glass-Like Relativistic Caustic Sheets (0.724 -> 0.794, hero check at 0.76)
     const tunnelOp = active
-      ? smoothstep(0.706, 0.718, dep) * (1.0 - smoothstep(0.782, 0.792, dep))
+      ? smoothstep(0.724, 0.736, dep) * (1.0 - smoothstep(0.785, 0.795, dep))
       : 0.0
     if (tunnelGroupRef.current) {
       tunnelGroupRef.current.visible = tunnelOp > 0.004
       if (tunnelOp > 0.004) {
-        const anchorDep = Math.min(dep, 0.785)
-        sampleDepartureProbePose(departureCurve, warpedLut, anchorDep, t, SCRATCH_POS, SCRATCH_QUAT, SCRATCH_TAN)
+        sampleDepartureProbePose(departureCurve, warpedLut, Math.min(dep, 0.785), t, SCRATCH_POS, SCRATCH_QUAT, SCRATCH_TAN)
         SCRATCH_RIGHT.crossVectors(SCRATCH_TAN, WORLD_UP)
         if (SCRATCH_RIGHT.lengthSq() < 1e-5) SCRATCH_RIGHT.set(1, 0, 0)
         else SCRATCH_RIGHT.normalize()
@@ -460,62 +547,68 @@ export default function DepartureWormhole() {
         tunnelGroupRef.current.quaternion.setFromRotationMatrix(SCRATCH_MAT)
       }
     }
-    const scrollPhase = THREE.MathUtils.clamp((dep - 0.706) / 0.082, 0, 1)
-    if (outerTubeMatRef.current && tunnelOp > 0.004) {
-      outerTubeMatRef.current.uniforms.uTime.value = t
-      outerTubeMatRef.current.uniforms.uScroll.value = scrollPhase
-      outerTubeMatRef.current.uniforms.uOpacity.value = tunnelOp
-    }
-    if (innerTubeMatRef.current && tunnelOp > 0.004) {
-      innerTubeMatRef.current.uniforms.uTime.value = t
-      innerTubeMatRef.current.uniforms.uScroll.value = scrollPhase * 1.45
-      innerTubeMatRef.current.uniforms.uOpacity.value = tunnelOp
-    }
-    if (capMatRef.current && tunnelOp > 0.004) {
-      capMatRef.current.uniforms.uOpacity.value = tunnelOp
+    if (tunnelOp > 0.004) {
+      const scrollPhase = THREE.MathUtils.clamp((dep - 0.724) / 0.070, 0, 1)
+      const voidOpen = smoothstep(0.735, 0.790, dep)
+      if (throatMatRef.current) {
+        throatMatRef.current.uniforms.uTime.value = t
+        throatMatRef.current.uniforms.uScroll.value = scrollPhase
+        throatMatRef.current.uniforms.uOpacity.value = tunnelOp
+        throatMatRef.current.uniforms.uVoidOpen.value = voidOpen
+      }
+      if (veilMatRef.current) {
+        veilMatRef.current.uniforms.uTime.value = t
+        veilMatRef.current.uniforms.uScroll.value = scrollPhase * 1.38
+        veilMatRef.current.uniforms.uOpacity.value = tunnelOp
+        veilMatRef.current.uniforms.uVoidOpen.value = voidOpen
+      }
+      if (destCapMatRef.current && destCapMeshRef.current) {
+        destCapMatRef.current.uniforms.uTime.value = t
+        destCapMatRef.current.uniforms.uOpacity.value = tunnelOp
+        destCapMatRef.current.uniforms.uVoidOpen.value = voidOpen
+        const capScale = THREE.MathUtils.lerp(36.0, 56.0, voidOpen)
+        destCapMeshRef.current.scale.set(capScale, capScale, 1)
+      }
     }
 
-    // Dynamic oscillating cool-blue & violet wormhole caustic wash lights on ProbeJP01
-    if (lightKeyRef.current && lightRimRef.current) {
-      const washActive = active && dep >= 0.69 && dep <= 0.790
-      const washEnv = washActive
-        ? smoothstep(0.69, 0.720, dep) * (1.0 - smoothstep(0.782, 0.790, dep))
+    // Dynamic shimmering pale-gold & ice-blue caustic reflection lights on ProbeJP01
+    if (lightGoldRef.current && lightBlueRef.current) {
+      const washEnv = active
+        ? smoothstep(0.69, 0.732, dep) * (1.0 - smoothstep(0.785, 0.794, dep))
         : 0.0
       if (washEnv > 0.004) {
         sampleDepartureProbePose(departureCurve, warpedLut, Math.min(dep, 0.785), t, SCRATCH_POS, SCRATCH_QUAT, SCRATCH_TAN)
-        lightKeyRef.current.position.copy(SCRATCH_POS).addScaledVector(WORLD_UP, 2.2)
-        lightRimRef.current.position.copy(SCRATCH_POS).addScaledVector(SCRATCH_TAN, 3.0).addScaledVector(WORLD_UP, -1.6)
-        const pulse = 0.8 + 0.2 * Math.sin(t * 7.5 + dep * 60.0)
-        lightKeyRef.current.intensity = washEnv * 7.5 * pulse
-        lightRimRef.current.intensity = washEnv * 5.8 * (1.15 - pulse * 0.35)
+        lightGoldRef.current.position.copy(SCRATCH_POS).addScaledVector(WORLD_UP, 2.3)
+        lightBlueRef.current.position.copy(SCRATCH_POS).addScaledVector(SCRATCH_TAN, 2.8).addScaledVector(WORLD_UP, -1.7)
+        const shimmer = 0.76 + 0.24 * Math.sin(t * 4.2 + dep * 48.0)
+        lightGoldRef.current.intensity = washEnv * 5.2 * shimmer
+        lightBlueRef.current.intensity = washEnv * 6.4 * (1.2 - shimmer * 0.35)
       } else {
-        lightKeyRef.current.intensity = 0
-        lightRimRef.current.intensity = 0
+        lightGoldRef.current.intensity = 0
+        lightBlueRef.current.intensity = 0
       }
     }
 
-    // 3. Exit Shockwave Ring & Single Smooth Pale-Blue/White Bloom (0.785 -> 0.799)
-    const shockP = THREE.MathUtils.clamp((dep - 0.785) / 0.014, 0, 1)
-    const shockOp = active && dep >= 0.785 && dep <= 0.799
-      ? Math.sin(shockP * Math.PI)
-      : 0.0
-    if (shockMeshRef.current && shockMatRef.current) {
-      shockMeshRef.current.visible = shockOp > 0.004
-      if (shockOp > 0.004) {
+    // 3. Clean Exit: Refracted Einstein Ring expands past viewport edges + soft 0.25s pale-blue bloom (0.786 -> 0.802)
+    const exitP = THREE.MathUtils.clamp((dep - 0.786) / 0.015, 0, 1)
+    const exitRingOp = active && dep >= 0.786 && dep <= 0.802 ? Math.sin(exitP * Math.PI) : 0.0
+    if (exitRingMeshRef.current && exitRingMatRef.current) {
+      exitRingMeshRef.current.visible = exitRingOp > 0.004
+      if (exitRingOp > 0.004) {
         SCRATCH_TAN.set(0, 0, -1).applyQuaternion(state.camera.quaternion)
-        shockMeshRef.current.position.copy(state.camera.position).addScaledVector(SCRATCH_TAN, 6.2)
-        shockMeshRef.current.quaternion.copy(state.camera.quaternion)
-        const s = THREE.MathUtils.lerp(4.0, 26.0, shockP)
-        shockMeshRef.current.scale.set(s, s, 1)
-        shockMatRef.current.uniforms.uProgress.value = shockP
-        shockMatRef.current.uniforms.uOpacity.value = shockOp
+        exitRingMeshRef.current.position.copy(state.camera.position).addScaledVector(SCRATCH_TAN, 5.5)
+        exitRingMeshRef.current.quaternion.copy(state.camera.quaternion)
+        const s = THREE.MathUtils.lerp(4.2, 24.0, exitP)
+        exitRingMeshRef.current.scale.set(s, s, 1)
+        exitRingMatRef.current.uniforms.uProgress.value = exitP
+        exitRingMatRef.current.uniforms.uOpacity.value = exitRingOp
       }
     }
 
-    // Smooth single #EAF6FF -> #FFFFFF exit flash peaking at 0.791 and gone completely by 0.799
-    const flashIn = smoothstep(0.786, 0.7915, dep)
-    const flashOut = 1.0 - smoothstep(0.7925, 0.799, dep)
-    const flash = active && dep >= 0.786 && dep <= 0.799 ? flashIn * flashOut : 0.0
+    const flash =
+      active && dep >= 0.789 && dep <= 0.801
+        ? Math.sin(THREE.MathUtils.clamp((dep - 0.789) / 0.012, 0, 1) * Math.PI)
+        : 0.0
     if (bloomMeshRef.current && bloomMatRef.current) {
       bloomMeshRef.current.visible = flash > 0.002
       bloomMatRef.current.uniforms.uFlash.value = flash
@@ -524,27 +617,29 @@ export default function DepartureWormhole() {
 
   return (
     <group name="departure-wormhole">
-      {/* 1. Spherical Gravitational Lens Aperture */}
+      {/* 1. Hyper-Refractive Ellis Crystal Sphere */}
       <group ref={apertureGroupRef} visible={false}>
+        {/* Fisheye destination universe core */}
         <mesh renderOrder={3}>
-          <sphereGeometry args={[10.4, 56, 38]} />
+          <sphereGeometry args={[10.4, 64, 44]} />
           <shaderMaterial
-            ref={coreMatRef}
-            vertexShader={apertureVertexShader}
-            fragmentShader={throatCoreFragmentShader}
-            uniforms={coreUniforms}
+            ref={interiorMatRef}
+            vertexShader={sphereVertexShader}
+            fragmentShader={ellisInteriorFragmentShader}
+            uniforms={interiorUniforms}
             transparent
             depthWrite
             toneMapped={false}
           />
         </mesh>
+        {/* Two razor-sharp concentric Einstein rings with rim-only chromatic dispersion */}
         <mesh renderOrder={4}>
-          <sphereGeometry args={[11.6, 64, 42]} />
+          <sphereGeometry args={[10.72, 64, 44]} />
           <shaderMaterial
-            ref={shellMatRef}
-            vertexShader={apertureVertexShader}
-            fragmentShader={lensShellFragmentShader}
-            uniforms={shellUniforms}
+            ref={rimMatRef}
+            vertexShader={sphereVertexShader}
+            fragmentShader={ellisRimFragmentShader}
+            uniforms={rimUniforms}
             transparent
             depthWrite={false}
             blending={THREE.AdditiveBlending}
@@ -552,16 +647,31 @@ export default function DepartureWormhole() {
             toneMapped={false}
           />
         </mesh>
+        {/* Subtle outer tangential space-time warping halo */}
+        <mesh renderOrder={2}>
+          <sphereGeometry args={[12.5, 48, 32]} />
+          <shaderMaterial
+            ref={haloMatRef}
+            vertexShader={sphereVertexShader}
+            fragmentShader={ellisHaloFragmentShader}
+            uniforms={haloUniforms}
+            transparent
+            depthWrite={false}
+            blending={THREE.AdditiveBlending}
+            side={THREE.BackSide}
+            toneMapped={false}
+          />
+        </mesh>
       </group>
 
-      {/* 2. Dual-Layer Concentric Caustic Tunnel */}
+      {/* 2. Glass-Like Relativistic Caustic Throat */}
       <group ref={tunnelGroupRef} visible={false}>
         <mesh geometry={outerTubeGeo} frustumCulled={false} renderOrder={1}>
           <shaderMaterial
-            ref={outerTubeMatRef}
-            vertexShader={tunnelVertexShader}
-            fragmentShader={outerTunnelFragmentShader}
-            uniforms={outerUniforms}
+            ref={throatMatRef}
+            vertexShader={throatVertexShader}
+            fragmentShader={causticThroatFragmentShader}
+            uniforms={throatUniforms}
             transparent
             depthWrite={false}
             side={THREE.BackSide}
@@ -570,10 +680,10 @@ export default function DepartureWormhole() {
         </mesh>
         <mesh geometry={innerTubeGeo} frustumCulled={false} renderOrder={2}>
           <shaderMaterial
-            ref={innerTubeMatRef}
-            vertexShader={tunnelVertexShader}
-            fragmentShader={innerCausticFragmentShader}
-            uniforms={innerUniforms}
+            ref={veilMatRef}
+            vertexShader={throatVertexShader}
+            fragmentShader={causticVeilFragmentShader}
+            uniforms={veilUniforms}
             transparent
             depthWrite={false}
             blending={THREE.AdditiveBlending}
@@ -581,34 +691,33 @@ export default function DepartureWormhole() {
             toneMapped={false}
           />
         </mesh>
-        {/* Glowing white-blue (#E6F4FF) horizon exit cap sealing the open far end of the tube */}
-        <mesh position={[0.0, 0.0, -108.0]} renderOrder={3}>
-          <planeGeometry args={[36, 36]} />
+        {/* Expanding destination 46.5 Gly void cap at throat end */}
+        <mesh ref={destCapMeshRef} position={[0.0, 0.0, -108.0]} scale={[36, 36, 1]} renderOrder={3}>
+          <planeGeometry args={[1, 1]} />
           <shaderMaterial
-            ref={capMatRef}
-            vertexShader={tunnelVertexShader}
-            fragmentShader={tunnelHorizonCapFragmentShader}
-            uniforms={outerUniforms}
+            ref={destCapMatRef}
+            vertexShader={throatVertexShader}
+            fragmentShader={destinationCapFragmentShader}
+            uniforms={destCapUniforms}
             transparent
             depthWrite={false}
-            blending={THREE.AdditiveBlending}
             toneMapped={false}
           />
         </mesh>
       </group>
 
-      {/* Dynamic oscillating cool-blue & violet wormhole wash lights illuminating ProbeJP01 */}
-      <pointLight ref={lightKeyRef} color="#9FD0FF" intensity={0} distance={24} decay={1.4} />
-      <pointLight ref={lightRimRef} color="#7B61FF" intensity={0} distance={22} decay={1.4} />
+      {/* Shimmering pale-gold & ice-blue caustic reflection lights on ProbeJP01 */}
+      <pointLight ref={lightGoldRef} color="#FFE9B0" intensity={0} distance={24} decay={1.4} />
+      <pointLight ref={lightBlueRef} color="#9FD0FF" intensity={0} distance={24} decay={1.4} />
 
-      {/* 3. Fast Exit Shockwave Ring */}
-      <mesh ref={shockMeshRef} frustumCulled={false} renderOrder={25} visible={false}>
+      {/* 3. Expanding Refracted Einstein Exit Ring */}
+      <mesh ref={exitRingMeshRef} frustumCulled={false} renderOrder={25} visible={false}>
         <planeGeometry args={[1, 1]} />
         <shaderMaterial
-          ref={shockMatRef}
-          vertexShader={exitShockVertexShader}
-          fragmentShader={exitShockFragmentShader}
-          uniforms={shockUniforms}
+          ref={exitRingMatRef}
+          vertexShader={throatVertexShader}
+          fragmentShader={exitRingFragmentShader}
+          uniforms={exitRingUniforms}
           transparent
           depthWrite={false}
           depthTest={false}
@@ -617,7 +726,7 @@ export default function DepartureWormhole() {
         />
       </mesh>
 
-      {/* 4. Single Smooth Pale-Blue/White Exit Bloom (#EAF6FF -> #FFFFFF) */}
+      {/* 4. Soft Brief Pale-Blue Lens Bloom (#CFE6FF) */}
       <mesh ref={bloomMeshRef} frustumCulled={false} renderOrder={99} visible={false}>
         <planeGeometry args={[2, 2]} />
         <shaderMaterial
@@ -628,6 +737,7 @@ export default function DepartureWormhole() {
           transparent
           depthWrite={false}
           depthTest={false}
+          blending={THREE.AdditiveBlending}
           toneMapped={false}
         />
       </mesh>

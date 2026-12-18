@@ -136,12 +136,12 @@ function PostEffects() {
       activeAct === 5 && dep >= 0.26
         ? THREE.MathUtils.smoothstep(dep, 0.26, 0.45) * 0.0014 * (1 - THREE.MathUtils.smoothstep(dep, 0.785, 0.799))
         : 0
-    // Intensify subtle optical edge chromatic aberration diving into & through wormhole (0.68 -> 0.79)
+    // Subtle optical edge chromatic aberration inside the wormhole throat (rim dispersion lives in the sphere shader)
     const wormholeCa =
       activeAct === 5 && dep >= 0.68 && dep <= 0.799
-        ? THREE.MathUtils.smoothstep(dep, 0.68, 0.725) *
+        ? THREE.MathUtils.smoothstep(dep, 0.68, 0.735) *
           (1 - THREE.MathUtils.smoothstep(dep, 0.785, 0.798)) *
-          0.0016
+          0.0008
         : 0
     // Dynamic selective Bloom boost (+0.20) during Slingshot ignition & Wormhole exit flash
     const slingshotBloomBoost =
