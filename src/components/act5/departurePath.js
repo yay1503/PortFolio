@@ -168,6 +168,8 @@ export function sampleDepartureProbePose(curve, lut, dep, elapsedSec, outPos, ou
 
   const blackHolePos = STOP_BY_ID.contact.sectionPos
 
+  // Keep Slingshot (0.05 -> 0.21) orientation intact; transition cleanly to stable world-up basis
+  // across 0.21 -> 0.90 so the wide delta-wing silhouette never rolls knife-edge vertical
   SCRATCH_TO_BH.subVectors(blackHolePos, outPos).normalize()
   SCRATCH_RIGHT.crossVectors(SCRATCH_TO_BH, outTan)
   if (SCRATCH_RIGHT.lengthSq() < 1e-6) {
@@ -176,17 +178,26 @@ export function sampleDepartureProbePose(curve, lut, dep, elapsedSec, outPos, ou
     SCRATCH_RIGHT.normalize()
   }
   SCRATCH_UP.crossVectors(outTan, SCRATCH_RIGHT).normalize()
-
   SCRATCH_MAT.makeBasis(SCRATCH_RIGHT, SCRATCH_UP, outTan)
   outQuat.setFromRotationMatrix(SCRATCH_MAT)
 
-  // Tilt +X flank slightly toward camera at closest approach (0.135..0.175) so Golden Record catches the light cleanly
+  const stableWeight = smoothstep(0.20, 0.235, dep)
+  if (stableWeight > 0.0001) {
+    STAB_RIGHT.crossVectors(WORLD_UP_REF, outTan)
+    if (STAB_RIGHT.lengthSq() < 1e-6) {
+      STAB_RIGHT.set(1, 0, 0)
+    } else {
+      STAB_RIGHT.normalize()
+    }
+    STAB_UP.crossVectors(outTan, STAB_RIGHT).normalize()
+    SCRATCH_MAT.makeBasis(STAB_RIGHT, STAB_UP, outTan)
+    TARGET_QUAT.setFromRotationMatrix(SCRATCH_MAT)
+    outQuat.slerp(TARGET_QUAT, stableWeight)
+  }
+
+  // Strictly clamp banking roll to [-22°, +22°] (no continuous unbounded spin)
+  const MAX_ROLL_RAD = THREE.MathUtils.degToRad(22)
   const slowPassPeak = smoothstep(0.132, 0.146, dep) * (1 - smoothstep(0.172, 0.192, dep))
-  const phase4RollWeight =
-    smoothstep(DEPARTURE_PHASE4_START, 0.24, dep) * (1 - smoothstep(0.415, 0.422, dep)) +
-    smoothstep(DEPARTURE_PHASE5_END - 0.002, DEPARTURE_PHASE5_END + 0.01, dep)
-  const continuous6DegRoll = elapsedSec * THREE.MathUtils.degToRad(5.5) * phase4RollWeight
-  // Subtle ±10° canyon-threading bank as ProbeJP01 weaves through the glowing NEBULA_PILLARS (0.48 -> 0.58)
   const canyonEnv =
     smoothstep(DEPARTURE_PHASES.NEBULA_PILLARS[0], DEPARTURE_PHASES.NEBULA_PILLARS[0] + 0.02, dep) *
     (1 - smoothstep(DEPARTURE_PHASES.NEBULA_PILLARS[1] - 0.02, DEPARTURE_PHASES.NEBULA_PILLARS[1], dep))
@@ -195,14 +206,16 @@ export function sampleDepartureProbePose(curve, lut, dep, elapsedSec, outPos, ou
     THREE.MathUtils.degToRad(10) *
     Math.sin(((dep - DEPARTURE_PHASES.NEBULA_PILLARS[0]) / 0.10) * Math.PI * 2.0)
 
-  const coastBank =
-    0.24 * smoothstep(DEPARTURE_ENTRY_START, 0.22, dep) +
-    0.38 * slowPassPeak -
-    0.16 * smoothstep(0.28, DEPARTURE_PHASE4_START, dep) +
+  const gentleCruiseBank =
+    Math.sin(elapsedSec * 0.45 + dep * 6.0) * THREE.MathUtils.degToRad(5.5) * stableWeight
+  const rawBank =
+    0.20 * smoothstep(DEPARTURE_ENTRY_START, 0.20, dep) * (1 - stableWeight) +
+    0.28 * slowPassPeak * (1 - stableWeight) +
     canyonWeave +
-    continuous6DegRoll
+    gentleCruiseBank
+  const clampedBank = THREE.MathUtils.clamp(rawBank, -MAX_ROLL_RAD, MAX_ROLL_RAD)
 
-  ROLL_QUAT.setFromAxisAngle(ROLL_AXIS_Z, coastBank)
+  ROLL_QUAT.setFromAxisAngle(ROLL_AXIS_Z, clampedBank)
   outQuat.multiply(ROLL_QUAT)
 
   // During the Rear Camera cut (0.52 -> 0.59), align probe roll so High-Gain Dish (+Y) points UP-RIGHT

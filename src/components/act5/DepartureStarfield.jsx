@@ -451,16 +451,17 @@ export default function DepartureStarfield() {
 
     // Crossfade smoothly during Open Deep Space (0.26 -> 0.36); thin cleanly by depth before Wormhole exit:
     // Near gone by 0.65 | Mid gone by 0.72 | Far + galaxies gone by 0.79
-    // Smoothly attenuate star streak opacity by ~38% inside major set-pieces so streaks never clutter landmarks
+    // Smoothly attenuate radial star streak opacity down to ~18% inside major set-pieces
+    // so streaks stay calm around landmarks and ramp back up in open deep-space gaps
     const dampZone = (start, end) =>
       smoothstep(start - 0.015, start + 0.018, dep) * (1.0 - smoothstep(end - 0.018, end + 0.015, dep))
     const landmarkMask = Math.max(
       dampZone(0.22, 0.31), // Solo Supergiant
       dampZone(0.31, 0.42), // Ringed Gas Giant + Moon
-      dampZone(0.48, 0.58), // Nebula Pillars
-      dampZone(0.58, 0.68), // Colliding Galaxies
+      dampZone(0.48, 0.58), // Diagonal Nebula Clouds
+      dampZone(0.58, 0.68), // Grand-Design Spiral Galaxy
     )
-    const landmarkAtten = isRearCam ? 1.0 : (1.0 - landmarkMask * 0.38)
+    const landmarkAtten = isRearCam ? 1.0 : (1.0 - landmarkMask * 0.82)
 
     const fadeIn = smoothstep(DEPARTURE_PHASE4_START, 0.36, dep)
     const rearCamCalm = isRearCam ? 0.35 : 1.0

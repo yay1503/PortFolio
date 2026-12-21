@@ -138,16 +138,24 @@ function PostEffects() {
         : 1
     const depEffectWeight = gradeWeight * silenceFade
 
+    // Calm Wormhole-phase Chromatic Aberration (~60% softer) for subtle optical prism dispersion
+    const whCaMask =
+      activeAct === 5 && dep >= DEPARTURE_PHASES.WORMHOLE[0] && dep <= 0.80
+        ? THREE.MathUtils.smoothstep(dep, DEPARTURE_PHASES.WORMHOLE[0], 0.71) *
+          (1 - THREE.MathUtils.smoothstep(dep, 0.79, 0.80))
+        : 0
     const releaseCa =
       activeAct === 5 && dep >= DEPARTURE_PHASES.BINARY_STAR[0]
-        ? THREE.MathUtils.smoothstep(dep, DEPARTURE_PHASES.BINARY_STAR[0], 0.36) * 0.0014 * (1 - THREE.MathUtils.smoothstep(dep, 0.785, 0.799))
+        ? THREE.MathUtils.smoothstep(dep, DEPARTURE_PHASES.BINARY_STAR[0], 0.36) *
+          0.0014 *
+          (1 - 0.62 * whCaMask) *
+          (1 - THREE.MathUtils.smoothstep(dep, 0.785, 0.799))
         : 0
-    // Subtle optical edge chromatic aberration inside the wormhole throat (rim dispersion lives in the sphere shader)
     const wormholeCa =
       activeAct === 5 && dep >= DEPARTURE_PHASES.WORMHOLE[0] && dep <= 0.799
         ? THREE.MathUtils.smoothstep(dep, DEPARTURE_PHASES.WORMHOLE[0], 0.735) *
           (1 - THREE.MathUtils.smoothstep(dep, 0.785, 0.798)) *
-          0.0008
+          0.00032
         : 0
     // Dynamic selective Bloom boost (+0.20) during Slingshot ignition (0.175 -> 0.22) & Wormhole exit flash (0.788 -> 0.802)
     const slingshotBloomBoost =

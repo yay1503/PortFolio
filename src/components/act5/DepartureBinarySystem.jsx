@@ -156,64 +156,7 @@ const coronaFragmentShader = /* glsl */ `
 `
 
 // ---------------------------------------------------------------------------
-// 2. Arched Magnetic Solar Prominence Loops (rising & curling back into star limb)
-// ---------------------------------------------------------------------------
-const prominenceVertexShader = /* glsl */ `
-  varying vec2 vUv;
-  varying vec3 vNormalView;
-  varying vec3 vViewPos;
-
-  void main() {
-    vUv = uv;
-    vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-    vViewPos = -mvPos.xyz;
-    vNormalView = normalize(normalMatrix * normal);
-    gl_Position = projectionMatrix * mvPos;
-  }
-`
-
-const prominenceFragmentShader = /* glsl */ `
-  uniform float uTime;
-  uniform float uOpacity;
-  uniform float uSeed;
-
-  varying vec2 vUv;
-  varying vec3 vNormalView;
-  varying vec3 vViewPos;
-
-  ${sharedNoiseGLSL}
-
-  void main() {
-    if (uOpacity <= 0.004) discard;
-
-    float along = clamp(vUv.x, 0.0, 1.0);
-    float rootFade = smoothstep(0.0, 0.14, along) * smoothstep(1.0, 0.84, along);
-    float apexBoost = 0.72 + 0.28 * sin(along * 3.14159265);
-
-    vec3 n = normalize(vNormalView);
-    vec3 v = normalize(vViewPos);
-    float ndv = abs(dot(n, v));
-    float softEdge = pow(clamp(ndv, 0.0, 1.0), 1.85);
-
-    float flow = uTime * (0.55 + uSeed * 0.18);
-    float plasmaA = fbm3D(vec3(along * 8.5 - flow, vUv.y * 5.0, uSeed * 3.1));
-    float plasmaB = fbm3D(vec3(along * 15.0 - flow * 1.35, vUv.y * 9.0 + plasmaA, 1.7));
-    float strands = mix(0.45, 1.35, plasmaA * 0.62 + plasmaB * 0.38);
-
-    vec3 colOuter = vec3(0.22, 0.62, 1.0);
-    vec3 colMid   = vec3(0.624, 0.865, 1.0);
-    vec3 colHot   = vec3(1.0, 1.0, 1.0);
-    vec3 col = mix(colOuter, colMid, smoothstep(0.25, 0.75, softEdge * strands));
-    col = mix(col, colHot, smoothstep(0.65, 0.98, softEdge * plasmaA));
-
-    float alpha = clamp(rootFade * apexBoost * softEdge * strands * 0.56 * uOpacity, 0.0, 0.86);
-    if (alpha <= 0.004) discard;
-    gl_FragColor = vec4(col * (1.28 + softEdge * 0.58), alpha);
-  }
-`
-
-// ---------------------------------------------------------------------------
-// 3. Backlit Monolithic Ice-Shard Belt (razor-sharp ice-blue rim light from supergiant)
+// 2. Backlit Monolithic Ice-Shard Belt (razor-sharp ice-blue rim light from supergiant)
 // ---------------------------------------------------------------------------
 const shardVertexShader = /* glsl */ `
   varying vec3 vWorldNormal;
@@ -280,68 +223,21 @@ function createIceShardGeometry() {
   return flatGeo
 }
 
-// Build arched magnetic prominence loop anchored squarely inside the star's photosphere
-function createProminenceLoopGeo(latStart, lonStart, latEnd, lonEnd, archHeight, tubeRadius) {
-  const sphericalToVec = (lat, lon, r) => {
-    const cl = Math.cos(lat)
-    return new THREE.Vector3(cl * Math.cos(lon) * r, Math.sin(lat) * r, cl * Math.sin(lon) * r)
-  }
-  const p0 = sphericalToVec(latStart, lonStart, GIANT_RADIUS * 0.94)
-  const p3 = sphericalToVec(latEnd, lonEnd, GIANT_RADIUS * 0.94)
-  const midLat = (latStart + latEnd) * 0.5
-  const midLon = (lonStart + lonEnd) * 0.5
-  const apexR = GIANT_RADIUS + archHeight
-  const p1 = sphericalToVec(THREE.MathUtils.lerp(latStart, midLat, 0.55) + 0.06, THREE.MathUtils.lerp(lonStart, midLon, 0.45), GIANT_RADIUS + archHeight * 0.78)
-  const p2 = sphericalToVec(THREE.MathUtils.lerp(midLat, latEnd, 0.45) + 0.06, THREE.MathUtils.lerp(midLon, lonEnd, 0.55), apexR)
-
-  const curve = new THREE.CatmullRomCurve3([p0, p1, p2, p3])
-  const geo = new THREE.TubeGeometry(curve, 36, tubeRadius, 12, false)
-  // Taper slightly thicker near arch apex and tighter into plasma roots
-  const pos = geo.getAttribute('position')
-  const uv = geo.getAttribute('uv')
-  const center = new THREE.Vector3()
-  const off = new THREE.Vector3()
-  for (let i = 0; i < pos.count; i++) {
-    const u = THREE.MathUtils.clamp(uv.getX(i), 0, 1)
-    curve.getPointAt(u, center)
-    off.set(pos.getX(i) - center.x, pos.getY(i) - center.y, pos.getZ(i) - center.z)
-    const taper = 0.52 + 0.58 * Math.sin(u * Math.PI)
-    pos.setXYZ(i, center.x + off.x * taper, center.y + off.y * taper, center.z + off.z * taper)
-  }
-  geo.computeVertexNormals()
-  return geo
-}
-
 export default function DepartureBinarySystem() {
   const rootGroupRef = useRef(null)
   const starGroupRef = useRef(null)
   const giantMatRef = useRef(null)
   const coronaInnerMatRef = useRef(null)
   const coronaOuterMatRef = useRef(null)
-  const loopMatRefs = useRef([])
   const keyLightRef = useRef(null)
   const shardMeshRef = useRef(null)
   const shardMatRef = useRef(null)
 
   const shardGeo = useMemo(() => createIceShardGeometry(), [])
 
-  // 3 distinct magnetic solar prominence loops curling smoothly off the star's visible limbs
-  const loopGeos = useMemo(
-    () => [
-      createProminenceLoopGeo(0.28, 0.12, -0.18, 0.34, 4.9, 0.62),   // bright right-limb arch
-      createProminenceLoopGeo(0.56, 2.38, 0.14, 2.66, 4.2, 0.54),    // upper-left limb arch
-      createProminenceLoopGeo(-0.42, -0.82, -0.78, -0.46, 3.6, 0.46), // lower-right curling loop
-    ],
-    [],
-  )
-
   const giantUniforms = useMemo(() => ({ uTime: { value: 0 }, uOpacity: { value: 0 } }), [])
   const coronaInnerUniforms = useMemo(() => ({ uTime: { value: 0 }, uOpacity: { value: 0 }, uShellGain: { value: 0.96 } }), [])
   const coronaOuterUniforms = useMemo(() => ({ uTime: { value: 0 }, uOpacity: { value: 0 }, uShellGain: { value: 0.48 } }), [])
-  const loopUniforms = useMemo(
-    () => loopGeos.map((_, i) => ({ uTime: { value: 0 }, uOpacity: { value: 0 }, uSeed: { value: 1.4 + i * 2.1 } })),
-    [loopGeos],
-  )
   const shardUniforms = useMemo(
     () => ({
       uOpacity: { value: 0 },
@@ -379,21 +275,18 @@ export default function DepartureBinarySystem() {
   }, [])
 
   useEffect(() => {
-    const lMats = loopMatRefs.current.slice()
     const gMat = giantMatRef.current
     const ciMat = coronaInnerMatRef.current
     const coMat = coronaOuterMatRef.current
     const sMat = shardMatRef.current
     return () => {
       shardGeo.dispose()
-      loopGeos.forEach((g) => g.dispose())
       gMat?.dispose()
       ciMat?.dispose()
       coMat?.dispose()
       sMat?.dispose()
-      lMats.forEach((m) => m?.dispose())
     }
-  }, [shardGeo, loopGeos])
+  }, [shardGeo])
 
   useFrame((state) => {
     const act = usePortfolioStore.getState().act
@@ -433,9 +326,6 @@ export default function DepartureBinarySystem() {
     syncUni(giantMatRef.current)
     syncUni(coronaInnerMatRef.current)
     syncUni(coronaOuterMatRef.current)
-    for (let i = 0; i < loopMatRefs.current.length; i++) {
-      syncUni(loopMatRefs.current[i])
-    }
 
     // Backlit ice-shard monolith belt (0.23 -> 0.30)
     const shardOp = smoothstep(0.225, 0.244, dep) * (1.0 - smoothstep(0.292, 0.312, dep))
@@ -515,25 +405,6 @@ export default function DepartureBinarySystem() {
             toneMapped={false}
           />
         </mesh>
-
-        {/* 3 arched magnetic solar prominence loops curling back into the star's own limb */}
-        {loopGeos.map((geo, idx) => (
-          <mesh key={`prom-loop-${idx}`} geometry={geo} renderOrder={2}>
-            <shaderMaterial
-              ref={(el) => {
-                loopMatRefs.current[idx] = el
-              }}
-              vertexShader={prominenceVertexShader}
-              fragmentShader={prominenceFragmentShader}
-              uniforms={loopUniforms[idx]}
-              transparent
-              depthWrite={false}
-              blending={THREE.AdditiveBlending}
-              side={THREE.DoubleSide}
-              toneMapped={false}
-            />
-          </mesh>
-        ))}
       </group>
 
       {/* Backlit Monolithic Ice-Shard Belt (45 instanced crystalline shards) */}

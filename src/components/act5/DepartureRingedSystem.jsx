@@ -434,9 +434,10 @@ const moonFragmentShader = /* glsl */ `
     vec3 halfV = normalize(sun + v);
     float iceSpec = pow(max(0.0, dot(nBase, halfV)), 18.0) * (1.0 - fractures * 0.75) * terminator;
 
-    vec3 nightCol = vec3(0.005, 0.008, 0.016) + albedo * 0.018;
-    vec3 dayCol = albedo * (0.14 + 1.08 * terminator) + vec3(0.88, 0.96, 1.0) * iceSpec * 0.42;
-    vec3 col = mix(nightCol, dayCol, terminator) + vec3(0.76, 0.91, 1.0) * crescentRim * 1.15;
+    // Tone down albedo/emissive ~25% below selective bloom threshold (0.90) so craters & fractures stay razor crisp
+    vec3 nightCol = vec3(0.004, 0.006, 0.013) + albedo * 0.014;
+    vec3 dayCol = albedo * (0.10 + 0.72 * terminator) + vec3(0.84, 0.93, 1.0) * iceSpec * 0.24;
+    vec3 col = mix(nightCol, dayCol, terminator) + vec3(0.70, 0.86, 1.0) * crescentRim * 0.62;
 
     gl_FragColor = vec4(col, uOpacity);
   }

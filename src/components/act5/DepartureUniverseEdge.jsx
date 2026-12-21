@@ -470,8 +470,8 @@ export default function DepartureUniverseEdge() {
   useFrame((state) => {
     const act = usePortfolioStore.getState().act
     const dep = act === 5 ? departureProgressRef.current : 0
-    // Strictly visible = false outside 0.79 -> 0.92
-    const active = act === 5 && !getPrefersReducedMotion() && dep >= 0.79 && dep <= 0.92
+    // Strictly hidden until exit bloom clears (dep >= 0.795) so universe sphere never appears inside tunnel ring
+    const active = act === 5 && !getPrefersReducedMotion() && dep >= 0.795 && dep <= 0.92
 
     if (groupRef.current) {
       groupRef.current.visible = active
@@ -481,9 +481,9 @@ export default function DepartureUniverseEdge() {
       return
     }
 
-    // Fade cleanly in as wormhole exit glint clears (0.795 -> 0.812), hold bright & radiant,
+    // Fade cleanly in as wormhole exit glint clears (0.796 -> 0.812), hold bright & radiant,
     // shrink into a jewel marble (0.85 -> 0.90), and fade completely out by 0.905
-    const fadeIn = smoothstep(0.795, 0.812, dep)
+    const fadeIn = smoothstep(0.796, 0.812, dep)
     const fadeOut = 1.0 - smoothstep(0.882, 0.905, dep)
     const opacity = fadeIn * fadeOut
 

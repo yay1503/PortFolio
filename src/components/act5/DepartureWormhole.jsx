@@ -268,57 +268,55 @@ const transitLensFragmentShader = /* glsl */ `
     float az = atan(p.y, p.x);
     vec2 azVec = vec2(cos(az), sin(az));
 
-    float warpA = fbm3(azVec * 2.2 + vec2(uTime * 0.09, -uTransit * 2.2)) - 0.5;
-    float warpB = fbm3(azVec * 4.8 - vec2(uTime * 0.14, uTransit * 3.0)) - 0.5;
-    float rW = r + warpA * 0.062 + warpB * 0.020;
+    // Gentle optical glass warp (~60% calmer swirl than prior spiral)
+    float warpA = fbm3(azVec * 1.45 + vec2(uTime * 0.045, -uTransit * 1.1)) - 0.5;
+    float warpB = fbm3(azVec * 2.6 - vec2(uTime * 0.06, uTransit * 1.4)) - 0.5;
+    float rW = r + warpA * 0.024 + warpB * 0.009;
 
-    // Expanding sharp dark destination aperture dead ahead -> plunging straight into new space
-    float voidR = mix(0.30, 1.56, pow(clamp(uTransit, 0.0, 1.0), 1.18));
-    float inVoid = 1.0 - smoothstep(voidR - 0.025, voidR + 0.02, rW);
+    // Expanding dark deep-space aperture dead ahead — NO premature Observable Universe sphere inside throat
+    float voidR = mix(0.32, 1.56, pow(clamp(uTransit, 0.0, 1.0), 1.18));
+    float inVoid = 1.0 - smoothstep(voidR - 0.028, voidR + 0.022, rW);
 
-    // Keep the distant Observable Universe sliver dainty, crisp, and receding toward the left rim
-    // instead of blowing up into a blurry wall covering the exit
-    vec2 uvDest = (p + vec2(0.28 * uTransit, 0.0)) / max(0.38, voidR * 1.15) * 0.92;
-    float sliverFade = 1.0 - smoothstep(0.68, 0.96, uTransit);
-    vec3 colDest = sampleDestinationPreview(uvDest, uTime, 0.88) * sliverFade;
+    vec3 colDeepVoid = vec3(0.008, 0.016, 0.047); // #02040C deep quiet void ahead
+    // Subtle ultra-distant star pinpoints (only 3 quiet needles in the pure darkness)
+    float pin = 0.0;
+    vec2 uvD = p / max(0.38, voidR) * 0.72;
+    pin += exp(-dot(uvD - vec2(0.34,  0.22), uvD - vec2(0.34,  0.22)) * 54000.0) * 0.42;
+    pin += exp(-dot(uvD - vec2(-0.26, -0.28), uvD - vec2(-0.26, -0.28)) * 64000.0) * 0.34;
+    pin += exp(-dot(uvD - vec2(0.18, -0.36), uvD - vec2(0.18, -0.36)) * 72000.0) * 0.28;
+    vec3 colDest = colDeepVoid * (1.0 - uTransit * 0.5) + vec3(0.84, 0.92, 1.0) * pin;
 
-    // Outer periphery: razor-sharp curved concentric lensing arcs & delicate glass caustic ribbons
+    // Smooth, continuous glass-like refractive filaments (#9FD0FF + subtle #FFE9B0 caustics) — zero chunky dot noise
     float dEdge = max(0.001, rW - voidR);
-    float logRho = -log(max(0.015, dEdge + 0.022)) * 1.55 - uTransit * 5.8;
+    float logRho = -log(max(0.018, dEdge + 0.026)) * 1.15 - uTransit * 4.2;
 
-    float m1 = smoothstep(0.36, 0.88, sin(az * 2.0 + logRho * 1.18 + warpA * 4.2));
-    float m2 = smoothstep(0.42, 0.92, cos(az * 3.0 - logRho * 0.92 + warpB * 4.0));
-    float m3 = smoothstep(0.48, 0.94, sin(az * 5.0 + logRho * 1.45 - warpA * 3.2));
-    float brk = smoothstep(0.26, 0.84, fbm3(vec2(azVec.x * 3.8 + logRho * 0.48, azVec.y * 3.8 - uTime * 0.12)));
+    float m1 = smoothstep(0.24, 0.86, sin(az * 2.0 + logRho * 0.48 + warpA * 1.6));
+    float m2 = smoothstep(0.30, 0.88, cos(az * 3.0 - logRho * 0.36 + warpB * 1.4));
+    float flowSoft = smoothstep(0.22, 0.82, fbm3(vec2(azVec.x * 2.4 + logRho * 0.22, azVec.y * 2.4 - uTime * 0.08)));
 
-    float ribbon1 = pow(0.5 + 0.5 * sin(logRho * 10.5 + warpA * 3.8 + uTime * 0.52), 42.0) * m1 * brk;
-    float ribbon2 = pow(0.5 + 0.5 * sin(logRho * 17.5 - 1.3 + warpB * 3.2 - uTime * 0.38), 54.0) * m2;
-    float ribbon3 = pow(0.5 + 0.5 * sin(logRho * 25.0 + 0.8 + warpA * 2.6 + uTime * 0.65), 64.0) * m3;
-    float caustic = pow(clamp(0.5 + 0.5 * sin(az * 11.0 + logRho * 4.2 + warpA * 6.0 - uTime * 1.05), 0.0, 1.0), 16.0) *
-      (1.0 - smoothstep(voidR, voidR + 0.58, rW)) * smoothstep(voidR - 0.01, voidR + 0.03, rW);
+    float fil1 = pow(0.5 + 0.5 * sin(logRho * 6.8 + warpA * 1.4 + uTime * 0.34), 34.0) * (0.45 + 0.55 * m1) * (0.55 + 0.45 * flowSoft);
+    float fil2 = pow(0.5 + 0.5 * sin(logRho * 11.4 - 1.1 + warpB * 1.2 - uTime * 0.26), 46.0) * (0.40 + 0.60 * m2);
+    float caustic = pow(clamp(0.5 + 0.5 * sin(az * 5.0 + logRho * 1.5 + warpA * 2.2 - uTime * 0.48), 0.0, 1.0), 18.0) *
+      (1.0 - smoothstep(voidR, voidR + 0.62, rW)) * smoothstep(voidR - 0.01, voidR + 0.04, rW);
 
-    float edgeBrk = smoothstep(0.28, 0.88, fbm3(azVec * 3.4 - vec2(uTransit * 2.0, uTime * 0.14)));
-    float bR = ringBand(rW, voidR + 0.006, 0.0045) * edgeBrk;
-    float bG = ringBand(rW, voidR + 0.002, 0.0040) * edgeBrk;
-    float bB = ringBand(rW, voidR - 0.002, 0.0045) * edgeBrk;
+    // Subtle prism-dispersion rim hugging the throat edge (tightened ~65% to eliminate loud rainbow rings)
+    float edgeBrk = 0.38 + 0.62 * smoothstep(0.26, 0.86, fbm3(azVec * 2.8 - vec2(uTransit * 1.4, uTime * 0.09)));
+    float bR = ringBand(rW, voidR + 0.0022, 0.0038) * edgeBrk;
+    float bG = ringBand(rW, voidR + 0.0007, 0.0035) * edgeBrk;
+    float bB = ringBand(rW, voidR - 0.0008, 0.0038) * edgeBrk;
 
-    vec2 bSky1 = vec2(az * 6.2 + logRho * 0.62 + warpA * 1.2, logRho * 2.4);
-    vec2 bSky2 = vec2(az * 10.8 - logRho * 0.45 + 2.3 + warpB * 1.1, logRho * 3.4);
-    vec3 oldStars = sampleBentStars(bSky1) * 1.15 + sampleBentStars(bSky2) * 0.58;
-
-    vec3 colMidnight = vec3(0.012, 0.024, 0.071); // #030612 deep midnight periphery
-    vec3 colIce = vec3(0.624, 0.816, 1.0);       // #9FD0FF
-    vec3 colGold = vec3(1.0, 0.914, 0.690);      // #FFE9B0
-    vec3 tint = mix(colIce, colGold, 0.42 + 0.42 * sin(az * 2.0 + logRho + warpA * 2.0));
+    vec3 colGlass = vec3(0.008, 0.016, 0.047); // #02040C deep glass-dark periphery
+    vec3 colIce   = vec3(0.624, 0.816, 1.0);   // #9FD0FF
+    vec3 colGold  = vec3(1.0, 0.914, 0.690);   // #FFE9B0
+    vec3 tint = mix(colIce, colGold, 0.26 + 0.28 * sin(az * 2.0 + logRho * 0.5 + warpA));
 
     vec3 colPeriph =
-      colMidnight * (1.0 - smoothstep(voidR, voidR + 0.85, rW)) * 0.82 +
-      tint * (ribbon1 * 1.05 + ribbon2 * 0.78 + ribbon3 * 0.55) +
-      mix(colIce, colGold, 0.40) * caustic * 0.72 +
-      oldStars * (0.45 + 0.55 * smoothstep(voidR, voidR + 0.30, rW));
+      colGlass * (1.0 - smoothstep(voidR, voidR + 0.92, rW)) * 0.90 +
+      tint * (fil1 * 0.86 + fil2 * 0.54) +
+      mix(colIce, colGold, 0.30) * caustic * 0.42;
 
-    vec3 bCol = vec3(bR * 0.92, bG * 0.96, bB * 1.0) * 1.15;
-    vec3 col = mix(colPeriph, colDest, inVoid) + bCol * (1.0 - uTransit * 0.35);
+    vec3 bCol = vec3(bR * 0.84, bG * 0.94, bB * 1.0) * 0.95;
+    vec3 col = mix(colPeriph, colDest, inVoid) + bCol * (1.0 - uTransit * 0.42);
     gl_FragColor = vec4(col, uOpacity);
   }
 `

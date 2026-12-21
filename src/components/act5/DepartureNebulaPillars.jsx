@@ -9,59 +9,28 @@ import { getPrefersReducedMotion } from '../../utils/reducedMotion'
 import { DEPARTURE_PHASES } from '../../utils/departureTimeline'
 import { smoothstep } from './departurePath'
 
-const SLICES_PER_PILLAR = 3
-const PROTOSTAR_COUNT = 60
+const PROTOSTAR_COUNT = 72
 
-// 3 towering staggered cosmic dust cliffs rising majestically from below the frame border
-const PILLAR_CONFIGS = [
-  {
-    id: 'left-fg',
-    xFracStart: -0.82,
-    xFracEnd: -1.16,
-    yFrac: -0.28,
-    distStart: 68.0,
-    distEnd: 28.0,
-    width: 48.0,
-    height: 98.0,
-    lean: 0.18,
-    seed: 2.4,
-    tintMode: 0.0, // warm amber-gold ionized cloud crest
-    lightDir: [0.85, 0.52],
-  },
-  {
-    id: 'right-mg',
-    xFracStart: 0.80,
-    xFracEnd: 1.14,
-    yFrac: -0.26,
-    distStart: 88.0,
-    distEnd: 38.0,
-    width: 52.0,
-    height: 104.0,
-    lean: -0.16,
-    seed: 7.9,
-    tintMode: 1.0, // electric cyan-teal ionized cloud crest
-    lightDir: [-0.82, 0.56],
-  },
-  {
-    id: 'center-deep',
-    xFracStart: -0.22,
-    xFracEnd: -0.52,
-    yFrac: -0.34,
-    distStart: 124.0,
-    distEnd: 60.0,
-    width: 62.0,
-    height: 112.0,
-    lean: 0.12,
-    seed: 14.3,
-    tintMode: 0.45, // dual amber/cyan backlit crest
-    lightDir: [0.65, 0.76],
-  },
-]
+// 12 broad, staggered diagonal Orion / Carina-inspired cosmic cloud banks
+// (wide horizontal/diagonal aspect ratios — zero narrow vertical pillars)
+const CLOUD_BANKS = [
+  // Top-left sweeping diagonal bank (4 overlapping parallax layers)
+  { id: 'tl-1', xStart: -0.68, xEnd: -1.04, yStart: 0.44, yEnd: 0.66, dStart: 76, dEnd: 28, w: 148, h: 58, rotZ: -0.34, seed: 1.7, palette: 0.0, dust: 0.82 },
+  { id: 'tl-2', xStart: -0.44, xEnd: -0.78, yStart: 0.56, yEnd: 0.78, dStart: 94, dEnd: 42, w: 164, h: 62, rotZ: -0.28, seed: 4.3, palette: 0.35, dust: 0.74 },
+  { id: 'tl-3', xStart: -0.82, xEnd: -1.16, yStart: 0.24, yEnd: 0.42, dStart: 112, dEnd: 56, w: 172, h: 66, rotZ: -0.40, seed: 8.1, palette: 0.82, dust: 0.70 },
+  { id: 'tl-4', xStart: -0.32, xEnd: -0.62, yStart: 0.36, yEnd: 0.52, dStart: 132, dEnd: 72, w: 192, h: 68, rotZ: -0.24, seed: 12.6, palette: 0.55, dust: 0.56 },
 
-// Ultra-subtle wide atmospheric light shafts behind the center pillar crest
-const GOD_RAYS = [
-  { xFrac: -0.16, yFrac: 0.24, rotZ: -0.46, w: 32.0, h: 126.0, alpha: 0.070, tint: [1.0, 0.78, 0.44] },
-  { xFrac: 0.08, yFrac: 0.18, rotZ: -0.56, w: 28.0, h: 118.0, alpha: 0.055, tint: [0.38, 0.84, 1.0] },
+  // Bottom-right sweeping diagonal bank (4 overlapping parallax layers)
+  { id: 'br-1', xStart: 0.66, xEnd: 1.02, yStart: -0.42, yEnd: -0.64, dStart: 72, dEnd: 26, w: 152, h: 58, rotZ: -0.32, seed: 16.4, palette: 1.0, dust: 0.84 },
+  { id: 'br-2', xStart: 0.42, xEnd: 0.76, yStart: -0.54, yEnd: -0.76, dStart: 90, dEnd: 38, w: 168, h: 64, rotZ: -0.26, seed: 21.8, palette: 0.22, dust: 0.76 },
+  { id: 'br-3', xStart: 0.80, xEnd: 1.14, yStart: -0.20, yEnd: -0.38, dStart: 108, dEnd: 54, w: 178, h: 66, rotZ: -0.38, seed: 27.3, palette: 0.68, dust: 0.68 },
+  { id: 'br-4', xStart: 0.28, xEnd: 0.58, yStart: -0.34, yEnd: -0.50, dStart: 128, dEnd: 70, w: 196, h: 70, rotZ: -0.22, seed: 33.1, palette: 0.42, dust: 0.54 },
+
+  // Deep enveloping diagonal background cloud horizon (4 broad soft sheets)
+  { id: 'bg-1', xStart: -0.18, xEnd: -0.34, yStart: 0.14, yEnd: 0.22, dStart: 148, dEnd: 92, w: 230, h: 86, rotZ: -0.30, seed: 39.5, palette: 0.18, dust: 0.58 },
+  { id: 'bg-2', xStart: 0.24, xEnd: 0.42, yStart: -0.10, yEnd: -0.18, dStart: 162, dEnd: 106, w: 245, h: 92, rotZ: -0.25, seed: 44.9, palette: 0.88, dust: 0.52 },
+  { id: 'bg-3', xStart: -0.52, xEnd: -0.68, yStart: -0.28, yEnd: -0.38, dStart: 174, dEnd: 118, w: 225, h: 82, rotZ: -0.22, seed: 51.2, palette: 0.60, dust: 0.48 },
+  { id: 'bg-4', xStart: 0.50, xEnd: 0.66, yStart: 0.30, yEnd: 0.42, dStart: 184, dEnd: 128, w: 228, h: 84, rotZ: -0.35, seed: 57.7, palette: 0.30, dust: 0.46 },
 ]
 
 const SCRATCH_FWD = new THREE.Vector3()
@@ -84,17 +53,14 @@ const quadVertexShader = /* glsl */ `
   }
 `
 
-// Authentic backlit volumetric FBM molecular cloud shader (NO cookie-cutter outline ring!):
-// Soft feathered wispy smoke edges dissolve seamlessly into #02030A while dense interior blocks stars
-// and UV-lit upper crests catch rich golden-amber & cyan-teal single-scattering glow
-const pillarFragmentShader = /* glsl */ `
+// Orion / Carina-inspired broad diagonal volumetric cloud bank shader:
+// Zero hard quad edges, sculptural dark #060812 dust lanes, ionized teal (#2BB8B0), amber-gold (#E8A34A), and muted violet (#4C3785)
+const cloudBankFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
   uniform float uSeed;
-  uniform float uLean;
-  uniform float uTintMode;
-  uniform float uSliceFrac;
-  uniform vec2 uLightDir;
+  uniform float uPalette;
+  uniform float uDustWeight;
 
   varying vec2 vUv;
 
@@ -128,105 +94,59 @@ const pillarFragmentShader = /* glsl */ `
     return val;
   }
 
-  float evalDensity(vec2 p, vec2 warpOff) {
-    float spineX = sin(p.y * 1.55 + uSeed) * 0.14 + uLean * p.y;
-    // Broad grounded cliff tapering into wispy, organic dust fingers
-    float halfW = mix(0.68, 0.22, smoothstep(-0.92, 0.84, p.y));
-    halfW += sin(p.y * 4.2 + uSeed * 1.9) * 0.07;
-    float colDist = abs(p.x - spineX) / max(0.10, halfW);
-
-    vec2 q = p * vec2(2.2, 1.9) + vec2(uSeed * 1.37 + uSliceFrac * 0.65, -uSeed * 0.71) + warpOff;
-    float billow = fbm5(q + vec2(uTime * 0.004, -uTime * 0.003));
-    // Soft organic cloud erosion
-    float raw = (1.0 - colDist) * 0.92 + (billow - 0.46) * 1.15;
-
-    // Feather top & side borders gracefully (bottom runs cleanly off-screen)
-    float vertEnv = 1.0 - smoothstep(0.42, 0.96, p.y);
-    float horizEnv = 1.0 - smoothstep(0.48, 0.96, abs(p.x));
-    return max(0.0, raw * vertEnv * horizEnv);
-  }
-
   void main() {
     if (uOpacity <= 0.004) discard;
     vec2 p = (vUv - 0.5) * 2.0;
 
-    vec2 drift = vec2(uTime * 0.0035, -uTime * 0.0025);
-    vec2 w1 = vec2(
-      fbm5(p * 1.65 + drift + vec2(uSeed, uSliceFrac * 0.9)) - 0.5,
-      fbm5(p * 1.65 - drift + vec2(4.2, uSeed)) - 0.5
+    // Ultra-soft elliptical radial falloff ensures zero hard rectangular quad borders
+    vec2 ell = vec2(p.x * 0.96, p.y * 1.18);
+    float r = length(ell);
+    if (r >= 0.98) discard;
+    float radialEnv = pow(max(0.0, 1.0 - r), 2.15) * (1.0 - smoothstep(0.60, 0.98, r));
+
+    // Broad horizontal domain warping produces sprawling cosmic cloud banks & billowing dust shelves
+    vec2 drift = vec2(uTime * 0.0032, -uTime * 0.0020);
+    vec2 q = vec2(
+      fbm5(p * vec2(1.8, 2.4) + vec2(uSeed, 1.3) + drift),
+      fbm5(p * vec2(1.8, 2.4) + vec2(5.1, -uSeed) - drift * 0.7)
     );
-    vec2 warp = w1 * 0.78;
+    vec2 warp = (q - 0.5) * 1.35;
+    float f = fbm5(p * vec2(2.3, 3.1) + warp + vec2(uSeed * 0.7, uSeed * 0.4));
+    float ridgeNoise = fbm5(p * vec2(4.2, 5.4) - warp * 0.85 + vec2(2.1, 7.3));
 
-    float d = evalDensity(p, warp);
-    if (d <= 0.01) discard;
+    // Directional erosion gradient lights up upper/leading cloud shelves
+    float fLit = fbm5((p + vec2(0.06, 0.11)) * vec2(2.3, 3.1) + warp + vec2(uSeed * 0.7, uSeed * 0.4));
+    float ridge = clamp((f - fLit) * 4.2, 0.0, 1.0) * smoothstep(0.30, 0.76, f);
 
-    // Directional single-scattering shadow term (light shining from upper crest side ONLY)
-    vec2 lDir = normalize(uLightDir);
-    float dLit = evalDensity(p + lDir * 0.10, warp);
-    float dLitFar = evalDensity(p + lDir * 0.24, warp);
-    float directLight = clamp(exp(-dLit * 2.4) * 0.65 + exp(-dLitFar * 1.5) * 0.35, 0.0, 1.0);
-    // Bias illumination softly toward the upper ionized crests so base stays moody dark
-    float crestBias = smoothstep(-0.35, 0.75, p.y);
-    float scatter = directLight * (0.28 + 0.92 * crestBias);
+    float cloudBody = smoothstep(0.28, 0.82, f) * radialEnv;
+    float dustCore = smoothstep(0.46, 0.88, f * (1.0 - ridge * 0.45)) * radialEnv * uDustWeight;
+    float brightCrest = clamp((ridge * 1.15 + smoothstep(0.62, 0.92, ridgeNoise) * 0.42) * smoothstep(0.22, 0.74, f) * radialEnv, 0.0, 1.0);
 
-    // Rich smoky cloud core texture (#050711 -> #151028 -> subtle dusky dust brown/indigo)
-    float coreTex = fbm5(p * 4.4 + warp * 1.8);
-    vec3 colAbyss = vec3(0.016, 0.020, 0.044);   // #050610 dense dust core
-    vec3 colDusk  = vec3(0.068, 0.052, 0.125);   // #120E24 indigo molecular fold
-    vec3 colUmber = vec3(0.145, 0.088, 0.058);   // dusty amber interior scatter
-    vec3 darkDust = mix(colAbyss, colDusk, smoothstep(0.25, 0.78, coreTex));
-    darkDust = mix(darkDust, colUmber, (1.0 - uTintMode) * smoothstep(0.42, 0.86, coreTex) * 0.55);
+    vec3 colDust   = vec3(0.024, 0.031, 0.071); // #060812 dense sculptural dust lanes
+    vec3 colTeal   = vec3(0.169, 0.722, 0.690); // #2BB8B0 deep cosmic teal
+    vec3 colAmber  = vec3(0.910, 0.639, 0.290); // #E8A34A warm amber-gold
+    vec3 colViolet = vec3(0.298, 0.216, 0.522); // #4C3785 muted violet
 
-    // Ionized upper-edge gas palette (warm amber-gold & cool cyan-teal — zero white blow-out)
-    vec3 colAmber = vec3(0.95, 0.54, 0.16);      // #FFB347
-    vec3 colGold  = vec3(1.0, 0.80, 0.48);       // #FFE2A8
-    vec3 colTeal  = vec3(0.15, 0.68, 0.62);      // #3DD9C4
-    vec3 colCyan  = vec3(0.28, 0.68, 0.95);      // #5CC8FF
+    vec3 primaryIon = mix(colAmber, colTeal, smoothstep(0.22, 0.78, uPalette));
+    vec3 secondaryIon = mix(colTeal, colViolet, 0.58);
+    vec3 ionizedCol = mix(secondaryIon, primaryIon, clamp(brightCrest * 1.25 + q.x * 0.35, 0.0, 1.0));
 
-    float colorMix = clamp(uTintMode + w1.x * 0.6, 0.0, 1.0);
-    vec3 litAmber = mix(colAmber, colGold, clamp(scatter * 0.75 + coreTex * 0.25, 0.0, 1.0));
-    vec3 litCyan  = mix(colTeal, colCyan, clamp(scatter * 0.70 + coreTex * 0.30, 0.0, 1.0));
-    vec3 glowHue  = mix(litAmber, litCyan, colorMix);
+    // Blend moody violet/teal haze -> dark dust lanes -> luminous ionized ridges (keeps #02030A space deep)
+    vec3 gasCol = mix(colViolet * 0.55, primaryIon * 0.42, clamp(q.y * 0.85, 0.0, 1.0));
+    vec3 col = mix(gasCol, colDust, clamp(dustCore * 1.12, 0.0, 0.94));
+    col += ionizedCol * brightCrest * 1.08;
+    col += mix(colAmber, colTeal, uPalette) * smoothstep(0.72, 0.98, f * radialEnv) * 0.14;
 
-    // Blend seamlessly from dark dense interior -> soft backlit golden/cyan mist (ZERO hard rim ring!)
-    float opticalDepth = smoothstep(0.02, 0.68, d);
-    float thinMist = (1.0 - smoothstep(0.04, 0.52, d)) * smoothstep(0.01, 0.14, d);
-    vec3 col = mix(darkDust, glowHue * 0.92, clamp(scatter * (0.62 + 0.58 * thinMist), 0.0, 0.92));
-
-    // Soft smoky feather transparency (dense interior blocks stars, outer edges fade gently to 0)
-    float sliceAlpha = mix(0.68, 0.34, uSliceFrac);
-    float alpha = clamp(opticalDepth * sliceAlpha * uOpacity, 0.0, 0.90);
+    float alpha = clamp((cloudBody * 0.58 + dustCore * 0.52 + brightCrest * 0.44) * uOpacity, 0.0, 0.88);
     if (alpha <= 0.004) discard;
     gl_FragColor = vec4(col, alpha);
   }
 `
 
-// Ultra-subtle wide diagonal atmospheric god-rays (0.05 -> 0.07 max opacity)
-const godRayFragmentShader = /* glsl */ `
-  uniform float uTime;
-  uniform float uOpacity;
-  uniform float uAlpha;
-  uniform vec3 uColor;
-  varying vec2 vUv;
-
-  void main() {
-    if (uOpacity <= 0.004) discard;
-    float across = abs(vUv.x - 0.5) * 2.0;
-    float latSoft = exp(-across * across * 1.9) * (1.0 - smoothstep(0.55, 1.0, across));
-    float along = clamp(vUv.y, 0.0, 1.0);
-    float lenFade = smoothstep(0.0, 0.24, along) * pow(max(0.0, 1.0 - along), 1.65);
-    float shimmer = 0.86 + 0.14 * sin(vUv.x * 12.0 + uTime * 0.5 + along * 2.4);
-    float alpha = latSoft * lenFade * shimmer * uAlpha * uOpacity;
-    if (alpha <= 0.002) discard;
-    gl_FragColor = vec4(uColor * 1.05, alpha);
-  }
-`
-
-// Embedded newborn protostars with delicate 4-point diffraction spikes
 const protostarVertexShader = /* glsl */ `
   attribute float aSize;
-  attribute float aPhase;
   attribute vec3 aColor;
+  attribute float aPhase;
 
   uniform float uTime;
   uniform float uOpacity;
@@ -237,9 +157,9 @@ const protostarVertexShader = /* glsl */ `
 
   void main() {
     vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-    float dist = max(1.5, -mvPos.z);
-    float twinkle = 0.72 + 0.28 * sin(uTime * 3.1 + aPhase * 31.4);
-    gl_PointSize = clamp(aSize * uPixelRatio * (215.0 / dist) * (0.85 + twinkle * 0.35), 5.0, 38.0);
+    float dist = max(1.0, -mvPos.z);
+    float twinkle = 0.78 + 0.22 * sin(uTime * 2.2 + aPhase * 6.28318);
+    gl_PointSize = clamp(aSize * uPixelRatio * (185.0 / dist), 2.5, 22.0);
     gl_Position = projectionMatrix * mvPos;
     vColor = aColor;
     vAlpha = uOpacity * twinkle;
@@ -253,120 +173,96 @@ const protostarFragmentShader = /* glsl */ `
   void main() {
     if (vAlpha <= 0.004) discard;
     vec2 d = (gl_PointCoord - 0.5) * 2.0;
-    float r2 = dot(d, d);
-    if (r2 >= 1.0) discard;
+    float r = length(d);
+    if (r >= 1.0) discard;
 
-    float core = exp(-r2 * 48.0);
-    float halo = exp(-r2 * 8.0) * 0.40;
-    float spikeH = exp(-abs(d.y) * 28.0) * exp(-abs(d.x) * 3.4) * 0.75;
-    float spikeV = exp(-abs(d.x) * 28.0) * exp(-abs(d.y) * 3.4) * 0.75;
-    float glow = core + halo + spikeH + spikeV;
-    float edgeKill = 1.0 - smoothstep(0.65, 1.0, r2);
-    gl_FragColor = vec4(mix(vColor, vec3(1.0), core * 0.85) * 1.45, clamp(glow * edgeKill * vAlpha, 0.0, 1.0));
+    float core = exp(-r * r * 36.0);
+    float halo = exp(-r * r * 7.5) * 0.34;
+    float spikeX = exp(-abs(d.y) * 26.0) * exp(-d.x * d.x * 5.0);
+    float spikeY = exp(-abs(d.x) * 26.0) * exp(-d.y * d.y * 5.0);
+    float spikes = (spikeX + spikeY) * 0.48;
+
+    float alpha = clamp((core + halo + spikes) * vAlpha, 0.0, 1.0);
+    if (alpha <= 0.004) discard;
+    vec3 col = mix(vColor, vec3(1.0), core * 0.65);
+    gl_FragColor = vec4(col * (1.28 + core * 0.9), alpha);
   }
 `
 
 export default function DepartureNebulaPillars() {
   const rootGroupRef = useRef(null)
-  const pillarGroupRefs = useRef([])
-  const sliceMatRefs = useRef(PILLAR_CONFIGS.map(() => []))
-  const godRayGroupRef = useRef(null)
-  const godRayMatRefs = useRef([])
-  const protostarMatRefs = useRef([])
+  const bankMeshRefs = useRef([])
+  const bankMatRefs = useRef([])
+  const protostarRef = useRef(null)
+  const protostarMatRef = useRef(null)
   const warmLightRef = useRef(null)
   const coolLightRef = useRef(null)
 
-  const sliceUniforms = useMemo(
+  const bankUniforms = useMemo(
     () =>
-      PILLAR_CONFIGS.map((cfg) =>
-        Array.from({ length: SLICES_PER_PILLAR }, (_, sIdx) => ({
-          uTime: { value: 0 },
-          uOpacity: { value: 0 },
-          uSeed: { value: cfg.seed },
-          uLean: { value: cfg.lean },
-          uTintMode: { value: cfg.tintMode },
-          uSliceFrac: { value: sIdx / Math.max(1, SLICES_PER_PILLAR - 1) },
-          uLightDir: { value: new THREE.Vector2(cfg.lightDir[0], cfg.lightDir[1]) },
-        })),
-      ),
-    [],
-  )
-
-  const godRayUniforms = useMemo(
-    () =>
-      GOD_RAYS.map((r) => ({
+      CLOUD_BANKS.map((cfg) => ({
         uTime: { value: 0 },
         uOpacity: { value: 0 },
-        uAlpha: { value: r.alpha },
-        uColor: { value: new THREE.Color(r.tint[0], r.tint[1], r.tint[2]) },
+        uSeed: { value: cfg.seed },
+        uPalette: { value: cfg.palette },
+        uDustWeight: { value: cfg.dust },
       })),
     [],
   )
 
-  const { protostarGeos, protostarUniforms } = useMemo(() => {
-    const perPillar = PROTOSTAR_COUNT / PILLAR_CONFIGS.length
+  // ~72 newborn sparkling stars embedded strictly inside the glowing top-left, bottom-right, and deep crests
+  const { protostarGeo, protostarUniforms } = useMemo(() => {
+    const rng = createRng(782411)
+    const positions = new Float32Array(PROTOSTAR_COUNT * 3)
+    const colors = new Float32Array(PROTOSTAR_COUNT * 3)
+    const sizes = new Float32Array(PROTOSTAR_COUNT)
+    const phases = new Float32Array(PROTOSTAR_COUNT)
+
     const colGold = new THREE.Color('#FFF6E4')
     const colBlue = new THREE.Color('#CFE6FF')
-    const colCyan = new THREE.Color('#8EE8E0')
+    const colTeal = new THREE.Color('#7AECE6')
     const tmp = new THREE.Color()
 
-    const geos = PILLAR_CONFIGS.map((cfg, pIdx) => {
-      const rng = createRng(551100 + pIdx * 997)
-      const positions = new Float32Array(perPillar * 3)
-      const colors = new Float32Array(perPillar * 3)
-      const sizes = new Float32Array(perPillar)
-      const phases = new Float32Array(perPillar)
+    for (let i = 0; i < PROTOSTAR_COUNT; i++) {
+      const bank = CLOUD_BANKS[i % CLOUD_BANKS.length]
+      const xFrac = (bank.xStart + bank.xEnd) * 0.5 + (rng() - 0.5) * 0.72
+      const yFrac = (bank.yStart + bank.yEnd) * 0.5 + (rng() - 0.5) * 0.34
+      // Store normalized screen placement encoded cleanly into vertex position? We'll place inside a camera-relative group or world!
+      positions[i * 3 + 0] = xFrac * 62.0
+      positions[i * 3 + 1] = yFrac * 38.0
+      positions[i * 3 + 2] = (rng() - 0.5) * 28.0
 
-      for (let i = 0; i < perPillar; i++) {
-        const yNorm = -0.10 + Math.pow(rng(), 0.72) * 0.90
-        const spineX = Math.sin(yNorm * 1.55 + cfg.seed) * 0.14 + cfg.lean * yNorm
-        const halfW = THREE.MathUtils.lerp(0.56, 0.22, smoothstep(-0.92, 0.84, yNorm))
-        const edgeSide = rng() < 0.5 ? -1 : 1
-        const xNorm = spineX + edgeSide * halfW * (0.35 + rng() * 0.65)
+      const pick = rng()
+      if (pick < 0.52) tmp.copy(colGold)
+      else if (pick < 0.80) tmp.copy(colBlue)
+      else tmp.copy(colTeal)
+      colors[i * 3 + 0] = tmp.r
+      colors[i * 3 + 1] = tmp.g
+      colors[i * 3 + 2] = tmp.b
+      sizes[i] = 1.6 + Math.pow(rng(), 2.2) * 3.0
+      phases[i] = rng()
+    }
 
-        positions[i * 3 + 0] = xNorm * cfg.width * 0.5
-        positions[i * 3 + 1] = yNorm * cfg.height * 0.5
-        positions[i * 3 + 2] = 3.6 + rng() * 1.2
-
-        const pick = rng()
-        if (pick < 0.56) tmp.copy(colGold)
-        else if (pick < 0.84) tmp.copy(colBlue)
-        else tmp.copy(colCyan)
-        colors[i * 3 + 0] = tmp.r
-        colors[i * 3 + 1] = tmp.g
-        colors[i * 3 + 2] = tmp.b
-
-        sizes[i] = 2.0 + Math.pow(rng(), 2.0) * 3.4
-        phases[i] = rng()
-      }
-
-      const geo = new THREE.BufferGeometry()
-      geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
-      geo.setAttribute('aColor', new THREE.BufferAttribute(colors, 3))
-      geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1))
-      geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1))
-      return geo
-    })
-
-    const uniforms = PILLAR_CONFIGS.map(() => ({
-      uTime: { value: 0 },
-      uOpacity: { value: 0 },
-      uPixelRatio: { value: 1 },
-    }))
-    return { protostarGeos: geos, protostarUniforms: uniforms }
+    const geo = new THREE.BufferGeometry()
+    geo.setAttribute('position', new THREE.BufferAttribute(positions, 3))
+    geo.setAttribute('aColor', new THREE.BufferAttribute(colors, 3))
+    geo.setAttribute('aSize', new THREE.BufferAttribute(sizes, 1))
+    geo.setAttribute('aPhase', new THREE.BufferAttribute(phases, 1))
+    return {
+      protostarGeo: geo,
+      protostarUniforms: { uTime: { value: 0 }, uOpacity: { value: 0 }, uPixelRatio: { value: 1 } },
+    }
   }, [])
 
   useEffect(() => {
-    const pSlices = sliceMatRefs.current.map((arr) => arr.slice())
-    const grMats = godRayMatRefs.current.slice()
-    const psMats = protostarMatRefs.current.slice()
+    const mats = bankMatRefs.current.slice()
+    const psMat = protostarMatRef.current
     return () => {
-      protostarGeos.forEach((g) => g.dispose())
-      pSlices.forEach((arr) => arr.forEach((m) => m?.dispose()))
-      grMats.forEach((m) => m?.dispose())
-      psMats.forEach((m) => m?.dispose())
+      protostarGeo.dispose()
+      mats.forEach((m) => m?.dispose())
+      psMat?.dispose()
     }
-  }, [protostarGeos])
+  }, [protostarGeo])
 
   useFrame((state) => {
     const act = usePortfolioStore.getState().act
@@ -402,157 +298,104 @@ export default function DepartureNebulaPillars() {
     const tanHalf = Math.tan(THREE.MathUtils.degToRad(state.camera.fov) * 0.5)
     const pr = Math.min(state.gl.getPixelRatio(), 1.5)
 
-    for (let i = 0; i < PILLAR_CONFIGS.length; i++) {
-      const cfg = PILLAR_CONFIGS[i]
-      const grp = pillarGroupRefs.current[i]
-      const dist = THREE.MathUtils.lerp(cfg.distStart, cfg.distEnd, pNorm)
+    for (let i = 0; i < CLOUD_BANKS.length; i++) {
+      const cfg = CLOUD_BANKS[i]
+      const mesh = bankMeshRefs.current[i]
+      const mat = bankMatRefs.current[i]
+      const dist = THREE.MathUtils.lerp(cfg.dStart, cfg.dEnd, pNorm)
       const halfH = dist * tanHalf
       const halfW = halfH * aspect
-      const xFrac = THREE.MathUtils.lerp(cfg.xFracStart, cfg.xFracEnd, pNorm)
+      const xFrac = THREE.MathUtils.lerp(cfg.xStart, cfg.xEnd, pNorm)
+      const yFrac = THREE.MathUtils.lerp(cfg.yStart, cfg.yEnd, pNorm)
 
-      if (grp) {
-        grp.position
+      if (mesh) {
+        mesh.position
           .copy(state.camera.position)
           .addScaledVector(SCRATCH_FWD, dist)
           .addScaledVector(SCRATCH_RIGHT, xFrac * halfW)
-          .addScaledVector(SCRATCH_UP, cfg.yFrac * halfH)
-        grp.quaternion.copy(state.camera.quaternion)
+          .addScaledVector(SCRATCH_UP, yFrac * halfH)
+        mesh.quaternion.copy(state.camera.quaternion)
+        mesh.rotateZ(cfg.rotZ)
+        mesh.scale.set(cfg.w, cfg.h, 1)
       }
-
-      const slices = sliceMatRefs.current[i]
-      for (let s = 0; s < slices.length; s++) {
-        const mat = slices[s]
-        if (mat) {
-          mat.uniforms.uTime.value = t
-          mat.uniforms.uOpacity.value = phaseOp
-        }
-      }
-
-      const pMat = protostarMatRefs.current[i]
-      if (pMat) {
-        pMat.uniforms.uTime.value = t
-        pMat.uniforms.uOpacity.value = phaseOp
-        pMat.uniforms.uPixelRatio.value = pr
+      if (mat) {
+        mat.uniforms.uTime.value = t
+        // Gently soften near sheets as they pass closely past the camera lens
+        const passFade = smoothstep(14.0, 36.0, dist)
+        mat.uniforms.uOpacity.value = phaseOp * (0.68 + 0.32 * passFade)
       }
     }
 
-    if (godRayGroupRef.current) {
-      const grDist = 136.0
-      const grHalfH = grDist * tanHalf
-      const grHalfW = grHalfH * aspect
-      godRayGroupRef.current.position
+    if (protostarRef.current && protostarMatRef.current) {
+      protostarRef.current.position
         .copy(state.camera.position)
-        .addScaledVector(SCRATCH_FWD, grDist)
-        .addScaledVector(SCRATCH_RIGHT, -0.14 * grHalfW)
-        .addScaledVector(SCRATCH_UP, 0.24 * grHalfH)
-      godRayGroupRef.current.quaternion.copy(state.camera.quaternion)
-      for (let i = 0; i < GOD_RAYS.length; i++) {
-        const mat = godRayMatRefs.current[i]
-        if (mat) {
-          mat.uniforms.uTime.value = t
-          mat.uniforms.uOpacity.value = phaseOp
-        }
-      }
+        .addScaledVector(SCRATCH_FWD, THREE.MathUtils.lerp(98.0, 62.0, pNorm))
+      protostarRef.current.quaternion.copy(state.camera.quaternion)
+      protostarMatRef.current.uniforms.uTime.value = t
+      protostarMatRef.current.uniforms.uOpacity.value = phaseOp * 0.92
+      protostarMatRef.current.uniforms.uPixelRatio.value = pr
     }
 
+    // Subtle warm amber (top-left) and cool teal (bottom-right) cloud bounce on ProbeJP01
     if (warmLightRef.current && coolLightRef.current) {
-      warmLightRef.current.intensity = phaseOp * 3.8
-      coolLightRef.current.intensity = phaseOp * 3.6
+      warmLightRef.current.intensity = phaseOp * 3.6
+      coolLightRef.current.intensity = phaseOp * 3.8
       warmLightRef.current.position
         .copy(state.camera.position)
-        .addScaledVector(SCRATCH_FWD, 6.0)
-        .addScaledVector(SCRATCH_RIGHT, -7.5)
-        .addScaledVector(SCRATCH_UP, 3.5)
+        .addScaledVector(SCRATCH_FWD, 6.5)
+        .addScaledVector(SCRATCH_RIGHT, -6.5)
+        .addScaledVector(SCRATCH_UP, 4.5)
       coolLightRef.current.position
         .copy(state.camera.position)
         .addScaledVector(SCRATCH_FWD, 6.5)
-        .addScaledVector(SCRATCH_RIGHT, 7.5)
-        .addScaledVector(SCRATCH_UP, -1.5)
+        .addScaledVector(SCRATCH_RIGHT, 6.5)
+        .addScaledVector(SCRATCH_UP, -4.5)
     }
   })
 
   return (
-    <group ref={rootGroupRef} name="departure-nebula-pillars" visible={false}>
-      <pointLight ref={warmLightRef} color="#FFB347" intensity={0} distance={45} decay={1.2} />
-      <pointLight ref={coolLightRef} color="#4DA6FF" intensity={0} distance={45} decay={1.2} />
+    <group ref={rootGroupRef} name="departure-nebula-clouds" visible={false}>
+      <pointLight ref={warmLightRef} color="#E8A34A" intensity={0} distance={48} decay={1.2} />
+      <pointLight ref={coolLightRef} color="#2BB8B0" intensity={0} distance={48} decay={1.2} />
 
-      <group ref={godRayGroupRef}>
-        {GOD_RAYS.map((ray, idx) => (
-          <mesh
-            key={`godray-${idx}`}
-            position={[ray.xFrac * 90, ray.yFrac * 40, -idx * 2]}
-            rotation={[0, 0, ray.rotZ]}
-            renderOrder={0}
-          >
-            <planeGeometry args={[ray.w, ray.h]} />
-            <shaderMaterial
-              ref={(el) => {
-                godRayMatRefs.current[idx] = el
-              }}
-              vertexShader={quadVertexShader}
-              fragmentShader={godRayFragmentShader}
-              uniforms={godRayUniforms[idx]}
-              transparent
-              depthWrite={false}
-              blending={THREE.AdditiveBlending}
-              side={THREE.DoubleSide}
-              toneMapped={false}
-            />
-          </mesh>
-        ))}
-      </group>
-
-      {PILLAR_CONFIGS.map((cfg, pIdx) => (
-        <group
+      {/* 12 broad, depth-sorted diagonal cosmic cloud bank sheets */}
+      {CLOUD_BANKS.map((cfg, idx) => (
+        <mesh
           key={cfg.id}
           ref={(el) => {
-            pillarGroupRefs.current[pIdx] = el
+            bankMeshRefs.current[idx] = el
           }}
+          frustumCulled={false}
+          renderOrder={idx < 8 ? 0 : -1}
         >
-          {/* Centered volumetric FBM cloud layers fuse seamlessly with ZERO onion-ring slice borders */}
-          {Array.from({ length: SLICES_PER_PILLAR }, (_, sIdx) => {
-            const frac = sIdx / Math.max(1, SLICES_PER_PILLAR - 1)
-            const zOff = (0.5 - frac) * 3.0
-            const scaleBoost = 1.0 + frac * 0.08
-            return (
-              <mesh
-                key={`${cfg.id}-slice-${sIdx}`}
-                position={[0, 0, zOff]}
-                renderOrder={2 + (SLICES_PER_PILLAR - sIdx) * 0.05}
-              >
-                <planeGeometry args={[cfg.width * scaleBoost, cfg.height * scaleBoost]} />
-                <shaderMaterial
-                  ref={(el) => {
-                    sliceMatRefs.current[pIdx][sIdx] = el
-                  }}
-                  vertexShader={quadVertexShader}
-                  fragmentShader={pillarFragmentShader}
-                  uniforms={sliceUniforms[pIdx][sIdx]}
-                  transparent
-                  depthWrite={false}
-                  side={THREE.DoubleSide}
-                  toneMapped={false}
-                />
-              </mesh>
-            )
-          })}
-
-          <points geometry={protostarGeos[pIdx]} frustumCulled={false} renderOrder={5}>
-            <shaderMaterial
-              ref={(el) => {
-                protostarMatRefs.current[pIdx] = el
-              }}
-              vertexShader={protostarVertexShader}
-              fragmentShader={protostarFragmentShader}
-              uniforms={protostarUniforms[pIdx]}
-              transparent
-              depthWrite={false}
-              blending={THREE.AdditiveBlending}
-              toneMapped={false}
-            />
-          </points>
-        </group>
+          <planeGeometry args={[1, 1]} />
+          <shaderMaterial
+            ref={(el) => {
+              bankMatRefs.current[idx] = el
+            }}
+            vertexShader={quadVertexShader}
+            fragmentShader={cloudBankFragmentShader}
+            uniforms={bankUniforms[idx]}
+            transparent
+            depthWrite={false}
+            toneMapped={false}
+          />
+        </mesh>
       ))}
+
+      {/* ~72 sparkling newborn stars embedded inside the glowing cloud crests */}
+      <points ref={protostarRef} geometry={protostarGeo} frustumCulled={false} renderOrder={1}>
+        <shaderMaterial
+          ref={protostarMatRef}
+          vertexShader={protostarVertexShader}
+          fragmentShader={protostarFragmentShader}
+          uniforms={protostarUniforms}
+          transparent
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+          toneMapped={false}
+        />
+      </points>
     </group>
   )
 }
