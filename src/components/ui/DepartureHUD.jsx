@@ -31,9 +31,9 @@ function formatVelocity(dep) {
 }
 
 function formatDistanceFromHome(dep, timeMs) {
-  // Smooth progression across 0.05 -> 0.84 (LY -> kLY -> MLY -> Gly -> 46.5 Gly at 0.83 -> — at 0.87)
-  if (dep >= 0.87) return '—'
-  if (dep >= 0.855) {
+  // Smooth progression across 0.05 -> 0.86 (46.5 Gly locked at 0.83, flickers to — at 0.86)
+  if (dep >= 0.862) return '—'
+  if (dep >= 0.852) {
     const pulse = Math.sin(timeMs * 0.032 + dep * 220)
     return pulse > 0.1 ? '46.5 Gly' : '—'
   }
@@ -301,6 +301,7 @@ export default function DepartureHUD() {
           ref={topLeftBoxRef}
           data-testid="departure-telemetry-left"
           className="relative px-3.5 py-2.5 font-mono text-[10px] leading-relaxed tracking-[0.22em] text-[#E8E4DC]/65"
+          style={{ textShadow: '0 1px 8px rgba(0,0,0,0.92), 0 0 2px rgba(0,0,0,0.95)' }}
         >
           <CornerBrackets />
           <div className="uppercase text-[#E8E4DC]/75">PROBE JP-01 · OUTBOUND</div>

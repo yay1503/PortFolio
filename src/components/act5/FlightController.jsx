@@ -368,8 +368,8 @@ export default function FlightController() {
           targetFov = REAR_CAM_FOV
         } else if (dep >= DEPARTURE_PHASES.UNIVERSE_EDGE[0]) {
           // Settle from wormhole exit FOV smoothly into crisp wide 3/4 side shot (54 deg)
-          const exitFovT = smoothstep(DEPARTURE_PHASES.UNIVERSE_EDGE[0], 0.828, dep)
-          targetFov = THREE.MathUtils.lerp(RELEASE_CHASE_FOV, EXIT_SIDE_FOV, exitFovT)
+        const exitFovT = smoothstep(DEPARTURE_PHASES.UNIVERSE_EDGE[0], 0.822, dep)
+        targetFov = THREE.MathUtils.lerp(RELEASE_CHASE_FOV, EXIT_SIDE_FOV, exitFovT)
         } else if (dep >= DEPARTURE_PHASES.WORMHOLE[0]) {
           const whIn = smoothstep(DEPARTURE_PHASES.WORMHOLE[0], 0.72, dep)
           const whOut = 1.0 - smoothstep(0.775, DEPARTURE_PHASES.WORMHOLE[1], dep)
@@ -552,17 +552,18 @@ export default function FlightController() {
         if (EXIT_SIDE_RIGHT.lengthSq() < 1e-5) EXIT_SIDE_RIGHT.set(0, 0, 1)
         else EXIT_SIDE_RIGHT.normalize()
 
-        const centerX = EXIT_ANCHOR_POS.x + EXIT_ANCHOR_TAN.x * 8.0
-        const centerY = EXIT_ANCHOR_POS.y + EXIT_ANCHOR_TAN.y * 8.0
-        const centerZ = EXIT_ANCHOR_POS.z + EXIT_ANCHOR_TAN.z * 8.0
+        const centerX = EXIT_ANCHOR_POS.x
+        const centerY = EXIT_ANCHOR_POS.y
+        const centerZ = EXIT_ANCHOR_POS.z
+        // True 3/4 rear-side vantage: ProbeJP01 crosses glowing left limb (~0.82) and recedes cleanly into right void
         EXIT_SIDE_CAM.set(centerX, centerY, centerZ)
-          .addScaledVector(EXIT_SIDE_RIGHT, 15.0)
-          .addScaledVector(EXIT_ANCHOR_TAN, -7.0)
-          .addScaledVector(UP_VECTOR, 2.2)
+          .addScaledVector(EXIT_SIDE_RIGHT, 11.2)
+          .addScaledVector(EXIT_ANCHOR_TAN, -3.8)
+          .addScaledVector(UP_VECTOR, 2.4)
         EXIT_SIDE_LOOK.set(centerX, centerY, centerZ)
-          .addScaledVector(EXIT_ANCHOR_TAN, 1.5)
+          .addScaledVector(EXIT_ANCHOR_TAN, 9.5)
 
-        const swingT = smoothstep(DEPARTURE_PHASES.UNIVERSE_EDGE[0], 0.828, dep)
+        const swingT = smoothstep(DEPARTURE_PHASES.UNIVERSE_EDGE[0], 0.822, dep)
         CAM_POS_SCRATCH.lerp(EXIT_SIDE_CAM, swingT)
         LOOK_AT_SCRATCH.lerp(EXIT_SIDE_LOOK, swingT)
       }
@@ -697,7 +698,7 @@ export default function FlightController() {
 
     // Apply critically-damped cinema spring lag (~0.12s trail) during chase & ignition burn;
     // cut crisply into/out of Rear Cam (isLookBack), hold rock-steady past 0.83, and normal Stop 0-5 scrolling
-    const useChaseSpring = !reducedMotion && !isLookBack && dep < 0.86 && (burnCamT > 0.001 || dep >= DEPARTURE_PHASE4_START)
+    const useChaseSpring = !reducedMotion && !isLookBack && dep < 0.845 && (burnCamT > 0.001 || dep >= DEPARTURE_PHASE4_START)
     const depJump = Math.abs(dep - prevDepForSpringRef.current) > 0.06
     const lookBackEdge = isLookBack !== prevLookBackRef.current
     prevDepForSpringRef.current = dep

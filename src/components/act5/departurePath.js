@@ -156,10 +156,10 @@ export function sampleDepartureProbePose(curve, lut, dep, elapsedSec, outPos, ou
       const baseAdvance = (dep - DEPARTURE_PATH_END) * 165.0
       outPos.addScaledVector(outTan, baseAdvance)
     } else {
-      // Smooth continuous glide out across the 46.5 Gly horizon (0.83) into pure #000000 void (0.84 -> 0.91)
+      // Smooth continuous glide across the 46.5 Gly limb (~0.82) deep into pure #000000 void (0.85 -> 0.91)
       const exitBase = (0.80 - DEPARTURE_PATH_END) * 165.0
       const exitT = THREE.MathUtils.clamp((dep - 0.80) / 0.10, 0, 1)
-      const glide = 22.8 * exitT + 13.2 * Math.pow(exitT, 2.15)
+      const glide = 26.0 * exitT + 46.0 * Math.pow(exitT, 2.35)
       outPos.addScaledVector(outTan, exitBase + glide)
     }
   }

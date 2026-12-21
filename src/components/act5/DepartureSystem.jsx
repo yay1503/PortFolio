@@ -440,19 +440,19 @@ export default function DepartureSystem() {
       const releaseEase = smoothstep(DEPARTURE_PHASE4_START, 0.30, dep)
       liveThrottle = THREE.MathUtils.lerp(1.0, 0.42, releaseEase)
     } else if (dep >= 0.855) {
-      // Shrink ion plume down to a pinpoint & extinguish cleanly by 0.905
-      liveThrottle = 0.42 * (1.0 - smoothstep(0.855, 0.902, dep))
+      // Shrink ion plume down to a pinpoint & extinguish cleanly by 0.900
+      liveThrottle = 0.42 * (1.0 - smoothstep(0.855, 0.900, dep))
     }
     probeStateRef.current.throttle = lookBackActive ? 0.0 : liveThrottle
 
-    // Last Light (0.855 -> 0.91): blue-white pinpoint + one crisp flicker before total extinction at 0.91
+    // Last Light (0.85 -> 0.90): blue-white pinpoint + one crisp flicker before total extinction at 0.90
     if (pinpointMeshRef.current && pinpointMatRef.current) {
-      const pinFadeIn = smoothstep(0.848, 0.868, dep)
-      const pinDim = 1.0 - smoothstep(0.870, 0.902, dep) * 0.78
-      const pinCut = 1.0 - smoothstep(0.898, 0.908, dep)
-      const flickerDip = Math.exp(-Math.pow((dep - 0.888) / 0.0038, 2))
-      const flickerRebound = Math.exp(-Math.pow((dep - 0.895) / 0.0030, 2))
-      const flickerMult = 1.0 - 0.82 * flickerDip + 0.42 * flickerRebound
+      const pinFadeIn = smoothstep(0.845, 0.865, dep)
+      const pinDim = 1.0 - smoothstep(0.868, 0.896, dep) * 0.78
+      const pinCut = 1.0 - smoothstep(0.894, 0.902, dep)
+      const flickerDip = Math.exp(-Math.pow((dep - 0.884) / 0.0036, 2))
+      const flickerRebound = Math.exp(-Math.pow((dep - 0.891) / 0.0028, 2))
+      const flickerMult = 1.0 - 0.82 * flickerDip + 0.45 * flickerRebound
       const pinIntensity = Math.max(0, pinFadeIn * pinDim * pinCut * flickerMult)
 
       pinpointMeshRef.current.visible = pinIntensity > 0.005
