@@ -341,15 +341,15 @@ export default function DepartureSystem() {
     const wakeT = smoothstep(DEPARTURE_WAKE_START, DEPARTURE_ENTRY_START, dep)
     blackHoleUniformsRef.current.spinSpeed = 1.0 + 0.10 * wakeT
 
-    const isProbeVisible = !reduced && dep >= DEPARTURE_ENTRY_START - 0.004 && dep < 0.882
+    const isProbeVisible = !reduced && dep >= DEPARTURE_ENTRY_START - 0.004 && dep < 0.912
     if (probeGroupRef.current) {
       probeGroupRef.current.visible = isProbeVisible
     }
 
     const isLookBack = dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
-    // Hide the rigid spline ribbon during Release/Travel (0.26 -> 0.80) so only the short volumetric ion wake renders
+    // Hide the rigid spline ribbon entirely so the sculpted shuttle shows clean twin volumetric ion wakes
     if (trailMeshRef.current) {
-      trailMeshRef.current.visible = !reduced && dep > DEPARTURE_ENTRY_START + 0.002 && !isLookBack && dep < 0.258
+      trailMeshRef.current.visible = false
     }
 
     const lookBackActive = !reduced && dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
@@ -405,53 +405,53 @@ export default function DepartureSystem() {
       probeStateRef.current.dishTargetPitch = null
     }
 
-    // Golden Record glint + horizontal #9FD0FF anamorphic streak right at closest pass (~0.185 -> 0.215)
-    const glintBell = smoothstep(0.18, 0.193, dep) * (1 - smoothstep(0.210, 0.228, dep))
+    // Golden Record glint + horizontal #9FD0FF anamorphic streak right at closest pass (~0.135 -> 0.175)
+    const glintBell = smoothstep(0.132, 0.145, dep) * (1 - smoothstep(0.165, 0.182, dep))
     probeStateRef.current.recordGlint = glintBell * 1.35
 
-    // Entry (0.07 -> 0.14): 2 crisp attitude puffs (0.095 & 0.125)
-    if (prevDep < 0.095 && dep >= 0.095) {
+    // Entry (0.05 -> 0.11): 2 crisp attitude puffs (0.072 & 0.095)
+    if (prevDep < 0.072 && dep >= 0.072) {
       probeStateRef.current.triggerPuffMask |= 1
     }
-    if (prevDep < 0.125 && dep >= 0.125) {
+    if (prevDep < 0.095 && dep >= 0.095) {
       probeStateRef.current.triggerPuffMask |= 4
     }
 
-    // Slingshot (0.14 -> 0.26): 4 attitude puffs at 0.220, then ignition flash + full burn across 0.225 -> 0.26
-    if (prevDep < 0.220 && dep >= 0.220) {
+    // Slingshot (0.11 -> 0.21): 4 attitude puffs at 0.175, then ignition flash + full burn across 0.18 -> 0.21
+    if (prevDep < 0.175 && dep >= 0.175) {
       probeStateRef.current.triggerPuffMask |= 15
     }
-    if (prevDep < 0.225 && dep >= 0.225) {
+    if (prevDep < 0.18 && dep >= 0.18) {
       probeStateRef.current.triggerIgnition = true
     }
 
-    // Open Deep-Space acceleration (0.26 -> 0.38): 2 post-burn attitude puffs (0.275 & 0.31)
-    if (prevDep < 0.275 && dep >= 0.275) {
+    // BINARY_STAR cruise (0.21 -> 0.31): 2 post-burn attitude puffs
+    if (prevDep < 0.225 && dep >= 0.225) {
       probeStateRef.current.triggerPuffMask |= 2
     }
-    if (prevDep < 0.31 && dep >= 0.31) {
+    if (prevDep < 0.265 && dep >= 0.265) {
       probeStateRef.current.triggerPuffMask |= 8
     }
 
     let liveThrottle = 0.0
-    if (dep >= 0.225 && dep < DEPARTURE_PHASE4_START) {
-      liveThrottle = smoothstep(0.225, 0.242, dep)
-    } else if (dep >= DEPARTURE_PHASE4_START && dep < 0.83) {
-      const releaseEase = smoothstep(DEPARTURE_PHASE4_START, 0.36, dep)
-      liveThrottle = THREE.MathUtils.lerp(1.0, 0.35, releaseEase)
-    } else if (dep >= 0.83) {
-      // Shrink ion plume down to a pinpoint & extinguish cleanly by 0.878
-      liveThrottle = 0.35 * (1.0 - smoothstep(0.832, 0.876, dep))
+    if (dep >= 0.18 && dep < DEPARTURE_PHASE4_START) {
+      liveThrottle = smoothstep(0.18, 0.195, dep)
+    } else if (dep >= DEPARTURE_PHASE4_START && dep < 0.855) {
+      const releaseEase = smoothstep(DEPARTURE_PHASE4_START, 0.30, dep)
+      liveThrottle = THREE.MathUtils.lerp(1.0, 0.42, releaseEase)
+    } else if (dep >= 0.855) {
+      // Shrink ion plume down to a pinpoint & extinguish cleanly by 0.905
+      liveThrottle = 0.42 * (1.0 - smoothstep(0.855, 0.902, dep))
     }
     probeStateRef.current.throttle = lookBackActive ? 0.0 : liveThrottle
 
-    // Last Light (0.83 -> 0.88): blue-white pinpoint + one crisp flicker before total extinction at 0.88
+    // Last Light (0.855 -> 0.91): blue-white pinpoint + one crisp flicker before total extinction at 0.91
     if (pinpointMeshRef.current && pinpointMatRef.current) {
-      const pinFadeIn = smoothstep(0.822, 0.842, dep)
-      const pinDim = 1.0 - smoothstep(0.845, 0.876, dep) * 0.78
-      const pinCut = 1.0 - smoothstep(0.872, 0.881, dep)
-      const flickerDip = Math.exp(-Math.pow((dep - 0.861) / 0.0038, 2))
-      const flickerRebound = Math.exp(-Math.pow((dep - 0.868) / 0.0030, 2))
+      const pinFadeIn = smoothstep(0.848, 0.868, dep)
+      const pinDim = 1.0 - smoothstep(0.870, 0.902, dep) * 0.78
+      const pinCut = 1.0 - smoothstep(0.898, 0.908, dep)
+      const flickerDip = Math.exp(-Math.pow((dep - 0.888) / 0.0038, 2))
+      const flickerRebound = Math.exp(-Math.pow((dep - 0.895) / 0.0030, 2))
       const flickerMult = 1.0 - 0.82 * flickerDip + 0.42 * flickerRebound
       const pinIntensity = Math.max(0, pinFadeIn * pinDim * pinCut * flickerMult)
 
@@ -496,8 +496,8 @@ export default function DepartureSystem() {
       uni.uHeadU.value = headU
       uni.uTrailSpan.value = Math.max(0.01, spanU)
       uni.uIgnitionBoost.value = Math.min(1, liveThrottle * 1.15)
-      const releaseFade = 1.0 - smoothstep(0.220, 0.256, dep)
-      uni.uOpacity.value = lookBackActive ? 0.0 : smoothstep(DEPARTURE_ENTRY_START, 0.10, dep) * releaseFade
+      const releaseFade = 1.0 - smoothstep(0.178, DEPARTURE_PHASE4_START - 0.004, dep)
+      uni.uOpacity.value = lookBackActive ? 0.0 : smoothstep(DEPARTURE_ENTRY_START, 0.075, dep) * releaseFade
       uni.uResolution.value.set(state.size.width, state.size.height)
       uni.uPixelRatio.value = pr
       uni.uHoleScreen.value.set(bh.x, holeBottomY, bh.radiusPx)

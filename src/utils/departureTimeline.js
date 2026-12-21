@@ -1,0 +1,53 @@
+// Shared 55-second normalized timeline for "The Departure" (departureProgress 0.0 -> 1.0)
+export const DEPARTURE_DURATION_SECONDS = 55
+
+export const DEPARTURE_PHASES = {
+  REST_WAKE: [0.00, 0.05],           // 0–3s
+  ENTRY: [0.05, 0.11],               // 3–6s
+  SLINGSHOT: [0.11, 0.21],           // 6–11.5s
+  BINARY_STAR: [0.21, 0.31],         // 11.5–17s
+  RINGED_PLANET: [0.31, 0.42],       // 17–23s
+  REAR_CAM: [0.42, 0.48],            // 23–26.5s
+  NEBULA_PILLARS: [0.48, 0.58],      // 26.5–32s
+  COLLIDING_GALAXIES: [0.58, 0.68],  // 32–37.5s
+  WORMHOLE: [0.68, 0.80],            // 37.5–44s
+  UNIVERSE_EDGE: [0.80, 0.91],       // 44–50s
+  ENDING: [0.91, 1.00],              // 50–55s
+}
+
+// Convenient scalar phase anchors matching DEPARTURE_PHASES
+export const DEPARTURE_REST_END = 0.025
+export const DEPARTURE_WAKE_START = DEPARTURE_PHASES.REST_WAKE[0]
+export const DEPARTURE_WAKE_END = DEPARTURE_PHASES.REST_WAKE[1]
+export const DEPARTURE_ENTRY_START = DEPARTURE_PHASES.ENTRY[0]
+export const DEPARTURE_ENTRY_END = DEPARTURE_PHASES.ENTRY[1]
+export const DEPARTURE_SLINGSHOT_START = DEPARTURE_PHASES.SLINGSHOT[0]
+export const DEPARTURE_SLINGSHOT_END = DEPARTURE_PHASES.SLINGSHOT[1]
+export const DEPARTURE_BINARY_START = DEPARTURE_PHASES.BINARY_STAR[0]
+export const DEPARTURE_BINARY_END = DEPARTURE_PHASES.BINARY_STAR[1]
+export const DEPARTURE_PLANET_START = DEPARTURE_PHASES.RINGED_PLANET[0]
+export const DEPARTURE_PLANET_END = DEPARTURE_PHASES.RINGED_PLANET[1]
+export const DEPARTURE_REAR_CAM_START = DEPARTURE_PHASES.REAR_CAM[0]
+export const DEPARTURE_REAR_CAM_END = DEPARTURE_PHASES.REAR_CAM[1]
+export const DEPARTURE_NEBULA_START = DEPARTURE_PHASES.NEBULA_PILLARS[0]
+export const DEPARTURE_NEBULA_END = DEPARTURE_PHASES.NEBULA_PILLARS[1]
+export const DEPARTURE_GALAXIES_START = DEPARTURE_PHASES.COLLIDING_GALAXIES[0]
+export const DEPARTURE_GALAXIES_END = DEPARTURE_PHASES.COLLIDING_GALAXIES[1]
+export const DEPARTURE_WORMHOLE_START = DEPARTURE_PHASES.WORMHOLE[0]
+export const DEPARTURE_WORMHOLE_END = DEPARTURE_PHASES.WORMHOLE[1]
+export const DEPARTURE_EDGE_START = DEPARTURE_PHASES.UNIVERSE_EDGE[0]
+export const DEPARTURE_EDGE_END = DEPARTURE_PHASES.UNIVERSE_EDGE[1]
+export const DEPARTURE_ENDING_START = DEPARTURE_PHASES.ENDING[0]
+export const DEPARTURE_ENDING_END = DEPARTURE_PHASES.ENDING[1]
+
+// ~55s natural scroll pacing (wheel sensitivity inside Departure)
+export const DEPARTURE_WHEEL_SENSITIVITY = 0.00028
+export const DEPARTURE_TOUCH_SENSITIVITY = 0.00081
+export const DEPARTURE_AUTOPLAY_RATE = 1 / DEPARTURE_DURATION_SECONDS
+
+// Helper returning normalized 0..1 progress within a [start, end] phase tuple
+export function getPhaseProgress(dep, phase) {
+  const [start, end] = phase
+  const t = (dep - start) / Math.max(1e-6, end - start)
+  return Math.max(0, Math.min(1, t))
+}

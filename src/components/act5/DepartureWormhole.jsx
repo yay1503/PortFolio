@@ -482,7 +482,7 @@ export default function DepartureWormhole() {
 
     // 2. Throat Transit: Organic Warped Lensing Arcs (0.715 -> 0.774, hero check at 0.72)
     const transitOp = active
-      ? smoothstep(0.712, 0.726, dep) * (1.0 - smoothstep(0.758, 0.772, dep))
+      ? smoothstep(0.718, 0.734, dep) * (1.0 - smoothstep(0.780, 0.798, dep))
       : 0.0
     if (transitQuadRef.current && transitMatRef.current) {
       transitQuadRef.current.visible = transitOp > 0.004
@@ -524,8 +524,8 @@ export default function DepartureWormhole() {
     }
 
     // 3. Clean Exit: Final Einstein ring & pure additive radial lens bloom peaking at 0.765 (0.756 -> 0.774)
-    const exitP = THREE.MathUtils.clamp((dep - 0.756) / 0.018, 0, 1)
-    const exitRingOp = active && dep >= 0.756 && dep <= 0.774 ? Math.sin(exitP * Math.PI) : 0.0
+    const exitP = THREE.MathUtils.clamp((dep - 0.786) / 0.018, 0, 1)
+    const exitRingOp = active && dep >= 0.786 && dep <= 0.804 ? Math.sin(THREE.MathUtils.clamp((dep - 0.786) / 0.018, 0, 1) * Math.PI) : 0.0
     if (exitRingMeshRef.current && exitRingMatRef.current) {
       exitRingMeshRef.current.visible = exitRingOp > 0.004
       if (exitRingOp > 0.004) {
@@ -540,8 +540,8 @@ export default function DepartureWormhole() {
     }
 
     const flash =
-      active && dep >= 0.755 && dep <= 0.775
-        ? Math.pow(Math.sin(THREE.MathUtils.clamp((dep - 0.755) / 0.020, 0, 1) * Math.PI), 1.45)
+      active && dep >= 0.786 && dep <= 0.805
+        ? Math.pow(Math.sin(THREE.MathUtils.clamp((dep - 0.786) / 0.019, 0, 1) * Math.PI), 1.45)
         : 0.0
     if (bloomMeshRef.current && bloomMatRef.current) {
       bloomMeshRef.current.visible = flash > 0.002

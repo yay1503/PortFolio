@@ -5,23 +5,24 @@ import {
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import { departureAudio } from '../../utils/departureAudio'
+import { DEPARTURE_PHASES } from '../../utils/departureTimeline'
 import { usePrefersReducedMotion } from '../../utils/reducedMotion'
 import { spaceAudio } from '../../utils/spaceAudio'
 
 function formatVelocity(dep) {
-  if (dep >= 0.86) return '—'
-  if (dep < 0.14) {
-    const v = Math.max(0, (dep - 0.04) / 0.10) * 0.02
+  if (dep >= 0.89) return '—'
+  if (dep < DEPARTURE_PHASES.SLINGSHOT[0]) {
+    const v = Math.max(0, (dep - 0.025) / 0.085) * 0.02
     return `${v.toFixed(2)}c`
   }
-  if (dep < 0.26) {
-    const t = (dep - 0.14) / 0.12
+  if (dep < DEPARTURE_PHASES.BINARY_STAR[0]) {
+    const t = (dep - DEPARTURE_PHASES.SLINGSHOT[0]) / 0.10
     const ease = t * t * (3 - 2 * t)
     const v = 0.02 + ease * 0.29
     return `${v.toFixed(2)}c`
   }
-  if (dep < 0.78) {
-    const t = (dep - 0.26) / 0.52
+  if (dep < DEPARTURE_PHASES.WORMHOLE[1]) {
+    const t = (dep - DEPARTURE_PHASES.BINARY_STAR[0]) / 0.59
     const ease = 1 - Math.pow(1 - t, 1.85)
     const v = 0.31 + ease * 0.68
     return `${v.toFixed(2)}c`
@@ -30,68 +31,67 @@ function formatVelocity(dep) {
 }
 
 function formatDistanceFromHome(dep, timeMs) {
-  if (dep >= 0.840) return '—'
-  if (dep >= 0.822) {
-    // Flicker 46.5 Gly <-> — right after crossing the Observable Universe horizon
+  // Smooth progression across 0.05 -> 0.84 (LY -> kLY -> MLY -> Gly -> 46.5 Gly at 0.83 -> — at 0.87)
+  if (dep >= 0.87) return '—'
+  if (dep >= 0.855) {
     const pulse = Math.sin(timeMs * 0.032 + dep * 220)
     return pulse > 0.1 ? '46.5 Gly' : '—'
   }
-  if (dep >= 0.794) {
-    // Lock cleanly to 46.5 Gly right as ProbeJP01 crosses the curved horizon
+  if (dep >= 0.83) {
     return '46.5 Gly'
   }
-  if (dep < 0.14) {
-    const ly = Math.max(0, (dep - 0.04) / 0.10) * 0.15
-    return `${ly.toFixed(2)} LY`
+  if (dep < DEPARTURE_PHASES.ENTRY[0]) {
+    return '0.00 LY'
   }
-  if (dep < 0.38) {
-    const t = (dep - 0.14) / 0.24
-    const ly = 0.2 + Math.pow(t, 2.4) * 949.8
+  if (dep < DEPARTURE_PHASES.BINARY_STAR[0]) {
+    const t = (dep - DEPARTURE_PHASES.ENTRY[0]) / (DEPARTURE_PHASES.BINARY_STAR[0] - DEPARTURE_PHASES.ENTRY[0])
+    const ly = Math.pow(t, 2.2) * 120.0
+    return `${ly < 10 ? ly.toFixed(2) : ly.toFixed(1)} LY`
+  }
+  if (dep < DEPARTURE_PHASES.RINGED_PLANET[0]) {
+    const t = (dep - DEPARTURE_PHASES.BINARY_STAR[0]) / (DEPARTURE_PHASES.RINGED_PLANET[0] - DEPARTURE_PHASES.BINARY_STAR[0])
+    const ly = 120.0 + Math.pow(t, 1.6) * 830.0
     return `${ly.toFixed(1)} LY`
   }
-  if (dep < 0.50) {
-    const t = (dep - 0.38) / 0.12
+  if (dep < DEPARTURE_PHASES.REAR_CAM[0]) {
+    const t = (dep - DEPARTURE_PHASES.RINGED_PLANET[0]) / (DEPARTURE_PHASES.REAR_CAM[0] - DEPARTURE_PHASES.RINGED_PLANET[0])
     const kly = 1.0 + Math.pow(t, 1.8) * 99.0
     return `${kly.toFixed(kly >= 100 ? 0 : 1)} kLY`
   }
-  if (dep < 0.57) {
-    const t = (dep - 0.50) / 0.07
+  if (dep < DEPARTURE_PHASES.NEBULA_PILLARS[0]) {
+    const t = (dep - DEPARTURE_PHASES.REAR_CAM[0]) / (DEPARTURE_PHASES.NEBULA_PILLARS[0] - DEPARTURE_PHASES.REAR_CAM[0])
     const kly = 100 + t * 880
     return `${Math.round(kly)} kLY`
   }
-  if (dep < 0.62) {
-    const t = (dep - 0.57) / 0.05
-    const mly = 1.0 + t * 1.5
+  if (dep < DEPARTURE_PHASES.COLLIDING_GALAXIES[0]) {
+    const t = (dep - DEPARTURE_PHASES.NEBULA_PILLARS[0]) / (DEPARTURE_PHASES.COLLIDING_GALAXIES[0] - DEPARTURE_PHASES.NEBULA_PILLARS[0])
+    const mly = 1.0 + Math.pow(t, 1.5) * 11.5
     return `${mly.toFixed(1)} MLY`
   }
-  if (dep < 0.68) {
-    const t = (dep - 0.62) / 0.06
-    const mly = 2.5 + Math.pow(t, 1.9) * 987.5
+  if (dep < DEPARTURE_PHASES.WORMHOLE[0]) {
+    const t = (dep - DEPARTURE_PHASES.COLLIDING_GALAXIES[0]) / (DEPARTURE_PHASES.WORMHOLE[0] - DEPARTURE_PHASES.COLLIDING_GALAXIES[0])
+    const mly = 12.5 + Math.pow(t, 1.9) * 977.5
     return `${mly >= 100 ? Math.round(mly) : mly.toFixed(1)} MLY`
   }
-  if (dep < 0.80) {
-    const t = (dep - 0.68) / 0.114
-    const gly = 1.0 + Math.pow(Math.min(1, t), 1.35) * 45.5
-    return `${gly.toFixed(1)} Gly`
-  }
-  return '46.5 Gly'
+  const t = Math.min(1, (dep - DEPARTURE_PHASES.WORMHOLE[0]) / (0.83 - DEPARTURE_PHASES.WORMHOLE[0]))
+  const gly = 1.0 + Math.pow(t, 1.35) * 45.5
+  return `${gly.toFixed(1)} Gly`
 }
 
 function getSignalBarsState(dep, timeMs) {
-  if (dep <= 0.818) {
+  if (dep <= 0.848) {
     return { bars: 3, lost: false, flickerAlpha: [1, 1, 1] }
   }
-  if (dep >= 0.858) {
+  if (dep >= 0.890) {
     return { bars: 0, lost: true, flickerAlpha: [0.12, 0.12, 0.12] }
   }
 
-  // Radio dropout flicker stepping cleanly down 3 -> 2 -> 1 -> 0 ahead of the 0.858 SIGNAL LOST lock
   const pulse = Math.sin(timeMs * 0.026 + dep * 110) * 0.5 + 0.5
-  if (dep < 0.832) {
+  if (dep < 0.862) {
     const b3 = pulse > 0.42 ? 0.72 : 0.14
     return { bars: 2, lost: false, flickerAlpha: [1, 1, b3] }
   }
-  if (dep < 0.846) {
+  if (dep < 0.876) {
     const b2 = pulse > 0.52 ? 0.65 : 0.14
     return { bars: 1, lost: false, flickerAlpha: [1, b2, 0.14] }
   }
@@ -165,10 +165,10 @@ export default function DepartureHUD() {
         departureAudio.update(0, now * 0.001, reducedMotion)
       }
 
-      // Wake (0.04 -> 0.07): slide in 7vh bars; Last Light (0.88 -> 0.92): slide smoothly back out
+      // Wake (0.02 -> 0.05): slide in 7vh bars; ENDING (0.895 -> 0.925): slide smoothly back out
       const showCinematics = !reducedMotion
-      const barIn = showCinematics && u >= 0.96 ? Math.max(0, Math.min(1, (p - 0.04) / 0.03)) : 0
-      const barOut = p >= 0.88 ? 1 - Math.max(0, Math.min(1, (p - 0.88) / 0.04)) : 1
+      const barIn = showCinematics && u >= 0.96 ? Math.max(0, Math.min(1, (p - 0.02) / 0.03)) : 0
+      const barOut = p >= 0.895 ? 1 - Math.max(0, Math.min(1, (p - 0.895) / 0.03)) : 1
       const barT = barIn * barOut
       const barEase = barT * barT * (3 - 2 * barT)
 
@@ -181,9 +181,9 @@ export default function DepartureHUD() {
         bottomBarRef.current.style.opacity = barEase > 0.005 ? '1' : '0'
       }
 
-      // Corner Telemetry HUD active across 0.02 -> 0.91 (clean silence across 0.90 -> 1.00)
-      const hudIn = showCinematics && isEligible && p > 0.02 ? Math.min(1, (p - 0.02) / 0.03) : 0
-      const hudOut = p >= 0.885 ? 1 - Math.min(1, (p - 0.885) / 0.028) : 1
+      // Corner Telemetry HUD active across 0.02 -> 0.925 (clean silence across 0.91 -> 1.00)
+      const hudIn = showCinematics && isEligible && p > 0.02 ? Math.min(1, (p - 0.02) / 0.025) : 0
+      const hudOut = p >= 0.902 ? 1 - Math.min(1, (p - 0.902) / 0.023) : 1
       const hudFade = hudIn * hudOut
 
       const topSafeOffsetPx = barEase * 12

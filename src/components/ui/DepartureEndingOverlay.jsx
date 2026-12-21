@@ -6,6 +6,7 @@ import {
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import { departureAudio } from '../../utils/departureAudio'
+import { DEPARTURE_PHASES } from '../../utils/departureTimeline'
 import { usePrefersReducedMotion } from '../../utils/reducedMotion'
 import { spaceAudio } from '../../utils/spaceAudio'
 
@@ -40,8 +41,8 @@ export default function DepartureEndingOverlay() {
     const sync = () => {
       const dep = isEligible ? departureProgressRef.current : 0
       const u = isEligible ? scrollProgressRef.current : 0
-      const shouldReveal = isEligible && u >= 0.99 && dep >= 0.918
-      const shouldHide = !isEligible || u < 0.98 || dep < 0.90
+      const shouldReveal = isEligible && u >= 0.99 && dep >= DEPARTURE_PHASES.ENDING[0] + 0.015
+      const shouldHide = !isEligible || u < 0.98 || dep < DEPARTURE_PHASES.ENDING[0]
 
       if (shouldReveal && !revealedRef.current) {
         revealedRef.current = true

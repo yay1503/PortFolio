@@ -108,10 +108,10 @@ export default function ContactOverlay() {
       const u = scrollProgressRef.current
       const dep = departureProgressRef.current
 
-      // Lock ContactOverlay strictly hidden once dep >= 0.04 with hysteresis (unlocks only when dep < 0.025)
-      if (!lockedHiddenRef.current && dep >= 0.04) {
+      // Lock ContactOverlay strictly hidden once dep >= 0.028 with hysteresis (unlocks only when dep < 0.018)
+      if (!lockedHiddenRef.current && dep >= 0.028) {
         lockedHiddenRef.current = true
-      } else if (lockedHiddenRef.current && dep < 0.025) {
+      } else if (lockedHiddenRef.current && dep < 0.018) {
         lockedHiddenRef.current = false
       }
 

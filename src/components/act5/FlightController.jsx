@@ -17,10 +17,16 @@ import {
   DEPARTURE_PHASE4_START,
   DEPARTURE_PHASE5_END,
   DEPARTURE_PHASE5_START,
+  DEPARTURE_PHASES,
   HOME_GALAXY_POS,
   sampleDepartureProbePose,
   smoothstep,
 } from './departurePath'
+import {
+  DEPARTURE_AUTOPLAY_RATE,
+  DEPARTURE_TOUCH_SENSITIVITY,
+  DEPARTURE_WHEEL_SENSITIVITY,
+} from '../../utils/departureTimeline'
 import {
   createFlightCurves,
   FLIGHT_STOPS,
@@ -236,8 +242,8 @@ export default function FlightController() {
       }
       const clampedDelta =
         Math.sign(event.deltaY) * Math.min(Math.abs(event.deltaY), 120)
-      // ~1.45x longer scroll pacing inside The Departure (normal Stops 0-5 speed unchanged)
-      const sensitivity = scrollTargetRef.current >= 1.0 ? 0.00033 : 0.00048
+      // ~55s relaxed cinematic scroll pacing inside The Departure (normal Stops 0-5 speed unchanged)
+      const sensitivity = scrollTargetRef.current >= 1.0 ? DEPARTURE_WHEEL_SENSITIVITY : 0.00048
       scrollTargetRef.current = computeNextScroll(
         scrollTargetRef.current,
         clampedDelta * sensitivity,
@@ -260,7 +266,7 @@ export default function FlightController() {
         interruptEducationIntro()
         departureAutoPlayRef.current = false
       }
-      const touchSensitivity = scrollTargetRef.current >= 1.0 ? 0.00096 : 0.0014
+      const touchSensitivity = scrollTargetRef.current >= 1.0 ? DEPARTURE_TOUCH_SENSITIVITY : 0.0014
       scrollTargetRef.current = computeNextScroll(
         scrollTargetRef.current,
         deltaY * touchSensitivity,
@@ -321,10 +327,10 @@ export default function FlightController() {
     // Pause camera flight updates when a project modal is open
     if (selectedPlanet !== null) return
 
-    // Gentle auto-scroll when "Begin departure ↓" is active (~49s pace; stops on manual scroll or Slingshot end 1.26)
+    // Gentle auto-scroll when "Begin departure ↓" is active (~55s pace; stops on manual scroll or Slingshot end)
     if (departureAutoPlayRef.current && act === 5) {
-      scrollTargetRef.current = Math.min(1.26, scrollTargetRef.current + dt * 0.0205)
-      if (scrollTargetRef.current >= 1.26) {
+      scrollTargetRef.current = Math.min(1 + DEPARTURE_PHASES.SLINGSHOT[1], scrollTargetRef.current + dt * DEPARTURE_AUTOPLAY_RATE)
+      if (scrollTargetRef.current >= 1 + DEPARTURE_PHASES.SLINGSHOT[1]) {
         departureAutoPlayRef.current = false
       }
     }
@@ -343,13 +349,13 @@ export default function FlightController() {
 
     const reducedMotion = getPrefersReducedMotion()
 
-    // Slingshot burn FOV (45 -> 60 across 0.225..0.26), Release/Open/Planet (60 -> 75 across 0.26..0.50),
-    // Rear Camera cut (52 deg across 0.50..0.57), Wormhole (75 -> 98 across 0.68..0.79)
-    const burnCamT = reducedMotion ? 0 : smoothstep(0.225, DEPARTURE_PHASE4_START, dep)
+    // Slingshot burn FOV (45 -> 60 across 0.18..0.21), Release/Planet (60 -> 72 across 0.21..0.42),
+    // Rear Camera cut (52 deg across 0.42..0.48), Wormhole (72 -> 98 across 0.68..0.80)
+    const burnCamT = reducedMotion ? 0 : smoothstep(0.18, DEPARTURE_PHASE4_START, dep)
     const releaseT = reducedMotion
       ? 0
       : THREE.MathUtils.clamp(
-        (dep - DEPARTURE_PHASE4_START) / 0.24,
+        (dep - DEPARTURE_PHASE4_START) / (DEPARTURE_PHASE5_START - DEPARTURE_PHASE4_START),
         0,
         1,
       )
@@ -360,21 +366,20 @@ export default function FlightController() {
       if (!reducedMotion) {
         if (isLookBack) {
           targetFov = REAR_CAM_FOV
-        } else if (dep >= 0.77) {
+        } else if (dep >= DEPARTURE_PHASES.UNIVERSE_EDGE[0]) {
           // Settle from wormhole exit FOV smoothly into crisp wide 3/4 side shot (54 deg)
-          const exitFovT = smoothstep(0.77, 0.798, dep)
+          const exitFovT = smoothstep(DEPARTURE_PHASES.UNIVERSE_EDGE[0], 0.828, dep)
           targetFov = THREE.MathUtils.lerp(RELEASE_CHASE_FOV, EXIT_SIDE_FOV, exitFovT)
-        } else if (dep >= 0.68) {
-          // Smoothly widen 75° -> 98° diving into wormhole throat, hold inside tunnel, return 98° -> 75° on exit
-          const whIn = smoothstep(0.68, 0.72, dep)
-          const whOut = 1.0 - smoothstep(0.754, 0.77, dep)
+        } else if (dep >= DEPARTURE_PHASES.WORMHOLE[0]) {
+          const whIn = smoothstep(DEPARTURE_PHASES.WORMHOLE[0], 0.72, dep)
+          const whOut = 1.0 - smoothstep(0.775, DEPARTURE_PHASES.WORMHOLE[1], dep)
           targetFov = RELEASE_CHASE_FOV + (WORMHOLE_PEAK_FOV - RELEASE_CHASE_FOV) * (whIn * whOut)
         } else if (dep >= DEPARTURE_PHASE5_END) {
           targetFov = RELEASE_CHASE_FOV
         } else if (dep >= DEPARTURE_PHASE4_START) {
-          const chaseFovT = smoothstep(DEPARTURE_PHASE4_START, 0.42, dep)
+          const chaseFovT = smoothstep(DEPARTURE_PHASE4_START, 0.36, dep)
           targetFov = SLINGSHOT_BURN_FOV + (RELEASE_CHASE_FOV - SLINGSHOT_BURN_FOV) * chaseFovT
-        } else if (dep > 0.225) {
+        } else if (dep > 0.18) {
           targetFov = BASE_FOV + (SLINGSHOT_BURN_FOV - BASE_FOV) * burnCamT
         }
       }
@@ -475,20 +480,20 @@ export default function FlightController() {
         )
       }
 
-      // Compute commanding cinema chase distance so ProbeJP01 spans ~20-25% of viewport height
-      // throughout Open Space, Gas Giant Flyby, Galaxy, and Wormhole, only pulling away in Last Light (0.86+)
+      // Commanding cinema chase distance so sculpted Ranger shuttle spans ~18-24% viewport height
+      // throughout the cosmic voyage (showing faceted hull, swept delta wings, and twin blue-white plumes)
       const fovRad = THREE.MathUtils.degToRad(camera.fov)
       const tanHalfFov = Math.tan(fovRad * 0.5)
-      const closeUpT = smoothstep(DEPARTURE_PHASE4_START, 0.32, camDep)
-      const chaseDist = THREE.MathUtils.lerp(7.9, 6.9, closeUpT)
+      const closeUpT = smoothstep(DEPARTURE_PHASE4_START, 0.26, camDep)
+      const chaseDist = THREE.MathUtils.lerp(4.9, 4.0, closeUpT)
 
-      // Subtle thruster/bank swing-wide lag offset: swings slightly wider & trails back on heavy burn or banking
+      // Subtle thruster/bank swing-wide lag offset
       PROBE_LOCAL_UP_SCRATCH.set(0, 1, 0).applyQuaternion(PROBE_QUAT_SCRATCH)
       PROBE_LOCAL_RIGHT_SCRATCH.set(1, 0, 0).applyQuaternion(PROBE_QUAT_SCRATCH)
       const bankSin = THREE.MathUtils.clamp(PROBE_LOCAL_UP_SCRATCH.x, -0.35, 0.35)
-      const burnBoost = smoothstep(0.225, 0.26, dep) * (1.0 - smoothstep(0.32, 0.42, dep))
-      const swingBack = burnBoost * 0.72 + Math.abs(bankSin) * 0.85
-      const swingSide = -bankSin * 0.65
+      const burnBoost = smoothstep(0.18, 0.21, dep) * (1.0 - smoothstep(0.26, 0.36, dep))
+      const swingBack = burnBoost * 0.58 + Math.abs(bankSin) * 0.72
+      const swingSide = -bankSin * 0.52
 
       TO_BH_SCRATCH.subVectors(STOP_BY_ID.contact.sectionPos, PROBE_POS_SCRATCH).normalize()
       BH_RIGHT_SCRATCH.crossVectors(PROBE_TAN_SCRATCH, UP_VECTOR)
@@ -496,17 +501,17 @@ export default function FlightController() {
       else BH_RIGHT_SCRATCH.normalize()
       BH_UP_SCRATCH.crossVectors(BH_RIGHT_SCRATCH, PROBE_TAN_SCRATCH).normalize()
 
-      const bhFrameWeight = 1.0 - smoothstep(0.46, 0.58, camDep)
+      const bhFrameWeight = 1.0 - smoothstep(0.38, 0.48, camDep)
       CHASE_POS_SCRATCH.copy(PROBE_POS_SCRATCH)
         .addScaledVector(PROBE_TAN_SCRATCH, -(chaseDist + swingBack))
-        .addScaledVector(BH_RIGHT_SCRATCH, (1.45 * bhFrameWeight + 0.95 * (1 - bhFrameWeight)) + swingSide)
-        .addScaledVector(BH_UP_SCRATCH, 1.35 * bhFrameWeight + 0.85 * (1 - bhFrameWeight))
+        .addScaledVector(BH_RIGHT_SCRATCH, (1.35 * bhFrameWeight + 0.92 * (1 - bhFrameWeight)) + swingSide)
+        .addScaledVector(BH_UP_SCRATCH, 1.48 * bhFrameWeight + 1.05 * (1 - bhFrameWeight))
 
-      // Center ProbeJP01 dead-center foreground inside the wormhole throat (0.68 -> 0.79)
-      const thirdsWeight = 1.0 - smoothstep(DEPARTURE_PHASE5_END, 0.64, dep)
+      // Center shuttle cleanly inside wormhole throat (0.68 -> 0.80)
+      const thirdsWeight = 1.0 - smoothstep(DEPARTURE_PHASE5_END, 0.56, dep)
       const whCenterFade = 1.0 - smoothstep(0.675, 0.705, dep)
-      const ndcTargetX = (0.22 * thirdsWeight + 0.04 * (1.0 - thirdsWeight)) * whCenterFade
-      const ndcTargetY = (0.12 * thirdsWeight + 0.02 * (1.0 - thirdsWeight)) * whCenterFade
+      const ndcTargetX = (0.16 * thirdsWeight + 0.03 * (1.0 - thirdsWeight)) * whCenterFade
+      const ndcTargetY = (0.08 * thirdsWeight + 0.01 * (1.0 - thirdsWeight)) * whCenterFade
 
       FORWARD_SCRATCH.subVectors(PROBE_POS_SCRATCH, CHASE_POS_SCRATCH)
       const distP = Math.max(1.0, FORWARD_SCRATCH.length())
@@ -532,12 +537,12 @@ export default function FlightController() {
         LOOK_AT_SCRATCH.copy(CHASE_LOOK_SCRATCH)
       }
 
-      // Wide cinematic 3/4 side swing on wormhole exit (0.77 -> 0.83), then frozen hold (0.83 -> 1.00)
-      if (dep >= 0.77) {
+      // Wide cinematic 3/4 side swing on wormhole exit (0.80 -> 0.86), then frozen hold (0.86 -> 1.00)
+      if (dep >= DEPARTURE_PHASES.UNIVERSE_EDGE[0]) {
         sampleDepartureProbePose(
           departureCurve,
           warpedLut,
-          0.77,
+          DEPARTURE_PHASES.UNIVERSE_EDGE[0],
           state.clock.elapsedTime,
           EXIT_ANCHOR_POS,
           PROBE_QUAT_SCRATCH,
@@ -547,8 +552,6 @@ export default function FlightController() {
         if (EXIT_SIDE_RIGHT.lengthSq() < 1e-5) EXIT_SIDE_RIGHT.set(0, 0, 1)
         else EXIT_SIDE_RIGHT.normalize()
 
-        // Crossing zone centered ~8 units past wormhole exit; aft 3/4 side camera watches probe glide L -> R
-        // across the curved red-shifted 46.5 Gly rim into pure #000000 void on the right
         const centerX = EXIT_ANCHOR_POS.x + EXIT_ANCHOR_TAN.x * 8.0
         const centerY = EXIT_ANCHOR_POS.y + EXIT_ANCHOR_TAN.y * 8.0
         const centerZ = EXIT_ANCHOR_POS.z + EXIT_ANCHOR_TAN.z * 8.0
@@ -559,7 +562,7 @@ export default function FlightController() {
         EXIT_SIDE_LOOK.set(centerX, centerY, centerZ)
           .addScaledVector(EXIT_ANCHOR_TAN, 1.5)
 
-        const swingT = smoothstep(0.77, 0.798, dep)
+        const swingT = smoothstep(DEPARTURE_PHASES.UNIVERSE_EDGE[0], 0.828, dep)
         CAM_POS_SCRATCH.lerp(EXIT_SIDE_CAM, swingT)
         LOOK_AT_SCRATCH.lerp(EXIT_SIDE_LOOK, swingT)
       }
@@ -673,15 +676,15 @@ export default function FlightController() {
     CAM_POS_SCRATCH.addScaledVector(RIGHT_SCRATCH, parallaxXRef.current)
     CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, parallaxYRef.current)
 
-    // Subtle engine-ignition camera micro-shake (0.225 -> 0.26) & rising wormhole transit shake (0.68 -> 0.77)
+    // Subtle engine-ignition camera micro-shake (0.18 -> 0.21) & rising wormhole transit shake (0.68 -> 0.80)
     if (!reducedMotion && state.size.width >= 768) {
       const elapsed = state.clock.elapsedTime
       let shakeEnv = 0
       if (dep < DEPARTURE_PHASE4_START && burnCamT > 0.002) {
         shakeEnv = Math.sin(burnCamT * Math.PI * 0.85) * 0.015
-      } else if (dep >= 0.68 && dep <= 0.772) {
-        const whShakeIn = smoothstep(0.68, 0.725, dep)
-        const whShakeOut = 1.0 - smoothstep(0.752, 0.77, dep)
+      } else if (dep >= DEPARTURE_PHASES.WORMHOLE[0] && dep <= DEPARTURE_PHASES.WORMHOLE[1]) {
+        const whShakeIn = smoothstep(DEPARTURE_PHASES.WORMHOLE[0], 0.725, dep)
+        const whShakeOut = 1.0 - smoothstep(0.772, DEPARTURE_PHASES.WORMHOLE[1], dep)
         shakeEnv = whShakeIn * whShakeOut * 0.068
       }
       if (shakeEnv > 0.0005) {
@@ -694,7 +697,7 @@ export default function FlightController() {
 
     // Apply critically-damped cinema spring lag (~0.12s trail) during chase & ignition burn;
     // cut crisply into/out of Rear Cam (isLookBack), hold rock-steady past 0.83, and normal Stop 0-5 scrolling
-    const useChaseSpring = !reducedMotion && !isLookBack && dep < 0.83 && (burnCamT > 0.001 || dep >= DEPARTURE_PHASE4_START)
+    const useChaseSpring = !reducedMotion && !isLookBack && dep < 0.86 && (burnCamT > 0.001 || dep >= DEPARTURE_PHASE4_START)
     const depJump = Math.abs(dep - prevDepForSpringRef.current) > 0.06
     const lookBackEdge = isLookBack !== prevLookBackRef.current
     prevDepForSpringRef.current = dep

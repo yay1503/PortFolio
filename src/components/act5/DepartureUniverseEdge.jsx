@@ -6,6 +6,7 @@ import {
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import { getPrefersReducedMotion } from '../../utils/reducedMotion'
+import { DEPARTURE_PHASES } from '../../utils/departureTimeline'
 import { smoothstep } from './departurePath'
 
 const CLUSTER_POINT_COUNT = 2600
@@ -312,20 +313,19 @@ export default function DepartureUniverseEdge() {
   useFrame((state) => {
     const act = usePortfolioStore.getState().act
     const dep = act === 5 ? departureProgressRef.current : 0
-    const active = act === 5 && !getPrefersReducedMotion() && dep >= 0.77 && dep <= 0.90
+    const active = act === 5 && !getPrefersReducedMotion() && dep >= DEPARTURE_PHASES.UNIVERSE_EDGE[0] && dep <= DEPARTURE_PHASES.UNIVERSE_EDGE[1] + 0.01
 
     if (groupRef.current) {
       groupRef.current.visible = active
     }
     if (!active) return
 
-    // Fade in right as wormhole exit bloom clears (0.77 -> 0.785), dim smoothly to 0% by 0.89
-    const fadeIn = smoothstep(0.77, 0.786, dep)
-    const fadeOut = 1.0 - smoothstep(0.84, 0.89, dep)
+    // Fade in right as wormhole exit bloom clears (0.80 -> 0.816), dim smoothly to 0% by 0.91
+    const fadeIn = smoothstep(DEPARTURE_PHASES.UNIVERSE_EDGE[0], DEPARTURE_PHASES.UNIVERSE_EDGE[0] + 0.016, dep)
+    const fadeOut = 1.0 - smoothstep(0.865, DEPARTURE_PHASES.UNIVERSE_EDGE[1], dep)
     const opacity = fadeIn * fadeOut
 
-    // Progress along recession: 0.0 at exit (0.77) -> 1.0 vanished into left distance (0.89)
-    const retreatT = THREE.MathUtils.clamp((dep - 0.77) / 0.12, 0, 1)
+    const retreatT = THREE.MathUtils.clamp((dep - DEPARTURE_PHASES.UNIVERSE_EDGE[0]) / 0.11, 0, 1)
     const easeRetreat = Math.pow(retreatT, 1.15)
 
     // Camera-aligned frame: fills left/bottom half on exit (0.77 -> 0.80) while right half is pure #000000 void

@@ -6,6 +6,7 @@ import {
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 import { getPrefersReducedMotion } from '../../utils/reducedMotion'
+import { DEPARTURE_PHASES } from '../../utils/departureTimeline'
 import {
   DEPARTURE_PHASE4_START,
   DEPARTURE_PHASE5_END,
@@ -967,10 +968,11 @@ export default function DepartureLandmarks() {
     const reduced = getPrefersReducedMotion()
     const t = state.clock.elapsedTime
 
-    // 0. Open Deep-Space Acceleration (0.26 -> 0.38): faint wisps + tumbling rim-lit micro-asteroids
+    // 0. Open Deep-Space Drift (BINARY_STAR: 0.21 -> 0.31)
     const openOp =
       act === 5 && !reduced
-        ? smoothstep(0.245, 0.275, dep) * (1.0 - smoothstep(0.345, 0.378, dep))
+        ? smoothstep(DEPARTURE_PHASES.BINARY_STAR[0] - 0.015, DEPARTURE_PHASES.BINARY_STAR[0] + 0.015, dep) *
+          (1.0 - smoothstep(DEPARTURE_PHASES.BINARY_STAR[1] - 0.025, DEPARTURE_PHASES.BINARY_STAR[1] + 0.005, dep))
         : 0.0
     if (openSpaceGroupRef.current) {
       openSpaceGroupRef.current.visible = openOp > 0.004
@@ -1003,15 +1005,17 @@ export default function DepartureLandmarks() {
       }
     }
 
-    // 0b. Spinning Pulsar (active 0.28 -> 0.36, strictly hidden outside 0.26 -> 0.38)
-    const pulsarWindow = act === 5 && !reduced && dep >= 0.26 && dep <= 0.38
+    // 0b. Spinning Pulsar (BINARY_STAR window, strictly hidden outside 0.21 -> 0.31)
+    const pulsarWindow = act === 5 && !reduced && dep >= DEPARTURE_PHASES.BINARY_STAR[0] && dep <= DEPARTURE_PHASES.BINARY_STAR[1]
     if (pulsarGroupRef.current) {
       pulsarGroupRef.current.visible = pulsarWindow
     }
     if (pulsarWindow) {
-      const pulsarOp = smoothstep(0.265, 0.288, dep) * (1.0 - smoothstep(0.354, 0.378, dep))
+      const pulsarOp =
+        smoothstep(DEPARTURE_PHASES.BINARY_STAR[0] + 0.005, DEPARTURE_PHASES.BINARY_STAR[0] + 0.025, dep) *
+        (1.0 - smoothstep(DEPARTURE_PHASES.BINARY_STAR[1] - 0.025, DEPARTURE_PHASES.BINARY_STAR[1] - 0.004, dep))
       // Precess slowly across the dark asteroid field with dramatic sweeping diagonal angle
-      const sweepYaw = t * 0.52 + (dep - 0.32) * 14.0
+      const sweepYaw = t * 0.52 + (dep - 0.26) * 14.0
       if (pulsarPrecessRef.current) {
         pulsarPrecessRef.current.rotation.set(0.38 + Math.sin(t * 0.35) * 0.14, sweepYaw, -0.68)
       }
@@ -1033,10 +1037,11 @@ export default function DepartureLandmarks() {
       syncJet(pulsarJetCoreBMatRef.current)
     }
 
-    // 1. Colossal Ringed Gas Giant (absent at 0.30, small crescent at 0.36-0.37, huge flyby 0.38 -> 0.50)
+    // 1. Colossal Ringed Gas Giant (RINGED_PLANET: 0.31 -> 0.42)
     const planetOp =
       act === 5 && !reduced
-        ? smoothstep(0.338, 0.365, dep) * (1.0 - smoothstep(0.494, 0.502, dep))
+        ? smoothstep(DEPARTURE_PHASES.RINGED_PLANET[0] - 0.012, DEPARTURE_PHASES.RINGED_PLANET[0] + 0.018, dep) *
+          (1.0 - smoothstep(DEPARTURE_PHASES.RINGED_PLANET[1] - 0.008, DEPARTURE_PHASES.RINGED_PLANET[1] + 0.002, dep))
         : 0.0
     if (planetGroupRef.current) {
       planetGroupRef.current.visible = planetOp > 0.004
@@ -1054,13 +1059,15 @@ export default function DepartureLandmarks() {
       }
     }
 
-    // 1b. Supernova Remnant Filaments (active 0.56 -> 0.62, strictly hidden outside 0.55 -> 0.64)
-    const filamentWindow = act === 5 && !reduced && dep >= 0.55 && dep <= 0.64
+    // 1b. Supernova Remnant Filaments (NEBULA_PILLARS: 0.48 -> 0.58)
+    const filamentWindow = act === 5 && !reduced && dep >= DEPARTURE_PHASES.NEBULA_PILLARS[0] - 0.005 && dep <= DEPARTURE_PHASES.NEBULA_PILLARS[1] + 0.02
     if (filamentGroupRef.current) {
       filamentGroupRef.current.visible = filamentWindow
     }
     if (filamentWindow) {
-      const filOp = smoothstep(0.552, 0.572, dep) * (1.0 - smoothstep(0.618, 0.638, dep))
+      const filOp =
+        smoothstep(DEPARTURE_PHASES.NEBULA_PILLARS[0] - 0.004, DEPARTURE_PHASES.NEBULA_PILLARS[0] + 0.022, dep) *
+        (1.0 - smoothstep(DEPARTURE_PHASES.NEBULA_PILLARS[1] - 0.015, DEPARTURE_PHASES.NEBULA_PILLARS[1] + 0.015, dep))
       for (let i = 0; i < SUPERNOVA_FILAMENTS.length; i++) {
         const mat = filamentMatRefs.current[i]
         if (mat) {
@@ -1070,10 +1077,11 @@ export default function DepartureLandmarks() {
       }
     }
 
-    // 2. Volumetric FBM Nebula + Deep 3D Spiral Galaxy (clears completely by 0.652 so 0.67 is pure dark space)
+    // 2. Volumetric FBM Nebula + Deep 3D Spiral Galaxy (clears completely before WORMHOLE at 0.68)
     const transitOp =
       act === 5 && !reduced
-        ? smoothstep(DEPARTURE_PHASE5_END - 0.006, 0.592, dep) * (1.0 - smoothstep(0.618, 0.652, dep))
+        ? smoothstep(DEPARTURE_PHASE5_END - 0.004, DEPARTURE_PHASES.NEBULA_PILLARS[0] + 0.035, dep) *
+          (1.0 - smoothstep(DEPARTURE_PHASES.COLLIDING_GALAXIES[1] - 0.055, DEPARTURE_PHASES.COLLIDING_GALAXIES[1] - 0.022, dep))
         : 0.0
     if (transitGroupRef.current) {
       transitGroupRef.current.visible = transitOp > 0.004

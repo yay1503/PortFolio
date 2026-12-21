@@ -6,6 +6,8 @@ import {
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
 
+import { DEPARTURE_PHASES } from '../../utils/departureTimeline'
+
 export default function DepartureRearCamOverlay() {
   const act = usePortfolioStore((state) => state.act)
   const activeSection = usePortfolioStore((state) => state.activeSection)
@@ -24,7 +26,7 @@ export default function DepartureRearCamOverlay() {
     const sync = () => {
       const dep = isEligible ? departureProgressRef.current : 0
       const u = isEligible ? scrollProgressRef.current : 0
-      const active = isEligible && u >= 0.99 && dep >= 0.50 && dep < 0.57
+      const active = isEligible && u >= 0.99 && dep >= DEPARTURE_PHASES.REAR_CAM[0] && dep < DEPARTURE_PHASES.REAR_CAM[1]
 
       if (rootRef.current) {
         rootRef.current.style.opacity = active ? '1' : '0'
