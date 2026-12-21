@@ -9,60 +9,59 @@ import { getPrefersReducedMotion } from '../../utils/reducedMotion'
 import { DEPARTURE_PHASES } from '../../utils/departureTimeline'
 import { smoothstep } from './departurePath'
 
-const SLICES_PER_PILLAR = 8
+const SLICES_PER_PILLAR = 3
 const PROTOSTAR_COUNT = 60
 
-// 3 towering staggered cosmic dust cliffs framing the Ranger shuttle's glowing canyon
+// 3 towering staggered cosmic dust cliffs rising majestically from below the frame border
 const PILLAR_CONFIGS = [
   {
     id: 'left-fg',
-    xFracStart: -0.78,
-    xFracEnd: -1.14,
-    yFrac: -0.16,
-    distStart: 64.0,
-    distEnd: 24.0,
-    width: 44.0,
-    height: 76.0,
-    lean: 0.22,
+    xFracStart: -0.82,
+    xFracEnd: -1.16,
+    yFrac: -0.28,
+    distStart: 68.0,
+    distEnd: 28.0,
+    width: 48.0,
+    height: 98.0,
+    lean: 0.18,
     seed: 2.4,
-    tintMode: 0.0, // warm amber-gold dominant rim
+    tintMode: 0.0, // warm amber-gold ionized cloud crest
     lightDir: [0.85, 0.52],
   },
   {
     id: 'right-mg',
-    xFracStart: 0.78,
-    xFracEnd: 1.12,
-    yFrac: -0.18,
-    distStart: 86.0,
-    distEnd: 34.0,
-    width: 48.0,
-    height: 82.0,
-    lean: -0.18,
+    xFracStart: 0.80,
+    xFracEnd: 1.14,
+    yFrac: -0.26,
+    distStart: 88.0,
+    distEnd: 38.0,
+    width: 52.0,
+    height: 104.0,
+    lean: -0.16,
     seed: 7.9,
-    tintMode: 1.0, // electric cyan-teal dominant rim
+    tintMode: 1.0, // electric cyan-teal ionized cloud crest
     lightDir: [-0.82, 0.56],
   },
   {
     id: 'center-deep',
-    xFracStart: -0.18,
-    xFracEnd: -0.46,
-    yFrac: -0.10,
-    distStart: 122.0,
-    distEnd: 56.0,
-    width: 58.0,
-    height: 92.0,
-    lean: 0.14,
+    xFracStart: -0.22,
+    xFracEnd: -0.52,
+    yFrac: -0.34,
+    distStart: 124.0,
+    distEnd: 60.0,
+    width: 62.0,
+    height: 112.0,
+    lean: 0.12,
     seed: 14.3,
-    tintMode: 0.45, // dual amber/cyan crest
+    tintMode: 0.45, // dual amber/cyan backlit crest
     lightDir: [0.65, 0.76],
   },
 ]
 
-// Soft wide atmospheric light shafts fanning gently behind the tallest pillar crest (zero stick lines)
+// Ultra-subtle wide atmospheric light shafts behind the center pillar crest
 const GOD_RAYS = [
-  { xFrac: -0.16, yFrac: 0.18, rotZ: -0.48, w: 28.0, h: 120.0, alpha: 0.075, tint: [1.0, 0.78, 0.44] },
-  { xFrac: 0.04, yFrac: 0.10, rotZ: -0.58, w: 24.0, h: 112.0, alpha: 0.065, tint: [0.38, 0.84, 1.0] },
-  { xFrac: 0.22, yFrac: 0.24, rotZ: -0.40, w: 34.0, h: 128.0, alpha: 0.060, tint: [1.0, 0.86, 0.62] },
+  { xFrac: -0.16, yFrac: 0.24, rotZ: -0.46, w: 32.0, h: 126.0, alpha: 0.070, tint: [1.0, 0.78, 0.44] },
+  { xFrac: 0.08, yFrac: 0.18, rotZ: -0.56, w: 28.0, h: 118.0, alpha: 0.055, tint: [0.38, 0.84, 1.0] },
 ]
 
 const SCRATCH_FWD = new THREE.Vector3()
@@ -85,8 +84,9 @@ const quadVertexShader = /* glsl */ `
   }
 `
 
-// Sculpted JWST "Pillars of Creation" Domain-Warped Molecular Cloud Shader (NormalBlending):
-// Deep dark charcoal-indigo dust interior blocks stars cleanly; thin LDR/soft-glow rims blaze amber & cyan
+// Authentic backlit volumetric FBM molecular cloud shader (NO cookie-cutter outline ring!):
+// Soft feathered wispy smoke edges dissolve seamlessly into #02030A while dense interior blocks stars
+// and UV-lit upper crests catch rich golden-amber & cyan-teal single-scattering glow
 const pillarFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
@@ -122,88 +122,86 @@ const pillarFragmentShader = /* glsl */ `
     mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
     for (int i = 0; i < 5; i++) {
       val += amp * noise2D(p);
-      p = rot * p * 2.06 + vec2(2.7, 3.9);
+      p = rot * p * 2.08 + vec2(2.7, 3.9);
       amp *= 0.49;
     }
     return val;
   }
 
   float evalDensity(vec2 p, vec2 warpOff) {
-    float spineX = sin(p.y * 1.65 + uSeed) * 0.16 + uLean * p.y;
-    // Wide tapering base erupting into billowing finger-like nebula crests
-    float halfW = mix(0.62, 0.24, smoothstep(-0.90, 0.82, p.y));
-    halfW += sin(p.y * 4.4 + uSeed * 1.9) * 0.085 + cos(p.y * 7.8 + uSeed) * 0.04;
-    float colDist = abs(p.x - spineX) / max(0.09, halfW);
+    float spineX = sin(p.y * 1.55 + uSeed) * 0.14 + uLean * p.y;
+    // Broad grounded cliff tapering into wispy, organic dust fingers
+    float halfW = mix(0.68, 0.22, smoothstep(-0.92, 0.84, p.y));
+    halfW += sin(p.y * 4.2 + uSeed * 1.9) * 0.07;
+    float colDist = abs(p.x - spineX) / max(0.10, halfW);
 
-    vec2 q = p * vec2(2.15, 1.95) + vec2(uSeed * 1.37 + uSliceFrac * 0.35, -uSeed * 0.71) + warpOff;
-    float n = fbm5(q + vec2(uTime * 0.005, -uTime * 0.004));
-    // Strong billowing erosion sculpts rich cauliflower molecular clouds
-    float raw = (1.0 - colDist) + (n - 0.44) * 1.35;
+    vec2 q = p * vec2(2.2, 1.9) + vec2(uSeed * 1.37 + uSliceFrac * 0.65, -uSeed * 0.71) + warpOff;
+    float billow = fbm5(q + vec2(uTime * 0.004, -uTime * 0.003));
+    // Soft organic cloud erosion
+    float raw = (1.0 - colDist) * 0.92 + (billow - 0.46) * 1.15;
 
-    // Smooth vertical + horizontal feather guarantees zero rectangular plane borders
-    float vertEnv = smoothstep(-0.98, -0.50, p.y) * (1.0 - smoothstep(0.48, 0.96, p.y));
-    float horizEnv = 1.0 - smoothstep(0.55, 0.96, abs(p.x));
-    return raw * vertEnv * horizEnv;
+    // Feather top & side borders gracefully (bottom runs cleanly off-screen)
+    float vertEnv = 1.0 - smoothstep(0.42, 0.96, p.y);
+    float horizEnv = 1.0 - smoothstep(0.48, 0.96, abs(p.x));
+    return max(0.0, raw * vertEnv * horizEnv);
   }
 
   void main() {
     if (uOpacity <= 0.004) discard;
     vec2 p = (vUv - 0.5) * 2.0;
 
-    // 2-stage organic domain warp for sculpted billowing dust cliffs (zero vertical slice stripes!)
-    vec2 drift = vec2(uTime * 0.004, -uTime * 0.003);
+    vec2 drift = vec2(uTime * 0.0035, -uTime * 0.0025);
     vec2 w1 = vec2(
-      fbm5(p * 1.65 + drift + vec2(uSeed, 1.1)) - 0.5,
+      fbm5(p * 1.65 + drift + vec2(uSeed, uSliceFrac * 0.9)) - 0.5,
       fbm5(p * 1.65 - drift + vec2(4.2, uSeed)) - 0.5
     );
-    vec2 warp = w1 * 0.88 + vec2(
-      fbm5(p * 2.8 + w1 * 1.4 + uSliceFrac * 0.4) - 0.5,
-      fbm5(p * 2.8 - w1 * 1.2 + uSeed) - 0.5
-    ) * 0.36;
+    vec2 warp = w1 * 0.78;
 
     float d = evalDensity(p, warp);
-    if (d <= 0.02) discard;
+    if (d <= 0.01) discard;
 
-    // Directional erosion gradient toward UV starlight -> crisp thin ionized rim
+    // Directional single-scattering shadow term (light shining from upper crest side ONLY)
     vec2 lDir = normalize(uLightDir);
-    float dLit = evalDensity(p + lDir * 0.055, warp);
-    float gradLit = clamp((d - dLit) * 3.6, 0.0, 1.0);
-    float thinEdge = smoothstep(0.02, 0.11, d) * (1.0 - smoothstep(0.11, 0.30, d));
-    float ionizedRim = thinEdge * (0.42 + 1.05 * gradLit);
+    float dLit = evalDensity(p + lDir * 0.10, warp);
+    float dLitFar = evalDensity(p + lDir * 0.24, warp);
+    float directLight = clamp(exp(-dLit * 2.4) * 0.65 + exp(-dLitFar * 1.5) * 0.35, 0.0, 1.0);
+    // Bias illumination softly toward the upper ionized crests so base stays moody dark
+    float crestBias = smoothstep(-0.35, 0.75, p.y);
+    float scatter = directLight * (0.28 + 0.92 * crestBias);
 
-    // Rich internal dark dust striations (deep obsidian-indigo molecular cloud core)
-    float coreMask = smoothstep(0.10, 0.48, d);
-    float texDetail = fbm5(p * 4.8 + warp * 1.6 + uSliceFrac * 0.25);
-    vec3 colCoreDeep = vec3(0.015, 0.019, 0.042); // #050610 dense dark charcoal-navy
-    vec3 colCoreMid  = vec3(0.062, 0.048, 0.115); // #120F24 dusky violet cloud fold
-    vec3 colCoreWarm = vec3(0.145, 0.088, 0.055); // faint internal dust warmth
-    vec3 darkCore = mix(colCoreDeep, colCoreMid, smoothstep(0.28, 0.78, texDetail));
-    darkCore = mix(darkCore, colCoreWarm, (1.0 - uTintMode) * smoothstep(0.58, 0.90, texDetail) * 0.55);
+    // Rich smoky cloud core texture (#050711 -> #151028 -> subtle dusky dust brown/indigo)
+    float coreTex = fbm5(p * 4.4 + warp * 1.8);
+    vec3 colAbyss = vec3(0.016, 0.020, 0.044);   // #050610 dense dust core
+    vec3 colDusk  = vec3(0.068, 0.052, 0.125);   // #120E24 indigo molecular fold
+    vec3 colUmber = vec3(0.145, 0.088, 0.058);   // dusty amber interior scatter
+    vec3 darkDust = mix(colAbyss, colDusk, smoothstep(0.25, 0.78, coreTex));
+    darkDust = mix(darkDust, colUmber, (1.0 - uTintMode) * smoothstep(0.42, 0.86, coreTex) * 0.55);
 
-    // Controlled LDR ionized rim palette (never blows out into blinding white walls!)
-    vec3 colAmber   = vec3(0.95, 0.56, 0.16);   // #FFB347 rich amber
-    vec3 colGoldHot = vec3(1.0, 0.80, 0.46);    // #FFE2A8 soft gold crest
-    vec3 colTeal    = vec3(0.16, 0.72, 0.65);   // #3DD9C4 deep teal
-    vec3 colCyan    = vec3(0.28, 0.68, 0.94);   // #5CC8FF ionized cyan
+    // Ionized upper-edge gas palette (warm amber-gold & cool cyan-teal — zero white blow-out)
+    vec3 colAmber = vec3(0.95, 0.54, 0.16);      // #FFB347
+    vec3 colGold  = vec3(1.0, 0.80, 0.48);       // #FFE2A8
+    vec3 colTeal  = vec3(0.15, 0.68, 0.62);      // #3DD9C4
+    vec3 colCyan  = vec3(0.28, 0.68, 0.95);      // #5CC8FF
 
-    float heightCrest = smoothstep(-0.35, 0.65, p.y);
-    float colorMix = clamp(uTintMode + (w1.x * 0.65) - heightCrest * 0.15, 0.0, 1.0);
-    vec3 rimAmber = mix(colAmber, colGoldHot, clamp(gradLit * 0.75 + heightCrest * 0.3, 0.0, 1.0));
-    vec3 rimCyan  = mix(colTeal, colCyan, clamp(heightCrest * 0.55 + w1.y * 0.6, 0.0, 1.0));
-    vec3 rimColor = mix(rimAmber, rimCyan, colorMix);
+    float colorMix = clamp(uTintMode + w1.x * 0.6, 0.0, 1.0);
+    vec3 litAmber = mix(colAmber, colGold, clamp(scatter * 0.75 + coreTex * 0.25, 0.0, 1.0));
+    vec3 litCyan  = mix(colTeal, colCyan, clamp(scatter * 0.70 + coreTex * 0.30, 0.0, 1.0));
+    vec3 glowHue  = mix(litAmber, litCyan, colorMix);
 
-    // Keep interior strictly dark so stars are occluded; ONLY the thin outer contour glows!
-    vec3 col = mix(rimColor * 0.82, darkCore, coreMask) + rimColor * ionizedRim * (0.48 + 0.36 * heightCrest) * (1.0 - coreMask * 0.72);
+    // Blend seamlessly from dark dense interior -> soft backlit golden/cyan mist (ZERO hard rim ring!)
+    float opticalDepth = smoothstep(0.02, 0.68, d);
+    float thinMist = (1.0 - smoothstep(0.04, 0.52, d)) * smoothstep(0.01, 0.14, d);
+    vec3 col = mix(darkDust, glowHue * 0.92, clamp(scatter * (0.62 + 0.58 * thinMist), 0.0, 0.92));
 
-    // Front slice provides crisp dark silhouette; rear slices gently thicken the base without stripe banding
-    float sliceWeight = mix(0.88, 0.24, uSliceFrac);
-    float alpha = clamp((smoothstep(0.02, 0.24, d) * sliceWeight + ionizedRim * 0.18) * uOpacity, 0.0, 0.96);
+    // Soft smoky feather transparency (dense interior blocks stars, outer edges fade gently to 0)
+    float sliceAlpha = mix(0.68, 0.34, uSliceFrac);
+    float alpha = clamp(opticalDepth * sliceAlpha * uOpacity, 0.0, 0.90);
     if (alpha <= 0.004) discard;
     gl_FragColor = vec4(col, alpha);
   }
 `
 
-// Ultra-subtle wide diagonal volumetric light shafts (0.06 -> 0.08 max opacity)
+// Ultra-subtle wide diagonal atmospheric god-rays (0.05 -> 0.07 max opacity)
 const godRayFragmentShader = /* glsl */ `
   uniform float uTime;
   uniform float uOpacity;
@@ -287,7 +285,7 @@ export default function DepartureNebulaPillars() {
           uSeed: { value: cfg.seed },
           uLean: { value: cfg.lean },
           uTintMode: { value: cfg.tintMode },
-          uSliceFrac: { value: sIdx / (SLICES_PER_PILLAR - 1) },
+          uSliceFrac: { value: sIdx / Math.max(1, SLICES_PER_PILLAR - 1) },
           uLightDir: { value: new THREE.Vector2(cfg.lightDir[0], cfg.lightDir[1]) },
         })),
       ),
@@ -320,15 +318,15 @@ export default function DepartureNebulaPillars() {
       const phases = new Float32Array(perPillar)
 
       for (let i = 0; i < perPillar; i++) {
-        const yNorm = -0.35 + Math.pow(rng(), 0.72) * 1.12
-        const spineX = Math.sin(yNorm * 1.65 + cfg.seed) * 0.16 + cfg.lean * yNorm
-        const halfW = THREE.MathUtils.lerp(0.54, 0.20, smoothstep(-0.88, 0.82, yNorm))
+        const yNorm = -0.10 + Math.pow(rng(), 0.72) * 0.90
+        const spineX = Math.sin(yNorm * 1.55 + cfg.seed) * 0.14 + cfg.lean * yNorm
+        const halfW = THREE.MathUtils.lerp(0.56, 0.22, smoothstep(-0.92, 0.84, yNorm))
         const edgeSide = rng() < 0.5 ? -1 : 1
-        const xNorm = spineX + edgeSide * halfW * (0.45 + rng() * 0.55)
+        const xNorm = spineX + edgeSide * halfW * (0.35 + rng() * 0.65)
 
         positions[i * 3 + 0] = xNorm * cfg.width * 0.5
         positions[i * 3 + 1] = yNorm * cfg.height * 0.5
-        positions[i * 3 + 2] = 3.2 + rng() * 1.6 // cleanly in front of dark core slices
+        positions[i * 3 + 2] = 3.6 + rng() * 1.2
 
         const pick = rng()
         if (pick < 0.56) tmp.copy(colGold)
@@ -338,7 +336,7 @@ export default function DepartureNebulaPillars() {
         colors[i * 3 + 1] = tmp.g
         colors[i * 3 + 2] = tmp.b
 
-        sizes[i] = 1.9 + Math.pow(rng(), 2.0) * 3.2
+        sizes[i] = 2.0 + Math.pow(rng(), 2.0) * 3.4
         phases[i] = rng()
       }
 
@@ -357,20 +355,6 @@ export default function DepartureNebulaPillars() {
     }))
     return { protostarGeos: geos, protostarUniforms: uniforms }
   }, [])
-
-  // Small deterministic lateral offsets per slice so they blend organically instead of stacking straight
-  const sliceOffsets = useMemo(
-    () =>
-      PILLAR_CONFIGS.map((_, pIdx) => {
-        const rng = createRng(882211 + pIdx * 131)
-        return Array.from({ length: SLICES_PER_PILLAR }, (__, sIdx) => ({
-          x: sIdx === 0 ? 0 : (rng() - 0.5) * 3.2,
-          y: sIdx === 0 ? 0 : (rng() - 0.5) * 2.6,
-          scale: 1.0 + (sIdx / SLICES_PER_PILLAR) * 0.08,
-        }))
-      }),
-    [],
-  )
 
   useEffect(() => {
     const pSlices = sliceMatRefs.current.map((arr) => arr.slice())
@@ -453,14 +437,14 @@ export default function DepartureNebulaPillars() {
     }
 
     if (godRayGroupRef.current) {
-      const grDist = 132.0
+      const grDist = 136.0
       const grHalfH = grDist * tanHalf
       const grHalfW = grHalfH * aspect
       godRayGroupRef.current.position
         .copy(state.camera.position)
         .addScaledVector(SCRATCH_FWD, grDist)
         .addScaledVector(SCRATCH_RIGHT, -0.14 * grHalfW)
-        .addScaledVector(SCRATCH_UP, 0.22 * grHalfH)
+        .addScaledVector(SCRATCH_UP, 0.24 * grHalfH)
       godRayGroupRef.current.quaternion.copy(state.camera.quaternion)
       for (let i = 0; i < GOD_RAYS.length; i++) {
         const mat = godRayMatRefs.current[i]
@@ -492,7 +476,6 @@ export default function DepartureNebulaPillars() {
       <pointLight ref={warmLightRef} color="#FFB347" intensity={0} distance={45} decay={1.2} />
       <pointLight ref={coolLightRef} color="#4DA6FF" intensity={0} distance={45} decay={1.2} />
 
-      {/* Ultra-subtle wide diagonal atmospheric god-rays behind tallest pillar crest */}
       <group ref={godRayGroupRef}>
         {GOD_RAYS.map((ray, idx) => (
           <mesh
@@ -526,18 +509,18 @@ export default function DepartureNebulaPillars() {
             pillarGroupRefs.current[pIdx] = el
           }}
         >
-          {/* Tightly packed organic slices fuse seamlessly into 3D towering dark molecular clouds */}
+          {/* Centered volumetric FBM cloud layers fuse seamlessly with ZERO onion-ring slice borders */}
           {Array.from({ length: SLICES_PER_PILLAR }, (_, sIdx) => {
-            const frac = sIdx / (SLICES_PER_PILLAR - 1)
-            const zOff = (0.5 - frac) * 4.5
-            const off = sliceOffsets[pIdx][sIdx]
+            const frac = sIdx / Math.max(1, SLICES_PER_PILLAR - 1)
+            const zOff = (0.5 - frac) * 3.0
+            const scaleBoost = 1.0 + frac * 0.08
             return (
               <mesh
                 key={`${cfg.id}-slice-${sIdx}`}
-                position={[off.x, off.y, zOff]}
-                renderOrder={2 + (SLICES_PER_PILLAR - sIdx) * 0.04}
+                position={[0, 0, zOff]}
+                renderOrder={2 + (SLICES_PER_PILLAR - sIdx) * 0.05}
               >
-                <planeGeometry args={[cfg.width * off.scale, cfg.height * off.scale]} />
+                <planeGeometry args={[cfg.width * scaleBoost, cfg.height * scaleBoost]} />
                 <shaderMaterial
                   ref={(el) => {
                     sliceMatRefs.current[pIdx][sIdx] = el
@@ -554,7 +537,6 @@ export default function DepartureNebulaPillars() {
             )
           })}
 
-          {/* 20 embedded newborn protostars per pillar (60 total) rendered crisp over the dark core */}
           <points geometry={protostarGeos[pIdx]} frustumCulled={false} renderOrder={5}>
             <shaderMaterial
               ref={(el) => {

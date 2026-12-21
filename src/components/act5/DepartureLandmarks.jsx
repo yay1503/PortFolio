@@ -1023,33 +1023,9 @@ export default function DepartureLandmarks() {
       filamentGroupRef.current.visible = false
     }
 
-    // 2. Volumetric FBM Nebula + Deep 3D Spiral Galaxy (enters smoothly after NEBULA_PILLARS at 0.58, clears before 0.68)
-    const transitOp =
-      act === 5 && !reduced
-        ? smoothstep(DEPARTURE_PHASES.COLLIDING_GALAXIES[0] - 0.008, DEPARTURE_PHASES.COLLIDING_GALAXIES[0] + 0.022, dep) *
-          (1.0 - smoothstep(DEPARTURE_PHASES.COLLIDING_GALAXIES[1] - 0.045, DEPARTURE_PHASES.COLLIDING_GALAXIES[1] - 0.015, dep))
-        : 0.0
+    // 2. Old single spiral galaxy replaced by DepartureCollidingGalaxies (0.58 -> 0.68)
     if (transitGroupRef.current) {
-      transitGroupRef.current.visible = transitOp > 0.004
-    }
-    if (transitOp > 0.004) {
-      for (let i = 0; i < NEBULA_LAYERS.length; i++) {
-        const mat = nebulaMatRefs.current[i]
-        if (mat) {
-          mat.uniforms.uTime.value = t
-          mat.uniforms.uOpacity.value = transitOp
-        }
-      }
-      if (galaxyStarMatRef.current) {
-        galaxyStarMatRef.current.uniforms.uOpacity.value = transitOp
-        galaxyStarMatRef.current.uniforms.uPixelRatio.value = Math.min(state.gl.getPixelRatio(), 1.5)
-      }
-      if (galaxyCoreMatRef.current) {
-        galaxyCoreMatRef.current.uniforms.uOpacity.value = transitOp
-      }
-      if (galaxyCoreMeshRef.current) {
-        galaxyCoreMeshRef.current.quaternion.copy(state.camera.quaternion)
-      }
+      transitGroupRef.current.visible = false
     }
   })
 

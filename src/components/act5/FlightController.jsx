@@ -38,7 +38,7 @@ import { getPrefersReducedMotion } from '../../utils/reducedMotion'
 const BASE_FOV = 45
 const SLINGSHOT_BURN_FOV = 60
 const RELEASE_CHASE_FOV = 75
-const WORMHOLE_PEAK_FOV = 98
+const WORMHOLE_PEAK_FOV = 94
 const EXIT_SIDE_FOV = 54
 const REAR_CAM_FOV = 52
 const MAX_SCROLL = 2.0

@@ -25,6 +25,7 @@ import DepartureEdgeHaze from './components/act5/DepartureEdgeHaze'
 import DepartureBinarySystem from './components/act5/DepartureBinarySystem'
 import DepartureRingedSystem from './components/act5/DepartureRingedSystem'
 import DepartureNebulaPillars from './components/act5/DepartureNebulaPillars'
+import DepartureCollidingGalaxies from './components/act5/DepartureCollidingGalaxies'
 import DepartureUniverseEdge from './components/act5/DepartureUniverseEdge'
 import DepartureForegroundDust from './components/act5/DepartureForegroundDust'
 import DepartureGradeEffect from './components/act5/DepartureGradeEffect'
@@ -335,6 +336,7 @@ export default function App() {
             <DepartureBinarySystem />
             <DepartureRingedSystem />
             <DepartureNebulaPillars />
+            <DepartureCollidingGalaxies />
             <DepartureLandmarks />
             <DepartureWormhole />
             <DepartureForegroundDust />
