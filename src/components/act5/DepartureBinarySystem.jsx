@@ -529,7 +529,7 @@ export default function DepartureBinarySystem() {
     const act = usePortfolioStore.getState().act
     const dep = act === 5 ? departureProgressRef.current : 0
     const reduced = getPrefersReducedMotion()
-    const inWindow = act === 5 && !reduced && dep >= 0.20 && dep <= 0.33
+    const inWindow = act === 5 && !reduced && dep >= 0.20 && dep <= 0.312
     const t = state.clock.elapsedTime
 
     if (rootGroupRef.current) {
@@ -542,7 +542,7 @@ export default function DepartureBinarySystem() {
 
     const sysOp =
       smoothstep(DEPARTURE_PHASES.BINARY_STAR[0] - 0.006, DEPARTURE_PHASES.BINARY_STAR[0] + 0.022, dep) *
-      (1.0 - smoothstep(DEPARTURE_PHASES.BINARY_STAR[1] - 0.015, DEPARTURE_PHASES.BINARY_STAR[1] + 0.018, dep))
+      (1.0 - smoothstep(0.285, 0.308, dep))
 
     // Wash brilliant #9FD0FF blue-white key light across shuttle wings only during 0.21 -> 0.32
     if (keyLightRef.current) {

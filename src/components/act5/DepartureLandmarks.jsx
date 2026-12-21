@@ -1013,26 +1013,9 @@ export default function DepartureLandmarks() {
       asteroidMeshRef.current.visible = false
     }
 
-    // 1. Colossal Ringed Gas Giant (RINGED_PLANET: 0.31 -> 0.42)
-    const planetOp =
-      act === 5 && !reduced
-        ? smoothstep(DEPARTURE_PHASES.RINGED_PLANET[0] - 0.012, DEPARTURE_PHASES.RINGED_PLANET[0] + 0.018, dep) *
-          (1.0 - smoothstep(DEPARTURE_PHASES.RINGED_PLANET[1] - 0.008, DEPARTURE_PHASES.RINGED_PLANET[1] + 0.002, dep))
-        : 0.0
+    // 1. Old static Ringed Gas Giant replaced by DepartureRingedSystem (0.31 -> 0.42)
     if (planetGroupRef.current) {
-      planetGroupRef.current.visible = planetOp > 0.004
-    }
-    if (planetOp > 0.004) {
-      if (planetMatRef.current) {
-        planetMatRef.current.uniforms.uTime.value = t
-        planetMatRef.current.uniforms.uOpacity.value = planetOp
-      }
-      if (atmMatRef.current) {
-        atmMatRef.current.uniforms.uOpacity.value = planetOp
-      }
-      if (ringMatRef.current) {
-        ringMatRef.current.uniforms.uOpacity.value = planetOp
-      }
+      planetGroupRef.current.visible = false
     }
 
     // 1b. Supernova Remnant Filaments (NEBULA_PILLARS: 0.48 -> 0.58)
