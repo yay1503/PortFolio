@@ -1005,36 +1005,12 @@ export default function DepartureLandmarks() {
       }
     }
 
-    // 0b. Spinning Pulsar (BINARY_STAR window, strictly hidden outside 0.21 -> 0.31)
-    const pulsarWindow = act === 5 && !reduced && dep >= DEPARTURE_PHASES.BINARY_STAR[0] && dep <= DEPARTURE_PHASES.BINARY_STAR[1]
+    // Old lone pulsar & grey asteroids replaced by DepartureBinarySystem (keep subtle nebula wisps only)
     if (pulsarGroupRef.current) {
-      pulsarGroupRef.current.visible = pulsarWindow
+      pulsarGroupRef.current.visible = false
     }
-    if (pulsarWindow) {
-      const pulsarOp =
-        smoothstep(DEPARTURE_PHASES.BINARY_STAR[0] + 0.005, DEPARTURE_PHASES.BINARY_STAR[0] + 0.025, dep) *
-        (1.0 - smoothstep(DEPARTURE_PHASES.BINARY_STAR[1] - 0.025, DEPARTURE_PHASES.BINARY_STAR[1] - 0.004, dep))
-      // Precess slowly across the dark asteroid field with dramatic sweeping diagonal angle
-      const sweepYaw = t * 0.52 + (dep - 0.26) * 14.0
-      if (pulsarPrecessRef.current) {
-        pulsarPrecessRef.current.rotation.set(0.38 + Math.sin(t * 0.35) * 0.14, sweepYaw, -0.68)
-      }
-      const pulse = Math.pow(Math.max(0, Math.cos(sweepYaw * 2.0)), 6.0)
-      if (pulsarFlareMeshRef.current && pulsarFlareMatRef.current) {
-        pulsarFlareMeshRef.current.quaternion.copy(state.camera.quaternion)
-        pulsarFlareMatRef.current.uniforms.uTime.value = t
-        pulsarFlareMatRef.current.uniforms.uOpacity.value = pulsarOp
-        pulsarFlareMatRef.current.uniforms.uPulse.value = pulse
-      }
-      const syncJet = (mat) => {
-        if (!mat) return
-        mat.uniforms.uTime.value = t
-        mat.uniforms.uOpacity.value = pulsarOp
-      }
-      syncJet(pulsarJetOuterAMatRef.current)
-      syncJet(pulsarJetCoreAMatRef.current)
-      syncJet(pulsarJetOuterBMatRef.current)
-      syncJet(pulsarJetCoreBMatRef.current)
+    if (asteroidMeshRef.current) {
+      asteroidMeshRef.current.visible = false
     }
 
     // 1. Colossal Ringed Gas Giant (RINGED_PLANET: 0.31 -> 0.42)
