@@ -417,31 +417,38 @@ export default function DepartureSystem() {
       probeStateRef.current.triggerPuffMask |= 4
     }
 
-    // Slingshot (0.11 -> 0.21): 4 attitude puffs at 0.175, then ignition flash + full burn across 0.18 -> 0.21
-    if (prevDep < 0.175 && dep >= 0.175) {
+    // Slingshot (0.11 -> 0.21): attitude puffs right before ignition, then sharp Max Overthrust burn at 0.145
+    if (prevDep < 0.138 && dep >= 0.138) {
       probeStateRef.current.triggerPuffMask |= 15
     }
-    if (prevDep < 0.18 && dep >= 0.18) {
+    if (prevDep < 0.145 && dep >= 0.145) {
       probeStateRef.current.triggerIgnition = true
     }
 
     // BINARY_STAR cruise (0.21 -> 0.31): 2 post-burn attitude puffs
-    if (prevDep < 0.225 && dep >= 0.225) {
+    if (prevDep < 0.228 && dep >= 0.228) {
       probeStateRef.current.triggerPuffMask |= 2
     }
     if (prevDep < 0.265 && dep >= 0.265) {
       probeStateRef.current.triggerPuffMask |= 8
     }
 
+    // Mutable thrustIntensity profile:
+    // 0.05 -> 0.145: Coast (0.0)
+    // 0.145 -> 0.215: Maximum Overthrust Escape Burn (spikes rapidly to 1.60 fighting gravity)
+    // 0.215 -> 0.245: Breaking Free — smooth throttle down (1.60 -> 0.35 calm cruise)
     let liveThrottle = 0.0
-    if (dep >= 0.18 && dep < DEPARTURE_PHASE4_START) {
-      liveThrottle = smoothstep(0.18, 0.195, dep)
-    } else if (dep >= DEPARTURE_PHASE4_START && dep < 0.855) {
-      const releaseEase = smoothstep(DEPARTURE_PHASE4_START, 0.30, dep)
-      liveThrottle = THREE.MathUtils.lerp(1.0, 0.42, releaseEase)
+    if (dep >= 0.145 && dep < 0.215) {
+      const rampUp = smoothstep(0.145, 0.160, dep)
+      liveThrottle = THREE.MathUtils.lerp(0.0, 1.6, rampUp)
+    } else if (dep >= 0.215 && dep < 0.245) {
+      const releaseEase = smoothstep(0.215, 0.245, dep)
+      liveThrottle = THREE.MathUtils.lerp(1.6, 0.35, releaseEase)
+    } else if (dep >= 0.245 && dep < 0.855) {
+      liveThrottle = 0.35
     } else if (dep >= 0.855) {
       // Shrink ion plume down to a pinpoint & extinguish cleanly by 0.900
-      liveThrottle = 0.42 * (1.0 - smoothstep(0.855, 0.900, dep))
+      liveThrottle = 0.35 * (1.0 - smoothstep(0.855, 0.900, dep))
     }
     probeStateRef.current.throttle = lookBackActive ? 0.0 : liveThrottle
 

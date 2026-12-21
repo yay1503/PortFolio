@@ -51,6 +51,7 @@ import DepartureEndingOverlay from './components/ui/DepartureEndingOverlay'
 import DepartureHUD from './components/ui/DepartureHUD'
 import DepartureRearCamOverlay from './components/ui/DepartureRearCamOverlay'
 import { usePrefersReducedMotion } from './utils/reducedMotion'
+import { DEPARTURE_PHASES } from './utils/departureTimeline'
 import EducationOverlay from './components/ui/EducationOverlay'
 import ProjectPanel from './components/ui/ProjectPanel'
 import ProjectsOverlay from './components/ui/ProjectsOverlay'
@@ -138,26 +139,26 @@ function PostEffects() {
     const depEffectWeight = gradeWeight * silenceFade
 
     const releaseCa =
-      activeAct === 5 && dep >= 0.26
-        ? THREE.MathUtils.smoothstep(dep, 0.26, 0.45) * 0.0014 * (1 - THREE.MathUtils.smoothstep(dep, 0.785, 0.799))
+      activeAct === 5 && dep >= DEPARTURE_PHASES.BINARY_STAR[0]
+        ? THREE.MathUtils.smoothstep(dep, DEPARTURE_PHASES.BINARY_STAR[0], 0.36) * 0.0014 * (1 - THREE.MathUtils.smoothstep(dep, 0.785, 0.799))
         : 0
     // Subtle optical edge chromatic aberration inside the wormhole throat (rim dispersion lives in the sphere shader)
     const wormholeCa =
-      activeAct === 5 && dep >= 0.68 && dep <= 0.799
-        ? THREE.MathUtils.smoothstep(dep, 0.68, 0.735) *
+      activeAct === 5 && dep >= DEPARTURE_PHASES.WORMHOLE[0] && dep <= 0.799
+        ? THREE.MathUtils.smoothstep(dep, DEPARTURE_PHASES.WORMHOLE[0], 0.735) *
           (1 - THREE.MathUtils.smoothstep(dep, 0.785, 0.798)) *
           0.0008
         : 0
-    // Dynamic selective Bloom boost (+0.20) during Slingshot ignition & Wormhole exit flash
+    // Dynamic selective Bloom boost (+0.20) during Slingshot ignition (0.175 -> 0.22) & Wormhole exit flash (0.788 -> 0.802)
     const slingshotBloomBoost =
-      activeAct === 5 && !reducedMotion && dep >= 0.22 && dep <= 0.28
-        ? Math.sin(THREE.MathUtils.clamp((dep - 0.22) / 0.06, 0, 1) * Math.PI) * 0.20
+      activeAct === 5 && !reducedMotion && dep >= 0.175 && dep <= 0.22
+        ? Math.sin(THREE.MathUtils.clamp((dep - 0.175) / 0.045, 0, 1) * Math.PI) * 0.20
         : 0
     const exitBloomBoost =
-      activeAct === 5 && !reducedMotion && dep >= 0.782 && dep <= 0.802
-        ? Math.sin(THREE.MathUtils.clamp((dep - 0.782) / 0.02, 0, 1) * Math.PI) * 0.20
+      activeAct === 5 && !reducedMotion && dep >= 0.788 && dep <= 0.802
+        ? Math.sin(THREE.MathUtils.clamp((dep - 0.788) / 0.014, 0, 1) * Math.PI) * 0.20
         : 0
-    const isLookBack = activeAct === 5 && dep >= 0.50 && dep < 0.57
+    const isLookBack = activeAct === 5 && dep >= DEPARTURE_PHASES.REAR_CAM[0] && dep < DEPARTURE_PHASES.REAR_CAM[1]
 
     // Gate Bloom strictly: exact original Stops 0-5 defaults when dep <= 0.01,
     // smoothly blending to cinema threshold (0.90) & dynamic boost during Departure
@@ -216,8 +217,8 @@ function PostEffects() {
         } else if (isLookBack) {
           vignetteRef.current.offset = 0.46
           vignetteRef.current.darkness = 0.28
-        } else if (dep >= 0.26) {
-          const vigT = THREE.MathUtils.smoothstep(dep, 0.26, 0.45)
+        } else if (dep >= DEPARTURE_PHASES.BINARY_STAR[0]) {
+          const vigT = THREE.MathUtils.smoothstep(dep, DEPARTURE_PHASES.BINARY_STAR[0], 0.36)
           vignetteRef.current.offset = 0.45 - vigT * 0.06
           vignetteRef.current.darkness = (0.32 + vigT * 0.08) * depEffectWeight
         } else {

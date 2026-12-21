@@ -41,7 +41,8 @@ export default function DepartureEndingOverlay() {
     const sync = () => {
       const dep = isEligible ? departureProgressRef.current : 0
       const u = isEligible ? scrollProgressRef.current : 0
-      const shouldReveal = isEligible && u >= 0.99 && dep >= DEPARTURE_PHASES.ENDING[0] + 0.015
+      // Hold pure #000000 stillness 0.91 -> 0.935, reveal typewriter 0.935 -> 1.00
+      const shouldReveal = isEligible && u >= 0.99 && dep >= 0.935
       const shouldHide = !isEligible || u < 0.98 || dep < DEPARTURE_PHASES.ENDING[0]
 
       if (shouldReveal && !revealedRef.current) {
@@ -55,7 +56,7 @@ export default function DepartureEndingOverlay() {
         setLinksVisible(false)
       }
 
-      const nextPing = isEligible && u >= 0.99 && dep >= 0.96
+      const nextPing = isEligible && u >= 0.99 && dep >= 0.955
       if (nextPing !== pingRef.current) {
         pingRef.current = nextPing
         setPingActive(nextPing)

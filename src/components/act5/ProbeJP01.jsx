@@ -685,10 +685,12 @@ const plumeFragmentShader = /* glsl */ `
     float tailExp = uLayer < 0.5 ? 1.85 : (uLayer < 1.5 ? 1.48 : 2.05);
     float tailFade = pow(max(0.0, 1.0 - axial), tailExp);
 
-    float pulseWave = 0.80 + 0.20 * sin(uTime * 16.0 - axial * 8.0);
-    float diamondFreq = mix(20.0, 28.0, uThrottle);
-    float diamondWave = max(0.0, cos(axial * diamondFreq - uTime * 3.8));
-    float shockDiamonds = pow(diamondWave, 5.2) * (1.0 - smoothstep(0.12, 0.84, axial)) * pulseWave;
+    float pulseFreq = mix(16.0, 34.0, smoothstep(0.35, 1.6, uThrottle));
+    float pulseWave = 0.78 + 0.22 * sin(uTime * pulseFreq - axial * 10.0);
+    float diamondFreq = mix(18.0, 36.0, smoothstep(0.0, 1.6, uThrottle));
+    float diamondSpeed = mix(3.8, 12.5, smoothstep(0.35, 1.6, uThrottle));
+    float diamondWave = max(0.0, cos(axial * diamondFreq - uTime * diamondSpeed));
+    float shockDiamonds = pow(diamondWave, mix(5.2, 3.6, smoothstep(0.35, 1.6, uThrottle))) * (1.0 - smoothstep(0.10, 0.88, axial)) * pulseWave;
 
     float plumeWeight = smoothstep(0.01, 0.08, uThrottle + uIgnitionFlash);
 
@@ -1041,6 +1043,8 @@ export default function ProbeJP01({
 
     const nacelleInnerMat = new THREE.MeshStandardMaterial({
       color: '#030406',
+      emissive: '#FF9B54',
+      emissiveIntensity: 0.0,
       metalness: 0.38,
       roughness: 0.82,
       envMap: envTex,
@@ -1166,7 +1170,8 @@ export default function ProbeJP01({
     const clocks = animClockRef.current
     const timeScale = THREE.MathUtils.clamp(ctrl.timeScale ?? 1.0, 0.02, 4.0)
     const scaledDt = dt * timeScale
-    const throttle = THREE.MathUtils.clamp(ctrl.throttle ?? 0.3, 0, 1.5)
+    const throttle = THREE.MathUtils.clamp(ctrl.throttle ?? 0.3, 0, 1.65)
+    const overthrust = THREE.MathUtils.smoothstep(throttle, 0.65, 1.55)
 
     if (ctrl.triggerIgnition || (clocks.prevThrottle < 0.12 && throttle >= 0.65)) {
       ctrl.triggerIgnition = false
@@ -1192,11 +1197,21 @@ export default function ProbeJP01({
     if (beaconMatRef.current) beaconMatRef.current.emissiveIntensity = 0.03 + beaconOn * 1.15
     if (beaconLightRef.current) beaconLightRef.current.intensity = beaconOn * 0.14
 
-    // 2. Preserve externalScienceBoomRef compatibility (subtle vibration flex on ignition)
+    // 2. Preserve externalScienceBoomRef compatibility + high-frequency hull vibration during Max Overthrust
     const boomEl = externalScienceBoomRef?.current || internalBoomRef.current
     if (boomEl) {
       const tIgn = clocks.ignitionElapsed
-      boomEl.rotation.x = tIgn < 1.5 ? Math.sin(tIgn * 18.5) * Math.exp(-tIgn * 2.8) * 0.004 * (1 - tIgn / 1.5) : 0
+      const ignFlex = tIgn < 1.5 ? Math.sin(tIgn * 18.5) * Math.exp(-tIgn * 2.8) * 0.004 * (1 - tIgn / 1.5) : 0
+      const vibAmp = overthrust * 0.011
+      const vibX = vibAmp * (Math.sin(clocks.plumeElapsed * 62.0) * 0.6 + Math.cos(clocks.plumeElapsed * 97.0) * 0.4)
+      const vibY = vibAmp * (Math.cos(clocks.plumeElapsed * 71.0) * 0.6 + Math.sin(clocks.plumeElapsed * 113.0) * 0.4)
+      boomEl.rotation.x = ignFlex + vibX * 0.45
+      boomEl.position.set(vibX, vibY, 0)
+    }
+
+    // Subtle heated ember glow (#FF9B54) along inner engine nozzle lips during Max Overthrust
+    if (assets.nacelleInnerMat) {
+      assets.nacelleInnerMat.emissiveIntensity = overthrust * 2.35 + (clocks.ignitionElapsed < 0.25 ? (1 - clocks.ignitionElapsed / 0.25) * 1.4 : 0)
     }
 
     // 3. Integrated Dorsal Comms Dish tracking Black Hole via dishRef
@@ -1237,10 +1252,11 @@ export default function ProbeJP01({
     }
 
     // 5. Twin Synchronized Layered Ion Plumes + Soft Screen-Width-Capped Volumetric Wake
+    // Max Overthrust (throttle=1.6) stretches plumes ~1.9-2.0x longer and wider than calm cruise (0.35)
     const ignFlash = clocks.ignitionElapsed < 0.15 ? Math.sin((clocks.ignitionElapsed / 0.15) * Math.PI) : 0
-    const burnEase = Math.pow(Math.min(1.2, throttle), 1.35)
-    const plumeScaleZ = THREE.MathUtils.lerp(0.06, 1.85, burnEase) + ignFlash * 0.62
-    const plumeScaleR = THREE.MathUtils.lerp(0.55, 1.05, Math.min(1.2, throttle)) + ignFlash * 0.32
+    const cruiseNorm = THREE.MathUtils.clamp(throttle / 0.35, 0, 1)
+    const plumeScaleZ = THREE.MathUtils.lerp(0.06, 1.38, cruiseNorm) * (1.0 + overthrust * 0.98) + ignFlash * 0.72
+    const plumeScaleR = THREE.MathUtils.lerp(0.55, 0.96, cruiseNorm) * (1.0 + overthrust * 0.56) + ignFlash * 0.38
     const plumeActive = throttle > 0.01 || ignFlash > 0.01
     const wakeActive = throttle > 0.02 || ignFlash > 0.02
 
@@ -1290,24 +1306,25 @@ export default function ProbeJP01({
     }
 
     if (plumeLightRef.current) {
-      const shockPulse = 0.80 + 0.20 * Math.sin(clocks.plumeElapsed * 16.0)
-      const diamondPulse = Math.pow(Math.max(0, Math.cos(clocks.plumeElapsed * 3.8)), 5.0) * 0.65
-      plumeLightRef.current.intensity = throttle * (3.4 * shockPulse + diamondPulse * 1.6) + ignFlash * 5.2
+      const freq = 16.0 + overthrust * 18.0
+      const shockPulse = 0.78 + 0.22 * Math.sin(clocks.plumeElapsed * freq)
+      const diamondPulse = Math.pow(Math.max(0, Math.cos(clocks.plumeElapsed * (3.8 + overthrust * 8.5))), 4.0) * 0.85
+      plumeLightRef.current.intensity = throttle * (3.8 * shockPulse + diamondPulse * 1.9) * (1.0 + overthrust * 0.85) + ignFlash * 6.5
     }
 
     if (shockRingMeshRef.current && shockRingMatRef.current) {
-      const ringActive = clocks.ignitionElapsed < 0.22
+      const ringActive = clocks.ignitionElapsed < 0.18
       shockRingMeshRef.current.visible = ringActive
       if (ringActive) {
-        const p = clocks.ignitionElapsed / 0.22
+        const p = clocks.ignitionElapsed / 0.18
         shockRingMatRef.current.uniforms.uProgress.value = p
-        const s = THREE.MathUtils.lerp(0.24, 0.92, p)
+        const s = THREE.MathUtils.lerp(0.24, 1.08, p)
         shockRingMeshRef.current.scale.set(s, s, 1)
       }
     }
 
     if (streakMeshRef.current && streakMatRef.current) {
-      const streakInt = throttle * 0.54 + ignFlash * 1.05
+      const streakInt = throttle * 0.56 + overthrust * 0.65 + ignFlash * 1.25
       streakMeshRef.current.visible = streakInt > 0.015
       streakMatRef.current.uniforms.uIntensity.value = streakInt
       streakMeshRef.current.quaternion.copy(state.camera.quaternion)
@@ -1315,8 +1332,8 @@ export default function ProbeJP01({
         rootGroupRef.current.getWorldQuaternion(SCRATCH_QUAT).invert()
         streakMeshRef.current.quaternion.premultiply(SCRATCH_QUAT)
       }
-      const wScale = 0.78 + throttle * 0.45 + ignFlash * 0.85
-      streakMeshRef.current.scale.set(wScale, 1 + ignFlash * 0.45, 1)
+      const wScale = 0.78 + throttle * 0.52 + overthrust * 0.85 + ignFlash * 0.95
+      streakMeshRef.current.scale.set(wScale, 1 + overthrust * 0.35 + ignFlash * 0.50, 1)
     }
 
     if (recordGlintMeshRef.current && recordGlintMatRef.current) {

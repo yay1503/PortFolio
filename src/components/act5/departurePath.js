@@ -55,14 +55,16 @@ const TARGET_Y = new THREE.Vector3()
 const TARGET_QUAT = new THREE.Quaternion()
 
 // Paired control points & target departureProgress checkpoints along the 55s curve
+// Inclined 3D gravitational slingshot clears the Black Hole disc lip (z_front = -175.83, R_outer = 8.53)
+// by dipping below & in front of the near lip (0.11 -> 0.155) then whipping up & over the photon ring (0.175 -> 0.21)
 const CURVE_CHECKPOINTS = [
-  { dep: 0.05, pos: [73.2, 8.1, -182.2] },    // Entry from upper-right edge
-  { dep: 0.08, pos: [66.8, 7.35, -177.2] },   // cleanly inside frame
-  { dep: 0.11, pos: [63.2, 6.45, -177.8] },   // Slingshot start (entering right disc wing)
-  { dep: 0.135, pos: [61.6, 5.55, -177.5] },  // lower-right front disc outside shadow
-  { dep: 0.155, pos: [58.5, 5.35, -177.4] },  // closest approach (0.15 slingshot hero cleanly framed)
-  { dep: 0.175, pos: [55.1, 7.20, -177.8] },  // sweeping turn past Doppler bright left disc limb
-  { dep: 0.195, pos: [58.0, 10.15, -178.4] }, // clearing top rim above shadow + ignition burn
+  { dep: 0.05, pos: [73.6, 8.8, -179.8] },    // Entry from upper-right edge, clear of outer right disc wing
+  { dep: 0.08, pos: [68.4, 7.1, -174.8] },    // Coasting cleanly forward & down in front of right wing
+  { dep: 0.11, pos: [64.6, 5.45, -173.6] },   // Slingshot start: >2.2u in front of near plasma lip
+  { dep: 0.135, pos: [60.8, 4.35, -173.4] },  // Deep foreground dip cleanly above bottom bar & clear of disc
+  { dep: 0.155, pos: [56.8, 4.65, -173.2] },  // Lowest clear foreground pass as Max Overthrust ignites (0.145)
+  { dep: 0.175, pos: [55.8, 8.55, -173.8] },  // Whip steeply UP in front of bright left Doppler rim, plumes fully framed
+  { dep: 0.195, pos: [59.2, 11.65, -176.0] }, // Blazing over top photon ring (y_top~10.42) with clean margin
   { dep: 0.21, pos: [64.8, 12.2, -180.5] },   // BINARY_STAR start (0.21 -> 0.31)
   { dep: 0.25, pos: [86.0, 20.5, -176.5] },   // Chase view hero (0.25)
   { dep: 0.29, pos: [112.0, 30.0, -172.0] },  // Deep space cruise

@@ -82,16 +82,16 @@ function getSignalBarsState(dep, timeMs) {
   if (dep <= 0.848) {
     return { bars: 3, lost: false, flickerAlpha: [1, 1, 1] }
   }
-  if (dep >= 0.890) {
+  if (dep >= 0.884) {
     return { bars: 0, lost: true, flickerAlpha: [0.12, 0.12, 0.12] }
   }
 
   const pulse = Math.sin(timeMs * 0.026 + dep * 110) * 0.5 + 0.5
-  if (dep < 0.862) {
+  if (dep < 0.860) {
     const b3 = pulse > 0.42 ? 0.72 : 0.14
     return { bars: 2, lost: false, flickerAlpha: [1, 1, b3] }
   }
-  if (dep < 0.876) {
+  if (dep < 0.872) {
     const b2 = pulse > 0.52 ? 0.65 : 0.14
     return { bars: 1, lost: false, flickerAlpha: [1, b2, 0.14] }
   }
@@ -165,10 +165,12 @@ export default function DepartureHUD() {
         departureAudio.update(0, now * 0.001, reducedMotion)
       }
 
-      // Wake (0.02 -> 0.05): slide in 7vh bars; ENDING (0.895 -> 0.925): slide smoothly back out
+      // Wake (0.02 -> 0.05): slide in 7vh bars; ENDING (0.91 -> 0.935): slide smoothly back out
       const showCinematics = !reducedMotion
       const barIn = showCinematics && u >= 0.96 ? Math.max(0, Math.min(1, (p - 0.02) / 0.03)) : 0
-      const barOut = p >= 0.895 ? 1 - Math.max(0, Math.min(1, (p - 0.895) / 0.03)) : 1
+      const barOut = p >= DEPARTURE_PHASES.ENDING[0]
+        ? 1 - Math.max(0, Math.min(1, (p - DEPARTURE_PHASES.ENDING[0]) / 0.025))
+        : 1
       const barT = barIn * barOut
       const barEase = barT * barT * (3 - 2 * barT)
 
@@ -181,9 +183,9 @@ export default function DepartureHUD() {
         bottomBarRef.current.style.opacity = barEase > 0.005 ? '1' : '0'
       }
 
-      // Corner Telemetry HUD active across 0.02 -> 0.925 (clean silence across 0.91 -> 1.00)
+      // Corner Telemetry HUD active across 0.02 -> 0.922 (clean silence across 0.91 -> 1.00)
       const hudIn = showCinematics && isEligible && p > 0.02 ? Math.min(1, (p - 0.02) / 0.025) : 0
-      const hudOut = p >= 0.902 ? 1 - Math.min(1, (p - 0.902) / 0.023) : 1
+      const hudOut = p >= 0.905 ? 1 - Math.min(1, (p - 0.905) / 0.017) : 1
       const hudFade = hudIn * hudOut
 
       const topSafeOffsetPx = barEase * 12

@@ -351,7 +351,7 @@ export default function FlightController() {
 
     // Slingshot burn FOV (45 -> 60 across 0.18..0.21), Release/Planet (60 -> 72 across 0.21..0.42),
     // Rear Camera cut (52 deg across 0.42..0.48), Wormhole (72 -> 98 across 0.68..0.80)
-    const burnCamT = reducedMotion ? 0 : smoothstep(0.18, DEPARTURE_PHASE4_START, dep)
+    const burnCamT = reducedMotion ? 0 : smoothstep(0.155, DEPARTURE_PHASE4_START, dep)
     const releaseT = reducedMotion
       ? 0
       : THREE.MathUtils.clamp(
@@ -491,8 +491,8 @@ export default function FlightController() {
       PROBE_LOCAL_UP_SCRATCH.set(0, 1, 0).applyQuaternion(PROBE_QUAT_SCRATCH)
       PROBE_LOCAL_RIGHT_SCRATCH.set(1, 0, 0).applyQuaternion(PROBE_QUAT_SCRATCH)
       const bankSin = THREE.MathUtils.clamp(PROBE_LOCAL_UP_SCRATCH.x, -0.35, 0.35)
-      const burnBoost = smoothstep(0.18, 0.21, dep) * (1.0 - smoothstep(0.26, 0.36, dep))
-      const swingBack = burnBoost * 0.58 + Math.abs(bankSin) * 0.72
+      const burnBoost = smoothstep(0.145, 0.175, dep) * (1.0 - smoothstep(0.215, 0.255, dep))
+      const swingBack = burnBoost * 0.72 + Math.abs(bankSin) * 0.72
       const swingSide = -bankSin * 0.52
 
       TO_BH_SCRATCH.subVectors(STOP_BY_ID.contact.sectionPos, PROBE_POS_SCRATCH).normalize()
@@ -677,20 +677,22 @@ export default function FlightController() {
     CAM_POS_SCRATCH.addScaledVector(RIGHT_SCRATCH, parallaxXRef.current)
     CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, parallaxYRef.current)
 
-    // Subtle engine-ignition camera micro-shake (0.18 -> 0.21) & rising wormhole transit shake (0.68 -> 0.80)
+    // Maximum Overthrust Escape Burn camera shake (0.145 -> 0.245) & rising wormhole transit shake (0.68 -> 0.80)
     if (!reducedMotion && state.size.width >= 768) {
       const elapsed = state.clock.elapsedTime
       let shakeEnv = 0
-      if (dep < DEPARTURE_PHASE4_START && burnCamT > 0.002) {
-        shakeEnv = Math.sin(burnCamT * Math.PI * 0.85) * 0.015
+      if (dep >= 0.145 && dep <= 0.245) {
+        const up = smoothstep(0.145, 0.165, dep)
+        const down = 1.0 - smoothstep(0.212, 0.245, dep)
+        shakeEnv = up * down * 0.072
       } else if (dep >= DEPARTURE_PHASES.WORMHOLE[0] && dep <= DEPARTURE_PHASES.WORMHOLE[1]) {
         const whShakeIn = smoothstep(DEPARTURE_PHASES.WORMHOLE[0], 0.725, dep)
         const whShakeOut = 1.0 - smoothstep(0.772, DEPARTURE_PHASES.WORMHOLE[1], dep)
         shakeEnv = whShakeIn * whShakeOut * 0.068
       }
       if (shakeEnv > 0.0005) {
-        const sx = (Math.sin(elapsed * 43.7) * 0.65 + Math.cos(elapsed * 73.1) * 0.35) * shakeEnv
-        const sy = (Math.cos(elapsed * 51.3) * 0.65 + Math.sin(elapsed * 67.9) * 0.35) * shakeEnv
+        const sx = (Math.sin(elapsed * 47.3) * 0.62 + Math.cos(elapsed * 89.1) * 0.38) * shakeEnv
+        const sy = (Math.cos(elapsed * 59.7) * 0.62 + Math.sin(elapsed * 83.9) * 0.38) * shakeEnv
         CAM_POS_SCRATCH.addScaledVector(RIGHT_SCRATCH, sx)
         CAM_POS_SCRATCH.addScaledVector(UP_SCRATCH, sy)
       }

@@ -1,3 +1,5 @@
+import { DEPARTURE_PHASES } from './departureTimeline'
+
 function clamp01(x) {
   return x < 0 ? 0 : x > 1 ? 1 : x
 }
@@ -176,8 +178,8 @@ class DepartureAudioEngine {
     const now = this.ctx.currentTime
     const tc = 0.06
 
-    // Reduced-motion path or Ending silence (0.88 -> 1.00): complete silence
-    if (reducedMotion || dep <= 0.09 || dep >= 0.88) {
+    // Reduced-motion path or Ending silence (0.91 -> 1.00): complete silence
+    if (reducedMotion || dep <= 0.015 || dep >= DEPARTURE_PHASES.ENDING[0]) {
       this.subGain.gain.setTargetAtTime(0, now, 0.04)
       this.toneGain.gain.setTargetAtTime(0, now, 0.04)
       this.noiseGain.gain.setTargetAtTime(0, now, 0.04)
@@ -186,47 +188,67 @@ class DepartureAudioEngine {
       return
     }
 
-    // 1. Sub-hum: Wake (0.09->0.15) steady -> swells in Slingshot roar (0.23->0.39) -> drops in Thinning (0.59->0.73)
-    const wakeIn = smoothstep(0.09, 0.14, dep)
-    const slingshotRoar = smoothstep(0.28, 0.36, dep) * (1 - smoothstep(0.39, 0.49, dep))
-    const thinningDrop = 1 - smoothstep(0.59, 0.72, dep)
-    const subLvl = wakeIn * (0.14 + slingshotRoar * 0.28) * thinningDrop
-    const subFreq = 46 + slingshotRoar * 18 + smoothstep(0.39, 0.52, dep) * 8
+    // 1. Sub-hum: Wake (0.015 -> 0.05) -> swells in Slingshot (0.11 -> 0.21) -> breathes softly under cosmic wonders -> fades before Ending
+    const wakeIn = smoothstep(0.015, DEPARTURE_PHASES.REST_WAKE[1], dep)
+    const slingshotRoar =
+      smoothstep(DEPARTURE_PHASES.SLINGSHOT[0], 0.175, dep) *
+      (1 - smoothstep(DEPARTURE_PHASES.SLINGSHOT[1], 0.28, dep))
+    const harmonicBinary =
+      smoothstep(DEPARTURE_PHASES.BINARY_STAR[0], 0.24, dep) *
+      (1 - smoothstep(0.285, DEPARTURE_PHASES.BINARY_STAR[1], dep))
+    const harmonicNebula =
+      smoothstep(DEPARTURE_PHASES.NEBULA_PILLARS[0], 0.515, dep) *
+      (1 - smoothstep(0.555, DEPARTURE_PHASES.NEBULA_PILLARS[1], dep))
+    const harmonicGalaxies =
+      smoothstep(DEPARTURE_PHASES.COLLIDING_GALAXIES[0], 0.615, dep) *
+      (1 - smoothstep(0.655, DEPARTURE_PHASES.COLLIDING_GALAXIES[1], dep))
+    const wonderResonance = Math.max(harmonicBinary, harmonicNebula, harmonicGalaxies)
+    const endFade = 1 - smoothstep(DEPARTURE_PHASES.UNIVERSE_EDGE[0] + 0.04, DEPARTURE_PHASES.ENDING[0] - 0.004, dep)
+
+    const subLvl = wakeIn * (0.11 + slingshotRoar * 0.26 + wonderResonance * 0.10) * endFade
+    const subFreq = 46 + slingshotRoar * 18 + wonderResonance * 9 + smoothstep(DEPARTURE_PHASES.WORMHOLE[0], DEPARTURE_PHASES.WORMHOLE[1], dep) * 10
     this.subOsc.frequency.setTargetAtTime(subFreq, now, tc)
     this.subGain.gain.setTargetAtTime(subLvl, now, tc)
 
-    // 2. Entry tension tone (0.15->0.23) -> Release velocity rise (0.39->0.52) -> Thinning filter close (0.59->0.73)
-    const entryRise = smoothstep(0.15, 0.23, dep)
-    const releaseClimb = smoothstep(0.39, 0.52, dep)
-    const thinClose = 1 - smoothstep(0.59, 0.73, dep)
-    const toneFreq = 68 + entryRise * 42 + releaseClimb * 96
-    const toneCutoff = (180 + entryRise * 240 + slingshotRoar * 360 + releaseClimb * 540) * (0.25 + 0.75 * thinClose)
-    const toneLvl = entryRise * (0.08 + releaseClimb * 0.09) * thinClose
+    // 2. Entry tension (0.05 -> 0.11) -> cosmic harmonic pad -> Wormhole rising refractive tension (0.68 -> 0.80)
+    const entryRise = smoothstep(DEPARTURE_PHASES.ENTRY[0], DEPARTURE_PHASES.ENTRY[1], dep)
+    const wormholeTension =
+      smoothstep(DEPARTURE_PHASES.WORMHOLE[0], 0.785, dep) *
+      (1 - smoothstep(0.792, DEPARTURE_PHASES.UNIVERSE_EDGE[0] + 0.015, dep))
+    const rearCamCalm =
+      1 - 0.45 * smoothstep(DEPARTURE_PHASES.REAR_CAM[0] - 0.005, DEPARTURE_PHASES.REAR_CAM[0] + 0.01, dep) *
+      (1 - smoothstep(DEPARTURE_PHASES.REAR_CAM[1] - 0.01, DEPARTURE_PHASES.REAR_CAM[1] + 0.005, dep))
+
+    const toneFreq = 68 + entryRise * 32 + wonderResonance * 24 + wormholeTension * 148
+    const toneCutoff = (170 + entryRise * 200 + slingshotRoar * 360 + wonderResonance * 140 + wormholeTension * 680) * endFade
+    const toneLvl = entryRise * (0.055 + wonderResonance * 0.045 + wormholeTension * 0.11) * rearCamCalm * endFade
     this.toneOsc.frequency.setTargetAtTime(toneFreq, now, tc)
     this.toneFilter.frequency.setTargetAtTime(Math.max(80, toneCutoff), now, tc)
     this.toneGain.gain.setTargetAtTime(toneLvl, now, tc)
 
-    // 3. Gravitational whoosh (0.23->0.345) -> ignition roar (0.345->0.39) -> drops away by 0.73
-    const whooshIn = smoothstep(0.22, 0.32, dep)
-    const ignitionPeak = smoothstep(0.345, 0.375, dep) * (1 - smoothstep(0.39, 0.47, dep))
-    const noiseCut = (110 + whooshIn * 180 + ignitionPeak * 580 + releaseClimb * 260) * (0.15 + 0.85 * thinClose)
-    const noiseLvl = whooshIn * (0.09 + ignitionPeak * 0.32 + releaseClimb * 0.07) * thinClose
+    // 3. Gravitational whoosh (0.11 -> 0.175) -> ignition roar (0.175 -> 0.21) -> Wormhole rush (0.68 -> 0.80) -> fades out at edge
+    const whooshIn = smoothstep(DEPARTURE_PHASES.SLINGSHOT[0] - 0.01, 0.165, dep)
+    const ignitionPeak =
+      smoothstep(0.175, 0.195, dep) *
+      (1 - smoothstep(DEPARTURE_PHASES.SLINGSHOT[1], 0.27, dep))
+    const noiseCut = (105 + whooshIn * 165 + ignitionPeak * 580 + wormholeTension * 460) * endFade
+    const noiseLvl = whooshIn * (0.065 + ignitionPeak * 0.30 + wormholeTension * 0.14) * rearCamCalm * endFade
     this.noiseFilter.frequency.setTargetAtTime(Math.max(70, noiseCut), now, tc)
     this.noiseGain.gain.setTargetAtTime(noiseLvl, now, tc)
 
-    // 4. Edge & Haze (0.73 -> 0.80): faint high ethereal drone
-    const edgeIn = smoothstep(0.73, 0.765, dep)
-    const edgeOut = 1 - smoothstep(0.77, 0.805, dep)
-    const ethLvl = edgeIn * edgeOut * 0.085
-    this.etherealOscA.frequency.setTargetAtTime(428 + edgeIn * 10, now, tc)
-    this.etherealOscB.frequency.setTargetAtTime(642 + edgeIn * 15, now, tc)
+    // 4. Observable Universe Edge (0.80 -> 0.91): soft ethereal fifth swell fading smoothly into total silence
+    const edgeIn = smoothstep(DEPARTURE_PHASES.UNIVERSE_EDGE[0] - 0.005, 0.835, dep)
+    const edgeOut = 1 - smoothstep(0.855, DEPARTURE_PHASES.ENDING[0] - 0.004, dep)
+    const ethLvl = edgeIn * edgeOut * 0.092
+    this.etherealOscA.frequency.setTargetAtTime(432 + edgeIn * 10 - (1 - edgeOut) * 6, now, tc)
+    this.etherealOscB.frequency.setTargetAtTime(648 + edgeIn * 15 - (1 - edgeOut) * 9, now, tc)
     this.etherealGain.gain.setTargetAtTime(ethLvl, now, tc)
 
-    // 5. Last Light (0.80 -> 0.88): one soft, final fading tone
-    const llIn = smoothstep(0.795, 0.82, dep)
-    const llOut = 1 - smoothstep(0.84, 0.88, dep)
-    const llLvl = llIn * llOut * 0.11
-    const llFreq = 264 - smoothstep(0.80, 0.88, dep) * 48
+    // 5. Last Light (0.845 -> 0.908): one delicate final fading sine tail before silence
+    const llIn = smoothstep(0.845, 0.862, dep)
+    const llOut = 1 - smoothstep(0.875, DEPARTURE_PHASES.ENDING[0] - 0.002, dep)
+    const llLvl = llIn * llOut * 0.088
+    const llFreq = 264 - smoothstep(0.845, DEPARTURE_PHASES.ENDING[0], dep) * 52
     this.lastLightOsc.frequency.setTargetAtTime(llFreq, now, tc)
     this.lastLightGain.gain.setTargetAtTime(llLvl, now, tc)
   }
