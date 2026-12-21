@@ -184,10 +184,20 @@ export function sampleDepartureProbePose(curve, lut, dep, elapsedSec, outPos, ou
     smoothstep(DEPARTURE_PHASE4_START, 0.24, dep) * (1 - smoothstep(0.415, 0.422, dep)) +
     smoothstep(DEPARTURE_PHASE5_END - 0.002, DEPARTURE_PHASE5_END + 0.01, dep)
   const continuous6DegRoll = elapsedSec * THREE.MathUtils.degToRad(5.5) * phase4RollWeight
+  // Subtle ±10° canyon-threading bank as ProbeJP01 weaves through the glowing NEBULA_PILLARS (0.48 -> 0.58)
+  const canyonEnv =
+    smoothstep(DEPARTURE_PHASES.NEBULA_PILLARS[0], DEPARTURE_PHASES.NEBULA_PILLARS[0] + 0.02, dep) *
+    (1 - smoothstep(DEPARTURE_PHASES.NEBULA_PILLARS[1] - 0.02, DEPARTURE_PHASES.NEBULA_PILLARS[1], dep))
+  const canyonWeave =
+    canyonEnv *
+    THREE.MathUtils.degToRad(10) *
+    Math.sin(((dep - DEPARTURE_PHASES.NEBULA_PILLARS[0]) / 0.10) * Math.PI * 2.0)
+
   const coastBank =
     0.24 * smoothstep(DEPARTURE_ENTRY_START, 0.22, dep) +
     0.38 * slowPassPeak -
     0.16 * smoothstep(0.28, DEPARTURE_PHASE4_START, dep) +
+    canyonWeave +
     continuous6DegRoll
 
   ROLL_QUAT.setFromAxisAngle(ROLL_AXIS_Z, coastBank)

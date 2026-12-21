@@ -1018,29 +1018,16 @@ export default function DepartureLandmarks() {
       planetGroupRef.current.visible = false
     }
 
-    // 1b. Supernova Remnant Filaments (NEBULA_PILLARS: 0.48 -> 0.58)
-    const filamentWindow = act === 5 && !reduced && dep >= DEPARTURE_PHASES.NEBULA_PILLARS[0] - 0.005 && dep <= DEPARTURE_PHASES.NEBULA_PILLARS[1] + 0.02
+    // 1b. Old supernova filaments replaced by sculpted DepartureNebulaPillars (0.48 -> 0.58)
     if (filamentGroupRef.current) {
-      filamentGroupRef.current.visible = filamentWindow
-    }
-    if (filamentWindow) {
-      const filOp =
-        smoothstep(DEPARTURE_PHASES.NEBULA_PILLARS[0] - 0.004, DEPARTURE_PHASES.NEBULA_PILLARS[0] + 0.022, dep) *
-        (1.0 - smoothstep(DEPARTURE_PHASES.NEBULA_PILLARS[1] - 0.015, DEPARTURE_PHASES.NEBULA_PILLARS[1] + 0.015, dep))
-      for (let i = 0; i < SUPERNOVA_FILAMENTS.length; i++) {
-        const mat = filamentMatRefs.current[i]
-        if (mat) {
-          mat.uniforms.uTime.value = t
-          mat.uniforms.uOpacity.value = filOp
-        }
-      }
+      filamentGroupRef.current.visible = false
     }
 
-    // 2. Volumetric FBM Nebula + Deep 3D Spiral Galaxy (clears completely before WORMHOLE at 0.68)
+    // 2. Volumetric FBM Nebula + Deep 3D Spiral Galaxy (enters smoothly after NEBULA_PILLARS at 0.58, clears before 0.68)
     const transitOp =
       act === 5 && !reduced
-        ? smoothstep(DEPARTURE_PHASE5_END - 0.004, DEPARTURE_PHASES.NEBULA_PILLARS[0] + 0.035, dep) *
-          (1.0 - smoothstep(DEPARTURE_PHASES.COLLIDING_GALAXIES[1] - 0.055, DEPARTURE_PHASES.COLLIDING_GALAXIES[1] - 0.022, dep))
+        ? smoothstep(DEPARTURE_PHASES.COLLIDING_GALAXIES[0] - 0.008, DEPARTURE_PHASES.COLLIDING_GALAXIES[0] + 0.022, dep) *
+          (1.0 - smoothstep(DEPARTURE_PHASES.COLLIDING_GALAXIES[1] - 0.045, DEPARTURE_PHASES.COLLIDING_GALAXIES[1] - 0.015, dep))
         : 0.0
     if (transitGroupRef.current) {
       transitGroupRef.current.visible = transitOp > 0.004
