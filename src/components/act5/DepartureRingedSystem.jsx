@@ -442,6 +442,39 @@ const moonFragmentShader = /* glsl */ `
   }
 `
 
+const rearStarFlareVertexShader = /* glsl */ `
+  varying vec2 vUv;
+  void main() {
+    vUv = uv;
+    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+  }
+`
+
+// Distant brilliant Blue-White Supergiant star-point with delicate 4-point cross flare for REAR CAM
+const rearStarFlareFragmentShader = /* glsl */ `
+  uniform float uOpacity;
+  varying vec2 vUv;
+
+  void main() {
+    if (uOpacity <= 0.004) discard;
+    vec2 p = (vUv - 0.5) * 2.0;
+    float r = length(p);
+    if (r >= 1.0) discard;
+
+    float core = exp(-r * r * 110.0);
+    float halo = exp(-r * r * 14.0) * 0.42;
+    float spikeX = exp(-abs(p.y) * 52.0) * exp(-p.x * p.x * 6.5);
+    float spikeY = exp(-abs(p.x) * 52.0) * exp(-p.y * p.y * 6.5);
+    float spikes = (spikeX + spikeY) * 0.72;
+
+    vec3 colWhite = vec3(1.0, 1.0, 1.0);
+    vec3 colCyan  = vec3(0.45, 0.80, 1.0);
+    vec3 col = mix(colCyan, colWhite, clamp(core * 1.4 + spikes * 0.45, 0.0, 1.0));
+    float alpha = clamp((core * 1.15 + halo + spikes) * uOpacity, 0.0, 1.0);
+    gl_FragColor = vec4(col * 1.65, alpha);
+  }
+`
+
 export default function DepartureRingedSystem() {
   const rootGroupRef = useRef(null)
   const planetGroupRef = useRef(null)
@@ -452,6 +485,8 @@ export default function DepartureRingedSystem() {
   const bounceLightRef = useRef(null)
   const moonGroupRef = useRef(null)
   const moonMatRef = useRef(null)
+  const rearStarRef = useRef(null)
+  const rearStarMatRef = useRef(null)
 
   const planetUniforms = useMemo(
     () => ({ uTime: { value: 0 }, uOpacity: { value: 0 }, uSunDir: { value: SUN_DIR_WORLD.clone() } }),
@@ -476,6 +511,7 @@ export default function DepartureRingedSystem() {
     () => ({ uOpacity: { value: 0 }, uSunDir: { value: SUN_DIR_WORLD.clone() } }),
     [],
   )
+  const rearStarUniforms = useMemo(() => ({ uOpacity: { value: 0 } }), [])
 
   // Deterministic micro-glitter dust particles lying strictly inside the ring plane
   const { dustGeo, dustUniforms } = useMemo(() => {
@@ -530,7 +566,7 @@ export default function DepartureRingedSystem() {
   }, [])
 
   useEffect(() => {
-    const mats = [planetMatRef.current, atmMatRef.current, ringMatRef.current, dustMatRef.current, moonMatRef.current]
+    const mats = [planetMatRef.current, atmMatRef.current, ringMatRef.current, dustMatRef.current, moonMatRef.current, rearStarMatRef.current]
     return () => {
       dustGeo.dispose()
       mats.forEach((m) => m?.dispose())
@@ -541,7 +577,9 @@ export default function DepartureRingedSystem() {
     const act = usePortfolioStore.getState().act
     const dep = act === 5 ? departureProgressRef.current : 0
     const reduced = getPrefersReducedMotion()
-    const inWindow = act === 5 && !reduced && dep >= 0.30 && dep <= 0.43
+    // Stay mounted across both RINGED_PLANET (0.30->0.42) and REAR_CAM (0.42->0.48) for receding landmark continuity
+    const inWindow = act === 5 && !reduced && dep >= 0.30 && dep <= 0.486
+    const isRearCam = dep >= DEPARTURE_PHASES.REAR_CAM[0] && dep < DEPARTURE_PHASES.REAR_CAM[1]
     const t = state.clock.elapsedTime
 
     if (rootGroupRef.current) {
@@ -552,12 +590,81 @@ export default function DepartureRingedSystem() {
       return
     }
 
-    // Smooth camera basis so long-range approach (0.31 -> 0.35), colossal flyby (0.38), and REAR_CAM hand-off (0.42) are exact
+    // Smooth camera basis
     SCRATCH_FWD.set(0, 0, -1).applyQuaternion(state.camera.quaternion).normalize()
     SCRATCH_RIGHT.set(1, 0, 0).applyQuaternion(state.camera.quaternion).normalize()
     SCRATCH_UP.set(0, 1, 0).applyQuaternion(state.camera.quaternion).normalize()
     const aspect = state.size.width / Math.max(1, state.size.height)
     const tanHalf = Math.tan(THREE.MathUtils.degToRad(state.camera.fov) * 0.5)
+
+    // In REAR_CAM (0.42->0.48), render receding 3D line of sight:
+    // Ringed Gas Giant crescent (~14% screen height, mid-right) + distant Blue Supergiant star-point (closer to HOME)
+    if (isRearCam) {
+      const rearT = THREE.MathUtils.clamp(
+        (dep - DEPARTURE_PHASES.REAR_CAM[0]) / (DEPARTURE_PHASES.REAR_CAM[1] - DEPARTURE_PHASES.REAR_CAM[0]),
+        0,
+        1,
+      )
+      // Dramatic side-backlit crescent sun vector
+      SCRATCH_SUN_VIEW.copy(SCRATCH_RIGHT).multiplyScalar(-0.78)
+        .addScaledVector(SCRATCH_UP, 0.30)
+        .addScaledVector(SCRATCH_FWD, 0.54)
+        .normalize()
+
+      const pDist = THREE.MathUtils.lerp(76.0, 96.0, rearT)
+      const pHalfH = pDist * tanHalf
+      const pHalfW = pHalfH * aspect
+      const rearPlanetScale = (pHalfH * THREE.MathUtils.lerp(0.16, 0.125, rearT)) / PLANET_BASE_R
+
+      if (planetGroupRef.current) {
+        planetGroupRef.current.visible = true
+        planetGroupRef.current.position
+          .copy(state.camera.position)
+          .addScaledVector(SCRATCH_FWD, pDist)
+          .addScaledVector(SCRATCH_RIGHT, pHalfW * THREE.MathUtils.lerp(0.46, 0.54, rearT))
+          .addScaledVector(SCRATCH_UP, pHalfH * THREE.MathUtils.lerp(0.16, 0.12, rearT))
+        planetGroupRef.current.scale.setScalar(rearPlanetScale)
+        planetGroupRef.current.quaternion.copy(state.camera.quaternion).multiply(GAS_GIANT_QUAT)
+        SCRATCH_PLANET_WORLD.copy(planetGroupRef.current.position)
+      }
+      if (planetMatRef.current) {
+        planetMatRef.current.uniforms.uTime.value = t
+        planetMatRef.current.uniforms.uOpacity.value = 0.96
+        planetMatRef.current.uniforms.uSunDir.value.copy(SCRATCH_SUN_VIEW)
+      }
+      if (atmMatRef.current) {
+        atmMatRef.current.uniforms.uOpacity.value = 0.96
+        atmMatRef.current.uniforms.uSunDir.value.copy(SCRATCH_SUN_VIEW)
+      }
+      if (ringMatRef.current) {
+        ringMatRef.current.uniforms.uOpacity.value = 0.92
+        ringMatRef.current.uniforms.uPlanetR.value = PLANET_BASE_R * rearPlanetScale
+        ringMatRef.current.uniforms.uPlanetCenter.value.copy(SCRATCH_PLANET_WORLD)
+        ringMatRef.current.uniforms.uSunDir.value.copy(SCRATCH_SUN_VIEW)
+      }
+      if (dustMatRef.current) dustMatRef.current.uniforms.uOpacity.value = 0
+      if (bounceLightRef.current) bounceLightRef.current.intensity = 0
+      if (moonGroupRef.current) moonGroupRef.current.visible = false
+
+      if (rearStarRef.current && rearStarMatRef.current) {
+        const sDist = 112.0
+        const sHalfH = sDist * tanHalf
+        const sHalfW = sHalfH * aspect
+        rearStarRef.current.visible = true
+        rearStarRef.current.position
+          .copy(state.camera.position)
+          .addScaledVector(SCRATCH_FWD, sDist)
+          .addScaledVector(SCRATCH_RIGHT, sHalfW * 0.21)
+          .addScaledVector(SCRATCH_UP, sHalfH * 0.08)
+        rearStarRef.current.quaternion.copy(state.camera.quaternion)
+        const sSize = sHalfH * 0.14
+        rearStarRef.current.scale.set(sSize, sSize, 1)
+        rearStarMatRef.current.uniforms.uOpacity.value = 0.95
+      }
+      return
+    }
+
+    if (rearStarRef.current) rearStarRef.current.visible = false
 
     // Single physical upper-left side grazing sun vector: lights ~40% of gas giant zonal bands
     // AND carves dramatic half-lit craters + ~70% moody shadow on the foreground icy moon
@@ -734,6 +841,21 @@ export default function DepartureRingedSystem() {
           uniforms={moonUniforms}
           transparent
           depthWrite
+          toneMapped={false}
+        />
+      </mesh>
+
+      {/* 3. Distant Blue-White Supergiant star-point with cross flare (visible only in REAR CAM) */}
+      <mesh ref={rearStarRef} renderOrder={2} visible={false}>
+        <planeGeometry args={[1, 1]} />
+        <shaderMaterial
+          ref={rearStarMatRef}
+          vertexShader={rearStarFlareVertexShader}
+          fragmentShader={rearStarFlareFragmentShader}
+          uniforms={rearStarUniforms}
+          transparent
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
           toneMapped={false}
         />
       </mesh>
