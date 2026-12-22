@@ -612,6 +612,12 @@ function buildEdgePulseGeometry(nodes, edges, clusterSeed) {
 }
 
 export default function SkillsConstellations() {
+  // Old 3-constellation wireframe clusters disabled for the upcoming Celestial Telemetry Orrery overlay.
+  // Camera positioning, scroll navigation, and starfield remain intact.
+  return null
+}
+
+function LegacySkillsConstellationsDisabled() {
   const gl = useThree((state) => state.gl)
   const focusedConstellation = usePortfolioStore(
     (state) => state.focusedConstellation,

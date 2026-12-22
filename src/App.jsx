@@ -55,7 +55,8 @@ import { DEPARTURE_PHASES } from './utils/departureTimeline'
 import EducationOverlay from './components/ui/EducationOverlay'
 import ProjectPanel from './components/ui/ProjectPanel'
 import ProjectsOverlay from './components/ui/ProjectsOverlay'
-import SkillsOverlay from './components/ui/SkillsOverlay'
+import SkillsOrrery from './components/SkillsOrrery'
+import SkillsOrrery3D from './components/SkillsOrrery3D'
 import TopNav from './components/ui/TopNav'
 import {
   departureProgressRef,
@@ -64,6 +65,7 @@ import {
   supernovaTimelineRef,
   usePortfolioStore,
 } from './store/usePortfolioStore'
+import { useOrreryStore } from './store/useOrreryStore'
 
 const BG_SPACE_COLOR = new THREE.Color('#02030a')
 const BG_PURE_BLACK = new THREE.Color('#000000')
@@ -308,6 +310,9 @@ export default function App() {
           if (state.focusedConstellation !== null) {
             state.setFocusedConstellation(null)
           }
+          if (useOrreryStore.getState().locked !== null) {
+            useOrreryStore.getState().unlock()
+          }
           if (state.focusedActivityMonth !== null) {
             state.setFocusedActivityMonth(null)
           }
@@ -333,6 +338,7 @@ export default function App() {
           <>
             <FlightController />
             <SkillsConstellations />
+            <SkillsOrrery3D />
             <ProjectWorlds />
             <OrbitOfWork />
             <DistantRepoGalaxy />
@@ -362,7 +368,7 @@ export default function App() {
       {act === 5 && (
         <>
           <AboutOverlay />
-          <SkillsOverlay />
+          <SkillsOrrery />
           <ProjectsOverlay />
           <ActivityOverlay />
           <EducationOverlay />
