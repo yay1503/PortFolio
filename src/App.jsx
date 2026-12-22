@@ -40,7 +40,7 @@ import LocalSpaceField from './components/act5/LocalSpaceField'
 import OrbitOfWork from './components/act5/OrbitOfWork'
 import ProjectWorlds from './components/act5/ProjectWorlds'
 import SkillsConstellations from './components/act5/SkillsConstellations'
-import StellarNursery from './components/act5/StellarNursery'
+import EducationAstrolabe3D from './components/EducationAstrolabe3D'
 import StardustSystem from './components/shared/StardustSystem'
 import Act1Overlay from './components/ui/Act1Overlay'
 import Act3Overlay from './components/ui/Act3Overlay'
@@ -342,7 +342,7 @@ export default function App() {
             <ProjectWorlds />
             <OrbitOfWork />
             <DistantRepoGalaxy />
-            <StellarNursery />
+            <EducationAstrolabe3D />
             <BlackHoleForeshadow />
             <BlackHole />
             <DepartureEdgeHaze />
