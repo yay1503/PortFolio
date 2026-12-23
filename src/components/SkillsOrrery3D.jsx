@@ -664,8 +664,18 @@ export default function SkillsOrrery3D() {
   const beamWeightRef = useRef([])
   const clusterAngleRef = useRef({})
   const clusterSpeedRef = useRef({})
-  const clusterQuatRef = useRef({})
-  const clusterCenterViewRef = useRef({})
+  const clusterQuatRef = useRef(null)
+  const clusterCenterViewRef = useRef(null)
+  if (clusterQuatRef.current === null) {
+    clusterQuatRef.current = Object.fromEntries(
+      CLUSTERS.map((cl) => [cl.id, new THREE.Quaternion()]),
+    )
+  }
+  if (clusterCenterViewRef.current === null) {
+    clusterCenterViewRef.current = Object.fromEntries(
+      CLUSTERS.map((cl) => [cl.id, new THREE.Vector3()]),
+    )
+  }
   const parallaxRef = useRef({ x: 0, y: 0, rx: 0, ry: 0 })
   const globalFadeRef = useRef(0)
 
@@ -978,11 +988,7 @@ export default function SkillsOrrery3D() {
       const angle = (clusterAngleRef.current[cl.id] ?? 0) + curSpeed * dt
       clusterAngleRef.current[cl.id] = angle
 
-      let q = clusterQuatRef.current[cl.id]
-      if (!q) {
-        q = new THREE.Quaternion()
-        clusterQuatRef.current[cl.id] = q
-      }
+      const q = clusterQuatRef.current[cl.id]
       TMP_QUAT.setFromAxisAngle(cl.rotAxis, angle)
       q.copy(TMP_QUAT).multiply(cl.initQuat)
       grp.quaternion.copy(q)
@@ -992,11 +998,7 @@ export default function SkillsOrrery3D() {
       grp.position.set(cl.anchor.x, cl.anchor.y + dy, cl.anchor.z)
 
       // Compute cluster center in camera view-space for GLSL wireframe/ring depth attenuation
-      let cView = clusterCenterViewRef.current[cl.id]
-      if (!cView) {
-        cView = new THREE.Vector3()
-        clusterCenterViewRef.current[cl.id] = cView
-      }
+      const cView = clusterCenterViewRef.current[cl.id]
       grp.getWorldPosition(cView)
       cView.applyMatrix4(cameraMat)
 

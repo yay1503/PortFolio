@@ -244,6 +244,28 @@ const GLSL_NOISE = /* glsl */ `
     );
   }
 
+  float fbm2(vec3 p) {
+    float v = 0.0;
+    float a = 0.52;
+    for (int i = 0; i < 2; i++) {
+      v += a * noise3(p);
+      p = p * 2.12 + vec3(7.1, 13.3, 5.7);
+      a *= 0.5;
+    }
+    return v;
+  }
+
+  float fbm3(vec3 p) {
+    float v = 0.0;
+    float a = 0.5;
+    for (int i = 0; i < 3; i++) {
+      v += a * noise3(p);
+      p = p * 2.08 + vec3(7.1, 13.3, 5.7);
+      a *= 0.5;
+    }
+    return v;
+  }
+
   float fbm4(vec3 p) {
     float v = 0.0;
     float a = 0.5;
@@ -255,21 +277,23 @@ const GLSL_NOISE = /* glsl */ `
     return v;
   }
 
-  float fbm5(vec3 p) {
+  float ridgedFbm2(vec3 p) {
     float v = 0.0;
-    float a = 0.5;
-    for (int i = 0; i < 5; i++) {
-      v += a * noise3(p);
-      p = p * 2.07 + vec3(7.1, 13.3, 5.7);
+    float a = 0.56;
+    for (int i = 0; i < 2; i++) {
+      float n = noise3(p);
+      n = 1.0 - abs(n * 2.0 - 1.0);
+      v += a * n * n;
+      p = p * 2.18 + vec3(4.3, 9.7, 2.1);
       a *= 0.5;
     }
     return v;
   }
 
-  float ridgedFbm(vec3 p) {
+  float ridgedFbm3(vec3 p) {
     float v = 0.0;
     float a = 0.52;
-    for (int i = 0; i < 4; i++) {
+    for (int i = 0; i < 3; i++) {
       float n = noise3(p);
       n = 1.0 - abs(n * 2.0 - 1.0);
       v += a * n * n;
@@ -283,26 +307,11 @@ const GLSL_NOISE = /* glsl */ `
 const planetVertexShader = /* glsl */ `
   varying vec3 vLocalPos;
   varying vec3 vNormalView;
-  varying vec3 vTangentView;
-  varying vec3 vBitangentView;
-  varying vec3 vTangentObj;
-  varying vec3 vBitangentObj;
   varying vec3 vViewPos;
 
   void main() {
-    vec3 pNorm = normalize(position);
-    vLocalPos = pNorm;
-
-    vec3 upRef = abs(pNorm.y) < 0.99 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
-    vec3 tObj = normalize(cross(upRef, pNorm));
-    vec3 bObj = normalize(cross(pNorm, tObj));
-
-    vTangentObj = tObj;
-    vBitangentObj = bObj;
+    vLocalPos = normalize(position);
     vNormalView = normalize(normalMatrix * normal);
-    vTangentView = normalize(normalMatrix * tObj);
-    vBitangentView = normalize(normalMatrix * bObj);
-
     vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
     vViewPos = mvPos.xyz;
     gl_Position = projectionMatrix * mvPos;
@@ -331,133 +340,79 @@ const planetFragmentShader = /* glsl */ `
 
   varying vec3 vLocalPos;
   varying vec3 vNormalView;
-  varying vec3 vTangentView;
-  varying vec3 vBitangentView;
-  varying vec3 vTangentObj;
-  varying vec3 vBitangentObj;
   varying vec3 vViewPos;
 
   ${GLSL_NOISE}
 
-  // Unified relief heightfield evaluated for finite-difference normal perturbation
-  float reliefHeight(vec3 dir, float time) {
-    vec3 p = dir * 6.0;
-    vec3 warpVec = vec3(
-      fbm4(p * 0.6 + vec3(0.0, 2.3, 1.1)),
-      fbm4(p * 0.6 + vec3(5.2, 1.7, 3.4)),
-      fbm4(p * 0.6 + vec3(2.9, 6.1, 0.8))
-    );
-    vec3 wp = p + (warpVec - 0.5) * 2.2;
-
-    float hBase = fbm4(wp * 1.35);
-    float hRidge = ridgedFbm(dir * 8.4 + warpVec * 1.1);
-
-    // Lava: rough jagged basalt plates carved by deep tectonic rifts
-    float lavaH = hBase * 0.55 - smoothstep(0.68, 0.92, hRidge) * 0.72;
-
-    // Ice: sharp crystalline plate terraces separated by steep crevasse valleys
-    float plateNoise = ridgedFbm(dir * 7.2 + warpVec * 0.95);
-    float crevasse = smoothstep(0.66, 0.88, ridgedFbm(dir * 13.5 - warpVec * 0.6));
-    float iceH = plateNoise * 0.62 - crevasse * 0.78;
-
-    // Ringed: soft sculpted Jovian cloud-top billows & zonal storm ridges
-    float stormShear = sin(dir.y * 26.0 + warpVec.x * 4.4 + time * 0.008) * 0.5 + 0.5;
-    float ringedH = stormShear * 0.35 + fbm4(vec3(wp.x * 1.4, wp.y * 3.1, wp.z * 1.4)) * 0.38;
-
-    // Ocean: smooth sea level (0) with subtle continental relief where fbm exceeds shoreline
-    float continent = smoothstep(0.51, 0.68, fbm4(dir * 3.8 + warpVec * 0.65));
-    float oceanH = continent * (0.28 + 0.42 * hRidge);
-
-    return lavaH * uLavaWeight + iceH * uIceWeight + ringedH * uRingedWeight + oceanH * uOceanWeight;
-  }
-
   void main() {
+    // Uniform-only early-out skips all ALU when faded out (keeps dFdx/dFdy in uniform flow)
     if (uGlobalFade <= 0.004) discard;
 
     vec3 N0 = normalize(vNormalView);
-    vec3 T_v = normalize(vTangentView);
-    vec3 B_v = normalize(vBitangentView);
     vec3 V = normalize(-vViewPos);
     vec3 L = normalize(uSunDirView);
     vec3 dir = normalize(vLocalPos);
 
-    // Domain-warped coordinates for rich multi-scale features
-    vec3 p = dir * 6.2;
-    vec3 warpA = vec3(
-      fbm4(p * 0.58 + vec3(uTime * 0.004, 1.3, 2.7)),
-      fbm4(p * 0.58 + vec3(4.1, -uTime * 0.003, 0.9)),
-      fbm4(p * 0.58 + vec3(1.8, 3.6, 5.2))
-    );
-    vec3 warpB = vec3(
-      fbm4(p * 1.25 + warpA * 1.6),
-      fbm4(p * 1.25 - warpA * 1.4 + vec3(3.3)),
-      warpA.z
-    );
-
-    // Finite-difference surface-normal perturbation (zero 2x2 quad stair-stepping)
-    float eps = 0.0095;
-    float h0 = reliefHeight(dir, uTime);
-    float hx = reliefHeight(normalize(dir + vTangentObj * eps), uTime);
-    float hy = reliefHeight(normalize(dir + vBitangentObj * eps), uTime);
-    float gradX = (hx - h0) / eps;
-    float gradY = (hy - h0) / eps;
-    float bumpAmt = uBumpStrength * 0.068;
-    vec3 N = normalize(N0 - bumpAmt * (gradX * T_v + gradY * B_v));
-
     float ndv = max(dot(N0, V), 0.0);
     float ndlMacro = dot(N0, L);
-    float ndl = dot(N, L);
-    // Combine macro terminator shadow with crisp micro-normal relief
-    float macroShadow = smoothstep(-0.08, 0.24, ndlMacro);
-    float diffuse = smoothstep(-0.06, 0.36, ndl) * mix(0.28, 1.0, macroShadow);
-    float twilightBand = smoothstep(-0.18, 0.04, ndlMacro) * (1.0 - smoothstep(0.04, 0.30, ndlMacro));
 
-    // Shared fine micro texture
-    float micro = noise3(dir * 52.0 + warpA * 2.2);
+    // Single lightweight domain warp shared by the active biome (max 3 octaves, zero nested warp)
+    vec3 p = dir * 6.2;
+    float wX = fbm3(p * 0.58 + vec3(uTime * 0.004, 1.3, 2.7));
+    float wY = fbm3(p * 0.58 + vec3(4.1, -uTime * 0.003, 0.9));
+    vec3 warp = vec3(wX, wY, 1.0 - 0.5 * (wX + wY));
+    float micro = noise3(dir * 42.0 + warp * 1.8);
+
+    // Each biome runs strictly when weighted (> 0.005) and outputs both albedo and scalar relief h
+    vec3 surface = vec3(0.0);
+    vec3 lavaGlow = vec3(0.0);
+    float iceSpecMask = 0.0;
+    float waterMask = 0.0;
+    float h = 0.0;
 
     // ===== 1. LAVA (gpt-from-scratch): basalt ash relief + branching glowing magma veins =====
-    vec3 lavaBase = vec3(0.0);
-    vec3 lavaGlow = vec3(0.0);
-    if (uLavaWeight > 0.002) {
-      float ashNoise = fbm5(p * 1.5 + warpB * 1.1);
-      lavaBase = mix(uAbyss, uMid, smoothstep(0.22, 0.78, ashNoise));
-      lavaBase = mix(lavaBase, uHigh, smoothstep(0.55, 0.90, h0 * 1.2 + micro * 0.28) * 0.65);
+    if (uLavaWeight > 0.005) {
+      float ashNoise = fbm3(p * 2.05 + warp * 1.35);
+      float riftPrimary = ridgedFbm3(dir * 7.8 + warp * 1.48);
+      float riftBranch = ridgedFbm2(dir * 18.0 - warp * 1.55 + vec3(2.4));
+      float hLava = ashNoise * 0.58 - smoothstep(0.66, 0.90, riftPrimary) * 0.76 + micro * 0.14;
 
-      // Primary tectonic rifts + finer branching secondary veins
-      float riftPrimary = ridgedFbm(dir * 7.6 + warpB * 1.45);
-      float riftBranch = ridgedFbm(dir * 16.5 - warpA * 1.65 + vec3(2.4));
-      float wideVein = smoothstep(0.70, 0.91, riftPrimary);
-      float thinVein = smoothstep(0.77, 0.96, riftBranch) * smoothstep(0.38, 0.72, riftPrimary);
+      vec3 lavaBase = mix(uAbyss, uMid, smoothstep(0.24, 0.74, ashNoise));
+      lavaBase = mix(lavaBase, uHigh, smoothstep(0.46, 0.86, hLava * 1.2 + micro * 0.30) * 0.72);
+
+      float wideVein = smoothstep(0.68, 0.90, riftPrimary);
+      float thinVein = smoothstep(0.75, 0.95, riftBranch) * smoothstep(0.36, 0.72, riftPrimary);
       float veinMask = clamp(wideVein + thinVein * 0.85, 0.0, 1.0);
 
-      // Glowing faintly even on the shadowed nightside, flaring brighter along the terminator
       float termFlare = smoothstep(-0.55, 0.06, ndlMacro) * (1.0 - smoothstep(0.34, 0.78, ndlMacro));
       float pulse = 0.88 + 0.12 * sin(uTime * 1.3 + riftPrimary * 9.0 + riftBranch * 4.0);
-      float magmaTemp = smoothstep(0.76, 0.97, max(riftPrimary, riftBranch * 0.94));
+      float magmaTemp = smoothstep(0.74, 0.96, max(riftPrimary, riftBranch * 0.94));
       vec3 magmaHue = mix(uFissureColor, uFissureHot, magmaTemp);
-      // Nightside stays warm ember (#FF7A29 -> #FFD180) without blowing out bloom
-      lavaGlow = magmaHue * veinMask * (0.46 + 0.72 * termFlare) * pulse * 0.95;
+      lavaGlow = magmaHue * veinMask * (0.46 + 0.72 * termFlare) * pulse * 0.95 * uLavaWeight;
+
+      surface += lavaBase * uLavaWeight;
+      h += hLava * uLavaWeight;
     }
 
     // ===== 2. ICE (sentiment-predictor): crystalline ice plates, crevasses & frost glint =====
-    vec3 iceBase = vec3(0.0);
-    float iceSpecMask = 0.0;
-    if (uIceWeight > 0.002) {
-      float plates = ridgedFbm(dir * 7.2 + warpA * 1.15);
-      float crevasses = smoothstep(0.67, 0.90, ridgedFbm(dir * 14.0 - warpB * 0.65));
-      float frostDust = fbm5(dir * 18.0 + warpA * 1.4);
-      iceBase = mix(uMid, uHigh, smoothstep(0.24, 0.82, plates * 0.68 + frostDust * 0.32));
+    if (uIceWeight > 0.005) {
+      float plates = ridgedFbm3(dir * 7.2 + warp * 1.15);
+      float crevasses = smoothstep(0.65, 0.90, ridgedFbm3(dir * 13.8 - warp * 0.7));
+      float frostDust = fbm3(dir * 16.5 + warp * 1.35);
+      float hIce = plates * 0.64 - crevasses * 0.78;
+
+      vec3 iceBase = mix(uMid, uHigh, smoothstep(0.24, 0.82, plates * 0.68 + frostDust * 0.32));
       iceBase = mix(iceBase, uAbyss * 0.9, crevasses * 0.86);
-      iceBase = mix(iceBase, uCloud, smoothstep(0.66, 0.92, plates) * 0.42);
-      // Crystalline sparkle micro-glint along sunlit plates
-      float crystalSpark = smoothstep(0.84, 0.98, micro * (0.6 + 0.4 * plates));
+      iceBase = mix(iceBase, uCloud, smoothstep(0.64, 0.92, plates) * 0.42);
+      float crystalSpark = smoothstep(0.82, 0.98, micro * (0.6 + 0.4 * plates));
       iceSpecMask = (1.0 - crevasses * 0.85) * (0.35 + 0.65 * crystalSpark);
+
+      surface += iceBase * uIceWeight;
+      h += hIce * uIceWeight;
     }
 
     // ===== 3. RINGED (genesis, cheiron): turbulent Jovian/Saturnian storm bands & eddies =====
-    vec3 ringedBase = vec3(0.0);
-    if (uRingedWeight > 0.002) {
-      // Two gentle swirling anticyclonic eddies in lat/lon band space
+    if (uRingedWeight > 0.005) {
       vec2 eddyA = dir.xz - vec2(0.18, 0.56);
       float distA = length(eddyA);
       float swirlA = exp(-distA * distA * 18.0) * 0.55;
@@ -465,43 +420,56 @@ const planetFragmentShader = /* glsl */ `
       float distB = length(eddyB);
       float swirlB = exp(-distB * distB * 26.0) * 0.42;
 
-      float lat = dir.y * 34.0 + (warpB.x - 0.5) * 4.4 + sin(dir.x * 10.0 + warpA.z * 3.0) * 0.45 + (swirlA - swirlB) * 3.8;
+      float lat = dir.y * 38.0 + (warp.x - 0.5) * 5.6 + sin(dir.x * 11.0 + warp.z * 3.4) * 0.55 + (swirlA - swirlB) * 4.2;
       float bandA = sin(lat) * 0.5 + 0.5;
-      float bandB = sin(lat * 2.25 + warpA.x * 2.8 + 1.1) * 0.5 + 0.5;
-      float eddyDetail = fbm5(vec3(dir.x * 9.5 + swirlA * 2.8, dir.y * 22.0 + swirlB * 2.2, dir.z * 9.5));
+      float bandB = sin(lat * 2.4 + warp.y * 3.1 + 1.1) * 0.5 + 0.5;
+      float eddyDetail = fbm3(vec3(dir.x * 14.0 + swirlA * 3.2, dir.y * 30.0 + swirlB * 2.6, dir.z * 14.0));
 
-      float bandMix = clamp(bandA * 0.54 + bandB * 0.22 + eddyDetail * 0.24, 0.0, 1.0);
-      ringedBase = mix(uAbyss, uMid, smoothstep(0.18, 0.56, bandMix));
-      ringedBase = mix(ringedBase, uHigh, smoothstep(0.48, 0.80, bandMix));
-      ringedBase = mix(ringedBase, uCloud, smoothstep(0.72, 0.94, bandMix * 0.72 + eddyDetail * 0.28) * 0.52);
-      // Warm bright oval core accents inside eddies
-      ringedBase = mix(ringedBase, uFissureHot, clamp((swirlA + swirlB) * 0.62, 0.0, 0.50));
+      float bandMix = clamp(bandA * 0.52 + bandB * 0.24 + eddyDetail * 0.24, 0.0, 1.0);
+      vec3 ringedBase = mix(uAbyss, uMid, smoothstep(0.24, 0.50, bandMix));
+      ringedBase = mix(ringedBase, uHigh, smoothstep(0.42, 0.72, bandMix));
+      ringedBase = mix(ringedBase, uCloud, smoothstep(0.68, 0.90, bandMix * 0.74 + eddyDetail * 0.26) * 0.58);
+      ringedBase = mix(ringedBase, uFissureHot, clamp((swirlA + swirlB) * 0.55, 0.0, 0.44));
+
+      surface += ringedBase * uRingedWeight;
+      h += (bandMix * 0.56 + eddyDetail * 0.36 + micro * 0.08) * uRingedWeight;
     }
 
     // ===== 4. OCEAN (backendbase, my-notes): deep water, continents & grazing sun-glint =====
-    vec3 oceanBase = vec3(0.0);
-    float waterMask = 0.0;
-    if (uOceanWeight > 0.002) {
-      float landField = fbm5(dir * 3.8 + warpA * 0.72);
-      float isLand = smoothstep(0.515, 0.565, landField);
-      float shelf = smoothstep(0.45, 0.525, landField) * (1.0 - isLand);
-      float landHeight = ridgedFbm(dir * 10.5 + warpB * 0.9);
+    if (uOceanWeight > 0.005) {
+      float landField = fbm4(dir * 4.4 + warp * 0.82);
+      float isLand = smoothstep(0.505, 0.538, landField);
+      float shelf = smoothstep(0.455, 0.515, landField) * (1.0 - isLand);
+      float landHeight = ridgedFbm3(dir * 12.5 + warp * 1.05);
+      float seaVar = fbm2(dir * 10.5 + warp * 0.95);
 
-      vec3 seaCol = mix(uAbyss, uMid, smoothstep(0.20, 0.75, fbm4(dir * 7.0 + warpA * 0.8)));
-      seaCol = mix(seaCol, uHigh * 0.95, shelf * 0.55);
+      vec3 seaCol = mix(uAbyss, uMid, smoothstep(0.24, 0.72, seaVar * 0.85 + micro * 0.15));
+      seaCol = mix(seaCol, uHigh * 0.95, shelf * 0.62);
 
-      vec3 landCol = mix(uAbyss * 1.15, vec3(0.055, 0.09, 0.11), 0.58 + 0.42 * landHeight);
-      landCol = mix(landCol, uHigh * 0.55, smoothstep(0.68, 0.92, landHeight) * 0.32);
+      vec3 landCol = mix(uAbyss * 1.15, vec3(0.052, 0.088, 0.108), 0.54 + 0.46 * landHeight);
+      landCol = mix(landCol, uHigh * 0.55, smoothstep(0.64, 0.90, landHeight) * 0.38);
 
-      oceanBase = mix(seaCol, landCol, isLand);
+      surface += mix(seaCol, landCol, isLand) * uOceanWeight;
       waterMask = 1.0 - isLand;
+      float hLandRamp = smoothstep(0.505, 0.585, landField);
+      h += (hLandRamp * (0.16 + 0.34 * landHeight) + micro * 0.04) * uOceanWeight;
     }
 
-    vec3 surface =
-      lavaBase * uLavaWeight +
-      iceBase * uIceWeight +
-      ringedBase * uRingedWeight +
-      oceanBase * uOceanWeight;
+    // Screen-space derivative relief normal perturbation from the single scalar h (~1/4 ALU cost)
+    vec3 dPosX = dFdx(vViewPos);
+    vec3 dPosY = dFdy(vViewPos);
+    float dhX = dFdx(h);
+    float dhY = dFdy(h);
+    vec3 r1 = cross(dPosY, N0);
+    vec3 r2 = cross(N0, dPosX);
+    float det = dot(dPosX, r1);
+    vec3 surfGrad = (abs(det) > 1e-6) ? ((r1 * dhX + r2 * dhY) / det) : vec3(0.0);
+    vec3 N = normalize(N0 - surfGrad * (uBumpStrength * 0.085));
+
+    float ndl = dot(N, L);
+    float macroShadow = smoothstep(-0.08, 0.24, ndlMacro);
+    float diffuse = smoothstep(-0.06, 0.36, ndl) * mix(0.28, 1.0, macroShadow);
+    float twilightBand = smoothstep(-0.18, 0.04, ndlMacro) * (1.0 - smoothstep(0.04, 0.30, ndlMacro));
 
     // Specular lighting: sharp grazing sun-glint across ocean water + crisp frost glint on ice
     vec3 H = normalize(L + V);
@@ -513,11 +481,9 @@ const planetFragmentShader = /* glsl */ `
     float subtleSheen = pow(ndh, 28.0) * (uLavaWeight * 0.12 + uRingedWeight * 0.16);
     float spec = (oceanGlint + iceGlint + subtleSheen) * diffuse * uSpecStrength;
 
-    // Subtle deep shadow floor so bottom rail UI always maintains crisp contrast
     vec3 nightBase = vec3(0.004, 0.006, 0.014);
     vec3 twilight = uTwilight * twilightBand * (0.28 + 0.18 * uRingedWeight);
 
-    // Keep sunlit albedo restrained below bloom blowout threshold
     vec3 col = nightBase
       + surface * (0.042 + diffuse * 1.18)
       + twilight
@@ -569,30 +535,25 @@ const cloudFragmentShader = /* glsl */ `
 
   void main() {
     float op = uCloudDeckOpacity * uGlobalFade;
-    if (op <= 0.004) discard;
+    if (op <= 0.008) discard;
 
     vec3 N = normalize(vNormalView);
     vec3 V = normalize(-vViewPos);
     vec3 L = normalize(uSunDirView);
     vec3 dir = normalize(vLocalPos);
 
-    // Swirled atmospheric weather wisps (sheared slightly latitudinally on ringed gas giants)
-    float latStretch = mix(1.0, 2.35, uRingedWeight);
-    vec3 p = vec3(dir.x * 5.2, dir.y * 5.2 * latStretch, dir.z * 5.2);
+    // Lightweight 3-octave cloud FBM with crisp wispy detail (single scalar warp)
+    float latStretch = mix(1.0, 2.45, uRingedWeight);
+    vec3 p = vec3(dir.x * 6.0, dir.y * 6.0 * latStretch, dir.z * 6.0);
     float drift = uTime * 0.011;
-    vec3 q = vec3(
-      fbm4(p * 0.72 + vec3(drift, 0.0, 1.4)),
-      fbm4(p * 0.72 + vec3(3.1, -drift * 0.6, 2.8)),
-      0.0
-    );
-    float wisps = fbm5(p * 1.45 + q * 2.1 + vec3(drift * 1.3, 0.0, -drift * 0.5));
-    float density = smoothstep(0.49, 0.80, wisps);
+    float q = fbm2(p * 0.85 + vec3(drift, -drift * 0.4, 1.4));
+    float wisps = fbm3(p * 1.85 + vec3(q * 2.15 + drift * 1.2, -q * 1.15, -drift * 0.5));
+    float density = smoothstep(0.52, 0.78, wisps);
 
     float ndl = dot(N, L);
     float ndv = max(dot(N, V), 0.0);
     float lit = smoothstep(-0.10, 0.34, ndl);
     float twilight = smoothstep(-0.22, 0.04, ndl) * (1.0 - smoothstep(0.04, 0.28, ndl));
-    // Soft outer silhouette feather so cloud sphere never draws a sharp broken rim line
     float silhouetteFeather = smoothstep(0.0, 0.16, ndv);
     float limb = pow(1.0 - ndv, 2.2) * silhouetteFeather;
 
@@ -645,13 +606,11 @@ const atmoFragmentShader = /* glsl */ `
     vec3 V = normalize(-vViewPos);
     vec3 L = normalize(uSunDirView);
 
-    // Concentrate peak glow in the crisp ~12.0 -> 12.30 band and feather smoothly to zero at 12.60
     float ndv = max(dot(N, V), 0.0);
     float outerFade = pow(clamp(ndv * 2.55, 0.0, 1.0), 4.0);
 
     float ndl = dot(nOut, L);
     float sunMask = smoothstep(-0.22, 0.38, ndl);
-    // Two-stage terminator scattering gradient: warm/moody twilight band right at shadow boundary
     float twilightBand = smoothstep(-0.30, 0.02, ndl) * (1.0 - smoothstep(0.02, 0.28, ndl));
 
     vec3 dayCol = mix(uAtmoOuter, uAtmoInner, pow(outerFade, 1.8));
@@ -659,11 +618,11 @@ const atmoFragmentShader = /* glsl */ `
 
     // Shimmering polar aurora ribbon strictly along the upper atmospheric limb on ice worlds
     float auroraAlpha = 0.0;
-    if (uIceWeight > 0.01) {
+    if (uIceWeight > 0.005) {
       float upperLimb = smoothstep(0.58, 0.86, vLocalPos.y);
       float wave = sin(vLocalPos.x * 14.0 + uTime * 0.55) * 0.05 +
                    sin(vLocalPos.x * 26.0 - uTime * 0.32) * 0.025;
-      float ribbon = fbm4(vec3(vLocalPos.x * 7.5 + uTime * 0.08, vLocalPos.y * 5.0, uTime * 0.04));
+      float ribbon = fbm3(vec3(vLocalPos.x * 7.5 + uTime * 0.08, vLocalPos.y * 5.0, uTime * 0.04));
       float curtain = smoothstep(0.32, 0.74, ribbon) *
                       smoothstep(0.08, 0.42, ndv + wave) *
                       (1.0 - smoothstep(0.46, 0.86, ndv + wave));
@@ -675,7 +634,6 @@ const atmoFragmentShader = /* glsl */ `
     float baseAlpha = outerFade * (0.10 + 0.90 * max(sunMask, twilightBand * 0.55)) * 0.66;
     float alpha = clamp(baseAlpha + auroraAlpha * 0.55, 0.0, 0.74) * uGlobalFade;
     if (alpha <= 0.004) discard;
-    // Keep peak brightness below bloom clipping so limb stays razor-sharp
     gl_FragColor = vec4(col * 0.88, alpha);
   }
 `
@@ -1027,7 +985,7 @@ export default function ProjectsHorizon3D({ activeProjectId: propProjectId }) {
       u.uGlobalFade.value = gFade
       u.uCloudDeckOpacity.value = THREE.MathUtils.lerp(u.uCloudDeckOpacity.value, target.cloudDeckOpacity, lerpT)
       u.uRingedWeight.value = THREE.MathUtils.lerp(u.uRingedWeight.value, target.ringedWeight, lerpT)
-      const cVis = u.uCloudDeckOpacity.value * gFade > 0.005
+      const cVis = u.uCloudDeckOpacity.value >= 0.01 && gFade > 0.005
       cloudRef.current.visible = cVis
       if (cVis) {
         u.uCloudColor.value.lerp(target.cloud, lerpT)
@@ -1053,7 +1011,7 @@ export default function ProjectsHorizon3D({ activeProjectId: propProjectId }) {
       const u = rMat.uniforms
       u.uRingOpacity.value = THREE.MathUtils.lerp(u.uRingOpacity.value, target.ringOpacity, lerpT)
       u.uGlobalFade.value = gFade
-      const vis = u.uRingOpacity.value * gFade > 0.006
+      const vis = u.uRingOpacity.value >= 0.01 && gFade > 0.005
       ringMeshRef.current.visible = vis
       if (vis) {
         u.uRingA.value.lerp(target.ringA, lerpT)
@@ -1083,9 +1041,9 @@ export default function ProjectsHorizon3D({ activeProjectId: propProjectId }) {
       visible={false}
     >
       <group ref={rigRef} position={[0, -14.25, 6.95]}>
-        {/* Colossal planet surface with bump-mapped per-project morphing shader */}
+        {/* Colossal planet surface with derivative-mapped per-project morphing shader */}
         <mesh ref={planetRef} rotation={[0.18, 0.4, 0.12]} renderOrder={0}>
-          <sphereGeometry args={[PLANET_RADIUS, 96, 96]} />
+          <sphereGeometry args={[PLANET_RADIUS, 64, 48]} />
           <shaderMaterial
             ref={planetMatRef}
             vertexShader={planetVertexShader}
@@ -1098,7 +1056,7 @@ export default function ProjectsHorizon3D({ activeProjectId: propProjectId }) {
 
         {/* Translucent drifting cloud/haze deck rotating slightly faster for parallax */}
         <mesh ref={cloudRef} rotation={[0.18, 0.65, 0.12]} renderOrder={1} visible={false}>
-          <sphereGeometry args={[CLOUD_RADIUS, 80, 80]} />
+          <sphereGeometry args={[CLOUD_RADIUS, 48, 32]} />
           <shaderMaterial
             ref={cloudMatRef}
             vertexShader={cloudVertexShader}
@@ -1111,7 +1069,7 @@ export default function ProjectsHorizon3D({ activeProjectId: propProjectId }) {
 
         {/* BackSide dual-tone Rayleigh atmosphere shell with polar aurora ribbon on ice worlds */}
         <mesh renderOrder={-1}>
-          <sphereGeometry args={[ATMO_RADIUS, 96, 96]} />
+          <sphereGeometry args={[ATMO_RADIUS, 48, 32]} />
           <shaderMaterial
             ref={atmoMatRef}
             vertexShader={atmoVertexShader}
