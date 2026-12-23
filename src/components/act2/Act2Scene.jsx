@@ -186,7 +186,6 @@ export default function Act2Scene() {
         phaseRef.current = 'detonate'
         supernovaTimelineRef.current.phase = 'detonate'
         usePortfolioStore.getState().setSupernovaPhase('detonate')
-        console.log('DETONATE')
       }
 
       if (coreMeshRef.current) {

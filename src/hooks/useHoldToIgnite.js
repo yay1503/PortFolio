@@ -138,7 +138,6 @@ export function useHoldToIgnite(enabled = true) {
     if (next >= 1 && !ignitedRef.current) {
       ignitedRef.current = true
       overholdTimerRef.current = 0
-      console.log('IGNITION READY')
     } else if (next < 0.99 && ignitedRef.current) {
       ignitedRef.current = false
       overholdTimerRef.current = 0

@@ -94,16 +94,6 @@ export const educationMissionRef = {
   },
 }
 
-export const educationScreenAnchorsRef = {
-  current: {
-    nebula: { x: 465, y: 455, visible: false },
-    protostar: { x: 700, y: 460, visible: false },
-    star: { x: 975, y: 475, visible: false },
-    launchTag: { x: 450, y: 270, visible: false },
-    hereTag: { x: 975, y: 185, visible: false },
-  },
-}
-
 export const blackHoleUniformsRef = {
   current: {
     spinSpeed: 1.0,
@@ -143,9 +133,7 @@ export const usePortfolioStore = create((set) => ({
   focusedConstellation: null,
   focusedActivityMonth: null,
   hoveredDistantRepo: null,
-  hoveredEducationIdx: null,
   hoveredStage: null,
-  hoveredSatelliteIdx: null,
   focusedEducationStage: null,
   contactPhase: 1,
 
@@ -182,9 +170,7 @@ export const usePortfolioStore = create((set) => ({
         focusedConstellation: null,
         focusedActivityMonth: null,
         hoveredDistantRepo: null,
-        hoveredEducationIdx: null,
         hoveredStage: null,
-        hoveredSatelliteIdx: null,
         focusedEducationStage: null,
       })
       return
@@ -215,9 +201,7 @@ export const usePortfolioStore = create((set) => ({
         focusedConstellation: null,
         focusedActivityMonth: null,
         hoveredDistantRepo: null,
-        hoveredEducationIdx: null,
         hoveredStage: null,
-        hoveredSatelliteIdx: null,
         focusedEducationStage: null,
       })
       return
@@ -257,9 +241,7 @@ export const usePortfolioStore = create((set) => ({
             focusedConstellation: null,
             focusedActivityMonth: null,
             hoveredDistantRepo: null,
-            hoveredEducationIdx: null,
             hoveredStage: null,
-            hoveredSatelliteIdx: null,
             focusedEducationStage: null,
           }
         : {}),
@@ -274,9 +256,7 @@ export const usePortfolioStore = create((set) => ({
       focusedConstellation: null,
       focusedActivityMonth: null,
       hoveredDistantRepo: null,
-      hoveredEducationIdx: null,
       hoveredStage: null,
-      hoveredSatelliteIdx: null,
       focusedEducationStage: null,
     })
   },
@@ -304,9 +284,7 @@ export const usePortfolioStore = create((set) => ({
       focusedConstellation: null,
       focusedActivityMonth: null,
       hoveredDistantRepo: null,
-      hoveredEducationIdx: null,
       hoveredStage: null,
-      hoveredSatelliteIdx: null,
       focusedEducationStage: null,
     })
   },
@@ -318,26 +296,10 @@ export const usePortfolioStore = create((set) => ({
   setFocusedActivityMonth: (focusedActivityMonth) =>
     set({ focusedActivityMonth }),
   setHoveredDistantRepo: (hoveredDistantRepo) => set({ hoveredDistantRepo }),
-  setHoveredEducationIdx: (hoveredEducationIdx) =>
-    set({
-      hoveredEducationIdx,
-      hoveredStage:
-        hoveredEducationIdx === null
-          ? null
-          : STAGE_IDS[hoveredEducationIdx] ?? null,
-    }),
-  setHoveredStage: (hoveredStage) => {
-    const idx = hoveredStage === null ? null : STAGE_IDS.indexOf(hoveredStage)
-    set({
-      hoveredStage,
-      hoveredEducationIdx: idx !== null && idx >= 0 ? idx : null,
-    })
-  },
-  setHoveredSatelliteIdx: (hoveredSatelliteIdx) => set({ hoveredSatelliteIdx }),
+  setHoveredStage: (hoveredStage) => set({ hoveredStage }),
   setFocusedEducationStage: (focusedEducationStage) =>
     set({
       focusedEducationStage,
-      hoveredEducationIdx: focusedEducationStage,
       hoveredStage:
         focusedEducationStage === null
           ? null
@@ -359,9 +321,7 @@ export const usePortfolioStore = create((set) => ({
       focusedConstellation: null,
       focusedActivityMonth: null,
       hoveredDistantRepo: null,
-      hoveredEducationIdx: null,
       hoveredStage: null,
-      hoveredSatelliteIdx: null,
       focusedEducationStage: null,
       targetScrollProgress: STOP_BY_ID.projects.t,
     })

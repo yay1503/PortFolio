@@ -5,7 +5,6 @@ import { STOP_BY_ID } from '../config/flightStops'
 import { portfolioData } from '../data/portfolioData'
 import {
   educationMissionRef,
-  educationScreenAnchorsRef,
   scrollProgressRef,
   usePortfolioStore,
 } from '../store/usePortfolioStore'
@@ -548,14 +547,6 @@ export default function EducationAstrolabe3D({ activeEducationId, onSelectStage 
       cgpaAnimRef.current = 0
       return
     }
-
-    // Keep old leader anchors hidden cleanly
-    const anchors = educationScreenAnchorsRef.current
-    anchors.nebula.visible = false
-    anchors.protostar.visible = false
-    anchors.star.visible = false
-    anchors.launchTag.visible = false
-    anchors.hereTag.visible = false
 
     educationMissionRef.current.docked = true
     educationMissionRef.current.cardOpacity = [1, 1, 1]

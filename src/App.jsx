@@ -39,7 +39,6 @@ import GravitationalLensing from './components/act5/GravitationalLensing'
 import LocalSpaceField from './components/act5/LocalSpaceField'
 import OrbitOfWork from './components/act5/OrbitOfWork'
 import ProjectsHorizon3D from './components/ProjectsHorizon3D'
-import SkillsConstellations from './components/act5/SkillsConstellations'
 import EducationAstrolabe3D from './components/EducationAstrolabe3D'
 import StardustSystem from './components/shared/StardustSystem'
 import Act1Overlay from './components/ui/Act1Overlay'
@@ -143,20 +142,20 @@ function PostEffects() {
     const whCaMask =
       activeAct === 5 && dep >= DEPARTURE_PHASES.WORMHOLE[0] && dep <= 0.80
         ? THREE.MathUtils.smoothstep(dep, DEPARTURE_PHASES.WORMHOLE[0], 0.71) *
-          (1 - THREE.MathUtils.smoothstep(dep, 0.79, 0.80))
+        (1 - THREE.MathUtils.smoothstep(dep, 0.79, 0.80))
         : 0
     const releaseCa =
       activeAct === 5 && dep >= DEPARTURE_PHASES.BINARY_STAR[0]
         ? THREE.MathUtils.smoothstep(dep, DEPARTURE_PHASES.BINARY_STAR[0], 0.36) *
-          0.0014 *
-          (1 - 0.62 * whCaMask) *
-          (1 - THREE.MathUtils.smoothstep(dep, 0.785, 0.799))
+        0.0014 *
+        (1 - 0.62 * whCaMask) *
+        (1 - THREE.MathUtils.smoothstep(dep, 0.785, 0.799))
         : 0
     const wormholeCa =
       activeAct === 5 && dep >= DEPARTURE_PHASES.WORMHOLE[0] && dep <= 0.799
         ? THREE.MathUtils.smoothstep(dep, DEPARTURE_PHASES.WORMHOLE[0], 0.735) *
-          (1 - THREE.MathUtils.smoothstep(dep, 0.785, 0.798)) *
-          0.00032
+        (1 - THREE.MathUtils.smoothstep(dep, 0.785, 0.798)) *
+        0.00032
         : 0
     // Dynamic selective Bloom boost (+0.20) during Slingshot ignition (0.175 -> 0.22) & Wormhole exit flash (0.788 -> 0.802)
     const slingshotBloomBoost =
@@ -336,7 +335,6 @@ export default function App() {
         {act === 5 && (
           <>
             <FlightController />
-            <SkillsConstellations />
             <SkillsOrrery3D />
             <ProjectsHorizon3D />
             <OrbitOfWork />

@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
-import { STOP_BY_ID } from '../../config/flightStops'
 import {
   departureProgressRef,
   journeyTimelineRef,
