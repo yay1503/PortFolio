@@ -1,4 +1,24 @@
+import githubActivity from './githubActivity.json'
+
+const FALLBACK_YEARLY_COMMITS = 870
+const liveContributions =
+  typeof githubActivity?.totalContributions === 'number' &&
+  githubActivity.totalContributions > 0
+    ? githubActivity.totalContributions
+    : FALLBACK_YEARLY_COMMITS
+
+const githubStats = {
+  yearlyCommits: liveContributions,
+  publicRepos: 21,
+  label: `${liveContributions} Yearly Contributions`,
+  shortLabel: `${liveContributions} Contribs`,
+  contributionsLabel: `${liveContributions} Contributions`,
+  yearlySummary: `${liveContributions} yearly contributions`,
+}
+
 export const portfolioData = {
+  githubStats,
+
   hero: {
     name: 'JAY PATIL',
     role: 'DSA · AI / ML · WEB DEV',
@@ -15,7 +35,7 @@ export const portfolioData = {
       { label: 'IIT Jodhpur', detail: 'B.Tech Electronics Engineering' },
       { label: 'DSA & Systems', detail: 'C · C++ · Python' },
       { label: 'AI / ML', detail: 'PyTorch · GANs · NLP' },
-      { label: '652+ Contribs', detail: '21+ public repos on GitHub' },
+      { label: githubStats.shortLabel, detail: `${githubStats.publicRepos}+ public repos on GitHub` },
     ],
   },
 
@@ -323,7 +343,7 @@ export const portfolioData = {
           name: 'GitHub',
           connectsToSectors: ['frontend', 'backend', 'aiml', 'databases'],
           projects: [],
-          detail: 'Hosts open-source repos, Actions workflows, and 860+ annual contributions.',
+          detail: `Hosts open-source repos, Actions workflows, and ${githubStats.yearlyCommits} annual contributions.`,
         },
         {
           id: 'vercel',
@@ -483,7 +503,7 @@ export const portfolioData = {
     {
       date: 'Nov 2026',
       role: 'AI / ML & Systems',
-      title: '652+ Contributions & 21+ Repositories',
+      title: `${githubStats.contributionsLabel} & ${githubStats.publicRepos}+ Repositories`,
       achievement: 'Shipped end-to-end PyTorch models, custom tokenizers, and full-stack web apps.',
     },
     {
@@ -560,7 +580,7 @@ export const portfolioData = {
       highlights: [
         'Core Coursework: DSA, Machine Learning, Signals & Systems',
         'Systems & AI: From-scratch PyTorch Transformers, GANs & C++ AST Parsers',
-        'Open-Source & Engineering: Active GitHub contributor (720+ yearly commits)',
+        `Open-Source & Engineering: Active GitHub contributor (${githubStats.yearlySummary})`,
       ],
     },
   ],

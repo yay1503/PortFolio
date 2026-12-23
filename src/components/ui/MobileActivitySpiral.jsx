@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import githubActivity from '../../data/githubActivity.json'
+import { portfolioData } from '../../data/portfolioData'
 import { spaceAudio } from '../../utils/spaceAudio'
 
 const SHORT_MONTHS = [
@@ -283,7 +284,7 @@ export default function MobileActivitySpiral({
               Total
             </p>
             <p className="text-sm font-semibold tabular-nums text-[#f8fafc]">
-              {githubActivity.totalContributions}
+              {githubActivity.totalContributions || portfolioData.githubStats.yearlyCommits}
             </p>
           </div>
           <div>

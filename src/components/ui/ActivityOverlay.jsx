@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import githubActivity from '../../data/githubActivity.json'
+import { portfolioData } from '../../data/portfolioData'
 import {
   activityCounterRef,
   activityScrubRef,
@@ -104,15 +105,16 @@ export default function ActivityOverlay() {
         hudWrapRef.current.style.opacity = String(fade)
       }
 
-      if (counterValueRef.current) {
-        counterValueRef.current.textContent = String(
-          activityCounterRef.current.count,
-        )
-      }
+      const scrubProgress = Math.max(0, Math.min(1, activityScrubRef.current.progress))
+      const pct = Math.round(scrubProgress * 100)
 
-      const pct = Math.round(
-        Math.max(0, Math.min(1, activityScrubRef.current.progress)) * 100,
-      )
+      if (counterValueRef.current) {
+        const syncedTotal =
+          scrubProgress >= 0.999
+            ? portfolioData.githubStats.yearlyCommits
+            : activityCounterRef.current.count
+        counterValueRef.current.textContent = String(syncedTotal)
+      }
       if (sliderInputRef.current && !activityScrubRef.current.active) {
         sliderInputRef.current.value = String(pct)
       }
