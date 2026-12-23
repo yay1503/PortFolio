@@ -139,6 +139,7 @@ export const usePortfolioStore = create((set) => ({
   targetScrollProgress: null,
   selectedPlanet: null,
   pendingPlanetId: null,
+  activeProjectId: 'gpt-from-scratch',
   focusedConstellation: null,
   focusedActivityMonth: null,
   hoveredDistantRepo: null,
@@ -311,6 +312,7 @@ export const usePortfolioStore = create((set) => ({
   },
   setSelectedPlanet: (selectedPlanet) => set({ selectedPlanet }),
   setPendingPlanetId: (pendingPlanetId) => set({ pendingPlanetId }),
+  setActiveProjectId: (activeProjectId) => set({ activeProjectId }),
   setFocusedConstellation: (focusedConstellation) =>
     set({ focusedConstellation }),
   setFocusedActivityMonth: (focusedActivityMonth) =>

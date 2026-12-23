@@ -38,7 +38,7 @@ import FlightController from './components/act5/FlightController'
 import GravitationalLensing from './components/act5/GravitationalLensing'
 import LocalSpaceField from './components/act5/LocalSpaceField'
 import OrbitOfWork from './components/act5/OrbitOfWork'
-import ProjectWorlds from './components/act5/ProjectWorlds'
+import ProjectsHorizon3D from './components/ProjectsHorizon3D'
 import SkillsConstellations from './components/act5/SkillsConstellations'
 import EducationAstrolabe3D from './components/EducationAstrolabe3D'
 import StardustSystem from './components/shared/StardustSystem'
@@ -53,8 +53,7 @@ import DepartureRearCamOverlay from './components/ui/DepartureRearCamOverlay'
 import { usePrefersReducedMotion } from './utils/reducedMotion'
 import { DEPARTURE_PHASES } from './utils/departureTimeline'
 import EducationOverlay from './components/ui/EducationOverlay'
-import ProjectPanel from './components/ui/ProjectPanel'
-import ProjectsOverlay from './components/ui/ProjectsOverlay'
+import ProjectsHorizonHUD from './components/ProjectsHorizonHUD'
 import SkillsOrrery from './components/SkillsOrrery'
 import SkillsOrrery3D from './components/SkillsOrrery3D'
 import TopNav from './components/ui/TopNav'
@@ -339,7 +338,7 @@ export default function App() {
             <FlightController />
             <SkillsConstellations />
             <SkillsOrrery3D />
-            <ProjectWorlds />
+            <ProjectsHorizon3D />
             <OrbitOfWork />
             <DistantRepoGalaxy />
             <EducationAstrolabe3D />
@@ -369,14 +368,13 @@ export default function App() {
         <>
           <AboutOverlay />
           <SkillsOrrery />
-          <ProjectsOverlay />
+          <ProjectsHorizonHUD />
           <ActivityOverlay />
           <EducationOverlay />
           <ContactOverlay />
           <DepartureHUD />
           <DepartureRearCamOverlay />
           <DepartureEndingOverlay />
-          <ProjectPanel />
         </>
       )}
     </div>

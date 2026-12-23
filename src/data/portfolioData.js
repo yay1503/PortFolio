@@ -457,9 +457,9 @@ export const portfolioData = {
       id: 'cheiron',
       title: 'CHEIRON',
       planetType: 'ringed',
-      tagline: 'JavaScript web application.',
+      tagline: 'Real-time P2P video and gesture arena built with React & Node.js.',
       description:
-        'Full-stack JavaScript project built and maintained on GitHub. (Add a 1-2 line summary of CHEIRON here.)',
+        'Interactive real-time peer-to-peer video and gesture arena combining a responsive React frontend with a low-latency Node.js signaling backend.',
       tools: ['JavaScript', 'React', 'Node.js'],
       screenshots: ['/images/projects/cheiron.png'],
       github: 'https://github.com/yay1503/CHEIRON',
