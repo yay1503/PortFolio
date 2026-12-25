@@ -1,5 +1,15 @@
 @import "tailwindcss";
 
+:root {
+  --font-display: 'Satoshi', 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, 'Liberation Mono', monospace;
+}
+
+@theme inline {
+  --font-sans: var(--font-display);
+  --font-mono: var(--font-mono);
+}
+
 @keyframes ctaPulse {
   0%,
   100% {
@@ -52,7 +62,7 @@
     overflow: hidden;
     background-color: #02030a;
     color: #e2e8f0;
-    font-family: 'Satoshi', 'Plus Jakarta Sans', ui-sans-serif, system-ui, -apple-system, sans-serif;
+    font-family: var(--font-display);
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
@@ -60,5 +70,43 @@
   ::selection {
     background-color: rgba(56, 189, 248, 0.28);
     color: #f8fafc;
+  }
+}
+
+@layer components {
+  .type-eyebrow {
+    font-family: var(--font-mono);
+    font-size: 0.71875rem; /* 11.5px */
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.22em;
+    line-height: 1.2;
+  }
+
+  .type-subtitle {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem; /* 11px */
+    font-weight: 400;
+    text-transform: uppercase;
+    letter-spacing: 0.16em;
+    line-height: 1.4;
+    color: rgba(148, 163, 184, 0.85);
+  }
+
+  .type-h1 {
+    font-family: var(--font-display);
+    font-size: clamp(2rem, 3.2vw, 3rem);
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: #f8fafc;
+    line-height: 1.08;
+  }
+
+  .type-body {
+    font-family: var(--font-display);
+    font-size: 0.90625rem; /* 14.5px */
+    font-weight: 400;
+    color: #cbd5e1;
+    line-height: 1.6;
   }
 }

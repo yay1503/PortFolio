@@ -87,7 +87,7 @@ export default function TopNav() {
           type="button"
           onClick={() => handleSelectSection(0)}
           disabled={!isVisible}
-          className={`py-1 text-left text-xs font-medium uppercase tracking-[0.28em] text-slate-100 transition-colors duration-200 hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] sm:text-[13px] ${
+          className={`py-1 text-left font-mono text-xs font-medium uppercase tracking-[0.24em] text-slate-100 transition-colors duration-200 hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] sm:text-[13px] ${
             isVisible ? 'pointer-events-auto' : 'pointer-events-none'
           }`}
         >
@@ -184,7 +184,7 @@ export default function TopNav() {
                 onClick={() => handleSelectSection(section.progress)}
                 disabled={!isVisible}
                 aria-current={isActive ? 'location' : undefined}
-                className={`relative py-1.5 text-[10px] uppercase tracking-[0.18em] drop-shadow-[0_1px_6px_rgba(3,5,12,0.95)] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] sm:text-[11px] sm:tracking-[0.22em] ${
+                className={`relative py-1.5 font-mono text-[10px] uppercase tracking-[0.18em] drop-shadow-[0_1px_6px_rgba(3,5,12,0.95)] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] sm:text-[11px] sm:tracking-[0.20em] ${
                   isActive
                     ? 'font-medium text-white'
                     : 'font-normal text-slate-200 hover:text-white'

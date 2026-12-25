@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import SectionHeader from './SectionHeader'
 import { STOP_BY_ID } from '../config/flightStops'
 import { portfolioData } from '../data/portfolioData'
 import { scrollProgressRef, usePortfolioStore } from '../store/usePortfolioStore'
@@ -271,18 +272,14 @@ export default function ProjectsHorizonHUD() {
       }`}
     >
       <div ref={wrapRef} className="relative h-full w-full">
-        {/* Top-left section marker dynamically tinted to the active world */}
-        <div className="fixed top-20 left-6 hidden md:block sm:top-24 sm:left-9">
-          <p
-            className="font-mono text-[10.5px] font-medium uppercase tracking-[0.30em] transition-colors duration-500 sm:text-[11px]"
-            style={{ color: accent }}
-          >
-            03 / PROJECTS
-          </p>
-          <p className="mt-1 font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#94A3B8]">
-            ORBITAL ARCHIVE // SELECT HORIZON
-          </p>
-        </div>
+        {/* Unified top-left section header dynamically tinted to the active world */}
+        <SectionHeader
+          index="03"
+          section="PROJECTS"
+          subtitle="ORBITAL DOSSIER // SELECT WORLD TO INSPECT"
+          accentColor={accent}
+          className="hidden md:flex"
+        />
 
         {/* Desktop Minimal Edge-Mounted Flank Navigation Buttons (‹ / ›) */}
         {!isMobile && (
@@ -324,7 +321,7 @@ export default function ProjectsHorizonHUD() {
         >
           {isMobile && (
             <p
-              className="mb-2 font-mono text-[9.5px] font-medium uppercase tracking-[0.30em] transition-colors duration-500"
+              className="type-eyebrow mb-2 transition-colors duration-500"
               style={{ color: accent }}
             >
               03 / PROJECTS
@@ -348,7 +345,7 @@ export default function ProjectsHorizonHUD() {
               <div className="min-w-0">
                 <p
                   data-testid="projects-hud-eyebrow"
-                  className="font-mono text-[10.5px] font-medium uppercase tracking-[0.28em] tabular-nums transition-colors duration-500 md:text-[11px]"
+                  className="type-eyebrow tabular-nums transition-colors duration-500"
                   style={{ color: accent }}
                 >
                   <span>{decodedIndex}</span>
@@ -362,12 +359,12 @@ export default function ProjectsHorizonHUD() {
                 >
                   <h2
                     data-testid="projects-hud-title"
-                    className="mt-2 text-[32px] font-bold leading-[1.04] tracking-[-0.03em] text-[#F8FAFC] sm:text-[38px] md:mt-2.5 md:text-[44px] lg:text-[52px]"
+                    className="mt-2 font-sans text-[32px] font-bold leading-[1.04] tracking-[-0.025em] text-[#F8FAFC] sm:text-[38px] md:mt-2.5 md:text-[44px] lg:text-[52px]"
                   >
                     {activeProject.title}
                   </h2>
 
-                  <p className="mt-2 max-w-[52ch] text-[13.5px] font-normal leading-snug text-[#CBD5E1] md:mt-2.5 md:text-[16px] lg:text-[17px]">
+                  <p className="mt-2 max-w-[52ch] font-sans text-[13.5px] font-normal leading-snug text-[#CBD5E1] md:mt-2.5 md:text-[16px] lg:text-[17px]">
                     {activeProject.tagline}
                   </p>
 
@@ -467,7 +464,7 @@ export default function ProjectsHorizonHUD() {
                   className="pointer-events-none absolute bottom-0 right-0 hidden h-2 w-2 border-b border-r border-white/22 md:block"
                 />
 
-                <p className="line-clamp-3 text-[12.5px] leading-[1.52] text-[#CBD5E1]/90 md:line-clamp-none md:text-[14.5px] md:leading-[1.65] md:text-[#94A3B8]">
+                <p className="type-body line-clamp-3 text-[12.5px] leading-[1.52] md:line-clamp-none md:text-[14.5px]">
                   {activeProject.description}
                 </p>
 

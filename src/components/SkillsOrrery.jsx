@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import SectionHeader from './SectionHeader'
 import { portfolioData } from '../data/portfolioData'
 import { useOrreryStore } from '../store/useOrreryStore'
 import { scrollProgressRef, usePortfolioStore } from '../store/usePortfolioStore'
@@ -139,20 +140,17 @@ export default function SkillsOrrery() {
       className="pointer-events-none fixed inset-0 z-10 flex flex-col select-none transition-opacity duration-500 ease-out"
       style={{ opacity: 0 }}
     >
-      {/* Minimal Top Centered Header */}
-      <div className="mx-auto flex w-full max-w-3xl flex-col items-center px-4 pt-[7.5rem] text-center sm:pt-[4.85rem]">
-        <h2 className="text-xl font-semibold tracking-[-0.02em] text-[#F8FAFC] sm:text-2xl md:text-[1.75rem]">
-          My Universe of Skills
-        </h2>
-        <p className="mt-1 font-mono text-[10px] uppercase tracking-[0.26em] text-[#E8E4DC]/65 sm:text-[10.5px]">
-          {isMobile ? 'TAP A SKILL TO TRACE STACK' : 'HOVER A STAR TO TRACE STACK'}
-        </p>
-      </div>
+      <SectionHeader
+        index="02"
+        section="SKILLS"
+        title="My Universe of Skills"
+        subtitle={isMobile ? 'TAP A SKILL TO TRACE STACK' : 'HOVER A STAR TO TRACE STACK'}
+      />
 
       {/* MOBILE FALLBACK (< 768px): Clean stacked telemetry layout */}
       {isMobile && (
         <div
-          className={`mx-auto mt-3 w-full max-w-md flex-1 space-y-3 overflow-y-auto px-4 pb-28 ${interactive ? 'pointer-events-auto' : 'pointer-events-none'
+          className={`mx-auto mt-3 w-full max-w-md flex-1 space-y-3 overflow-y-auto px-4 pt-[11.5rem] pb-28 ${interactive ? 'pointer-events-auto' : 'pointer-events-none'
             }`}
         >
           <section className="rounded-xl border border-white/10 bg-[#040814]/82 p-3 backdrop-blur-md">
@@ -295,7 +293,7 @@ export default function SkillsOrrery() {
             </div>
           </div>
 
-          <p className="mt-1.5 text-[11.5px] leading-snug text-slate-300">
+          <p className="type-body mt-1.5 text-[12.5px] leading-snug">
             {selectedNode.detail}
           </p>
 

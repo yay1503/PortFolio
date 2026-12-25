@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import SectionHeader from '../SectionHeader'
 import { portfolioData } from '../../data/portfolioData'
 import {
   blackHoleScreenRef,
@@ -354,6 +355,14 @@ export default function ContactOverlay() {
         />
       </svg>
 
+      {/* Unified top-left section header */}
+      <SectionHeader
+        index="06"
+        section="CONTACT"
+        subtitle="LAST TRANSMISSION // OPEN CHANNEL"
+        className="hidden md:flex"
+      />
+
       {/* Right-half editorial contact container (left: ~54% to 92% on desktop) */}
       <div className="flex h-full w-full items-center px-5 pt-20 pb-10 sm:px-9">
         <section
@@ -362,13 +371,10 @@ export default function ContactOverlay() {
           className="w-full md:ml-[62%] md:w-[33%]"
         >
           {/* Header */}
-          <p className="text-[10px] font-medium uppercase tracking-[0.32em] text-[#38bdf8] sm:text-[11px]">
-            06 / CONTACT
-          </p>
-          <h2 className="mt-3 text-[2rem] font-semibold leading-[1.06] tracking-[-0.03em] text-slate-50 sm:text-[2.65rem]">
-            LAST TRANSMISSION
+          <h2 className="type-h1 text-[2rem] sm:text-[2.65rem]">
+            Last Transmission
           </h2>
-          <p className="mt-2.5 text-sm font-normal tracking-[0.015em] text-slate-300/80 sm:text-[15px]">
+          <p className="type-body mt-2.5 text-sm sm:text-[15px]">
             Before the signal fades.
           </p>
 
@@ -392,7 +398,7 @@ export default function ContactOverlay() {
               <a
                 href={`mailto:${contact.email}`}
                 tabIndex={showSection ? 0 : -1}
-                className="min-w-0 truncate text-sm font-medium tracking-[0.01em] text-slate-100 transition-colors duration-200 hover:text-[#FFF6E4] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFB347] sm:text-[17px]"
+                className="min-w-0 truncate font-mono text-sm font-medium tracking-[0.01em] text-slate-100 transition-colors duration-200 hover:text-[#FFF6E4] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFB347] sm:text-[16px]"
               >
                 {contact.email}
               </a>
@@ -402,7 +408,7 @@ export default function ContactOverlay() {
                 onClick={handleCopyEmail}
                 disabled={!showSection}
                 aria-live="polite"
-                className="relative shrink-0 cursor-pointer rounded-full border border-[#FFB347]/55 bg-[#FFB347]/12 px-4 py-1.5 text-[11px] font-medium uppercase tracking-[0.12em] text-[#FFD98A] transition-all duration-200 hover:border-[#FFB347] hover:bg-[#FFB347]/24 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFB347]"
+                className="relative shrink-0 cursor-pointer rounded-full border border-[#FFB347]/55 bg-[#FFB347]/12 px-4 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-[#FFD98A] transition-all duration-200 hover:border-[#FFB347] hover:bg-[#FFB347]/24 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFB347]"
               >
                 {copied ? 'Signal copied' : 'Copy'}
               </button>
@@ -451,7 +457,7 @@ export default function ContactOverlay() {
                 target="_blank"
                 rel="noopener noreferrer"
                 tabIndex={showSection ? 0 : -1}
-                className="relative inline-flex items-center gap-3 rounded-full border border-[#DDE6F5]/40 bg-[#070c1a]/82 px-5 py-2.5 text-sm font-medium tracking-[0.02em] text-[#DDE6F5] backdrop-blur-md transition-all duration-200 hover:border-[#DDE6F5]/75 hover:bg-[#0c1329]/90 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#7B61FF] sm:px-6 sm:py-3 sm:text-[15px]"
+                className="relative inline-flex items-center gap-3 rounded-full border border-[#DDE6F5]/40 bg-[#070c1a]/82 px-5 py-2.5 font-mono text-sm font-medium tracking-[0.02em] text-[#DDE6F5] backdrop-blur-md transition-all duration-200 hover:border-[#DDE6F5]/75 hover:bg-[#0c1329]/90 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#7B61FF] sm:px-6 sm:py-3 sm:text-[14.5px]"
               >
                 <svg
                   width="18"
@@ -491,7 +497,7 @@ export default function ContactOverlay() {
             beginDeparture()
           }}
           tabIndex={showSection ? 0 : -1}
-          className="pointer-events-none cursor-pointer rounded-full border border-slate-300/20 bg-[#040712]/65 px-5 py-2 text-[11px] font-medium uppercase tracking-[0.22em] text-slate-300/80 backdrop-blur-md transition-colors duration-200 hover:border-[#FFB347]/50 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFB347]"
+          className="pointer-events-none cursor-pointer rounded-full border border-slate-300/20 bg-[#040712]/65 px-5 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.22em] text-slate-300/80 backdrop-blur-md transition-colors duration-200 hover:border-[#FFB347]/50 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFB347]"
         >
           Begin departure ↓
         </button>
@@ -503,7 +509,7 @@ export default function ContactOverlay() {
           <button
             type="button"
             onClick={handleSkipToContact}
-            className="pointer-events-auto cursor-pointer rounded-full border border-slate-400/25 bg-[#040712]/70 px-4 py-1.5 text-[11px] font-medium uppercase tracking-[0.18em] text-slate-300 backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8]/55 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
+            className="pointer-events-auto cursor-pointer rounded-full border border-slate-400/25 bg-[#040712]/70 px-4 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-slate-300 backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8]/55 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
           >
             Skip to contact
           </button>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import SectionHeader from '../SectionHeader'
 import { portfolioData } from '../../data/portfolioData'
 import {
   educationMissionRef,
@@ -225,11 +226,11 @@ export default function EducationOverlay() {
                     {tag}
                   </p>
 
-                  <h3 className="mt-2.5 text-[26px] font-semibold leading-tight tracking-[-0.025em] text-[#F8FAFC] sm:text-[32px]">
+                  <h3 className="mt-2.5 font-sans text-[26px] font-bold leading-tight tracking-[-0.025em] text-[#F8FAFC] sm:text-[32px]">
                     {edu.institution}
                   </h3>
 
-                  <p className="mt-1 text-[13.5px] font-medium tracking-[0.01em] text-[#CBD5E1]">
+                  <p className="mt-1 font-sans text-[13.5px] font-medium tracking-[0.01em] text-[#CBD5E1]">
                     {edu.subtitle}
                   </p>
 
@@ -240,12 +241,12 @@ export default function EducationOverlay() {
                     animated={showOverlay}
                   />
 
-                  <p className="mt-5 max-w-[54ch] text-[13.5px] leading-relaxed text-[#CBD5E1]/90">
+                  <p className="type-body mt-5 max-w-[54ch] text-[13.5px]">
                     {edu.summary}
                   </p>
 
                   {bullets.length > 0 && (
-                    <ul className="mt-4 space-y-2 text-[12.5px] leading-relaxed text-[#CBD5E1]/85">
+                    <ul className="type-body mt-4 space-y-2 text-[12.5px]">
                       {bullets.map((line) => (
                         <li key={line} className="flex items-start gap-2.5">
                           <span
@@ -326,10 +327,10 @@ export default function EducationOverlay() {
             style={{ touchAction: 'pan-y' }}
             className="pointer-events-auto h-full w-full overflow-x-hidden overflow-y-auto px-6 pt-32 pb-12"
           >
-            <p className="font-mono text-[10px] font-medium uppercase tracking-[0.30em] text-[#E6C280]">
+            <p className="type-eyebrow text-[#E6C280]">
               05 / EDUCATION
             </p>
-            <p className="mt-1 font-mono text-[9.5px] uppercase tracking-[0.20em] text-[#94A3B8]">
+            <p className="type-subtitle mt-1.5">
               ACADEMIC TRAJECTORY // TAP STAGE TO INSPECT
             </p>
 
@@ -338,15 +339,12 @@ export default function EducationOverlay() {
         )
       ) : (
         <div key="education-desktop" ref={wrapRef} className="relative h-full w-full">
-          {/* Top-left section marker & restrained monospace subtitle */}
-          <div className="fixed top-20 left-6 sm:top-24 sm:left-9">
-            <p className="font-mono text-[10.5px] font-medium uppercase tracking-[0.30em] text-[#E6C280] sm:text-[11px]">
-              05 / EDUCATION
-            </p>
-            <p className="mt-1 font-mono text-[9.5px] uppercase tracking-[0.22em] text-[#94A3B8]">
-              ACADEMIC TRAJECTORY // SELECT STAGE TO INSPECT
-            </p>
-          </div>
+          {/* Unified top-left section header */}
+          <SectionHeader
+            index="05"
+            section="EDUCATION"
+            subtitle="ACADEMIC TRAJECTORY // SELECT STAGE TO INSPECT"
+          />
 
           {/* Left ~45% remains 100% open (pointer-events-none) for EducationAstrolabe3D */}
           {/* Right ~52% hosts the vertically centered borderless Editorial Flight Log */}

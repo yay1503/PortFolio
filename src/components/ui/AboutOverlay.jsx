@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import SectionHeader from '../SectionHeader'
 import { portfolioData } from '../../data/portfolioData'
 import {
   scrollProgressRef,
@@ -71,6 +72,13 @@ export default function AboutOverlay() {
         showSection ? 'opacity-100' : 'opacity-0'
       }`}
     >
+      <SectionHeader
+        index="01"
+        section="ABOUT"
+        subtitle="SYSTEMS & AI ENGINEER // IIT JODHPUR"
+        className="hidden md:flex"
+      />
+
       {/* Desktop: floats cleanly on the right half; Mobile: stacks cleanly in lower viewport */}
       <div className="mx-auto flex h-full w-full max-w-7xl flex-col justify-end px-4 pt-24 pb-11 sm:px-9 md:flex-row md:items-center md:justify-end md:pt-20 md:pb-16">
         <section
@@ -78,13 +86,8 @@ export default function AboutOverlay() {
           aria-label="About Jay Patil"
           className="w-full max-h-[calc(100vh-10rem)] overflow-y-auto rounded-2xl border border-slate-200/10 bg-[#03050c]/78 px-4 py-4 backdrop-blur-md md:max-h-none md:w-[47%] md:max-w-[548px] md:overflow-visible md:border-slate-200/[0.08] md:bg-[#03050c]/58 md:px-8 md:py-8 lg:w-[45%]"
         >
-          {/* Section eyebrow */}
-          <p className="text-[10px] font-medium uppercase tracking-[0.32em] text-[#38bdf8] sm:text-[11px]">
-            01 / ABOUT
-          </p>
-
           {/* Identity row: photo or automatic JP monogram + name & title */}
-          <div className="mt-2.5 flex items-center gap-3.5 sm:gap-4 md:mt-5">
+          <div className="flex items-center gap-3.5 sm:gap-4">
             <div className="relative flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[#38bdf8]/40 bg-[#070d1f] sm:h-14 sm:w-14">
               {!imgFailed && about.photo ? (
                 <img
@@ -96,7 +99,7 @@ export default function AboutOverlay() {
               ) : (
                 <span
                   aria-label={`${about.name} monogram`}
-                  className="text-xs font-semibold tracking-[0.14em] text-[#38bdf8] sm:text-base"
+                  className="font-mono text-xs font-semibold tracking-[0.14em] text-[#38bdf8] sm:text-base"
                 >
                   {monogram}
                 </span>
@@ -104,22 +107,22 @@ export default function AboutOverlay() {
             </div>
 
             <div className="min-w-0">
-              <h1 className="text-[1.375rem] font-semibold tracking-[-0.025em] text-slate-50 sm:text-[2rem] sm:leading-[1.15]">
+              <h1 className="font-sans text-[1.5rem] font-bold tracking-[-0.025em] text-[#F8FAFC] sm:text-[2.15rem] sm:leading-[1.08]">
                 {about.name}
               </h1>
-              <p className="mt-0.5 text-[11.5px] font-normal tracking-[0.02em] text-slate-300/90 sm:mt-1 sm:text-[13px]">
+              <p className="mt-1 font-mono text-[10.5px] uppercase tracking-[0.14em] text-slate-300/85 sm:text-[11px]">
                 {about.title}
               </p>
             </div>
           </div>
 
           {/* Bio paragraph */}
-          <p className="mt-3 max-w-[52ch] text-[12.5px] leading-[1.56] text-slate-200/90 md:mt-6 md:text-[15px] md:leading-[1.7]">
+          <p className="type-body mt-4 max-w-[52ch] text-[13px] md:mt-6 md:text-[15px]">
             {about.bio}
           </p>
 
           {/* Subtle italicized quote */}
-          <blockquote className="mt-2.5 text-[11.5px] italic leading-relaxed tracking-[0.01em] text-slate-400 md:mt-5 md:text-[13px]">
+          <blockquote className="mt-2.5 font-sans text-[12px] italic leading-relaxed tracking-[0.01em] text-slate-400 md:mt-5 md:text-[13.5px]">
             &ldquo;{about.quote}&rdquo;
           </blockquote>
 
@@ -133,7 +136,7 @@ export default function AboutOverlay() {
                 <span
                   title={moon.detail}
                   tabIndex={isAboutActive ? 0 : -1}
-                  className={`inline-flex items-center gap-1.5 rounded-full border border-slate-700/75 bg-[#060b18]/85 px-2.5 py-1 text-[10.5px] font-medium tracking-[0.03em] text-slate-200 transition-colors duration-200 hover:border-[#38bdf8]/55 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] sm:text-[11px] ${
+                  className={`inline-flex items-center gap-1.5 rounded-full border border-slate-700/75 bg-[#060b18]/85 px-2.5 py-1 font-mono text-[10.5px] font-medium tracking-[0.04em] text-slate-200 transition-colors duration-200 hover:border-[#38bdf8]/55 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] sm:text-[11px] ${
                     isAboutActive ? 'pointer-events-auto' : 'pointer-events-none'
                   }`}
                 >
@@ -157,7 +160,7 @@ export default function AboutOverlay() {
         ref={cueRef}
         className="pointer-events-none fixed inset-x-0 bottom-3.5 z-10 flex flex-col items-center gap-1 sm:bottom-6"
       >
-        <span className="text-[10px] font-normal uppercase tracking-[0.28em] text-slate-400">
+        <span className="font-mono text-[10px] font-normal uppercase tracking-[0.24em] text-slate-400">
           Scroll to explore
         </span>
         <svg

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import SectionHeader from '../SectionHeader'
 import githubActivity from '../../data/githubActivity.json'
 import { portfolioData } from '../../data/portfolioData'
 import {
@@ -168,9 +169,8 @@ export default function ActivityOverlay() {
   return (
     <div
       aria-hidden={!isActivityActive}
-      className={`pointer-events-none fixed inset-0 z-10 select-none transition-opacity duration-500 ease-out ${
-        showOverlay ? 'opacity-100' : 'opacity-0'
-      }`}
+      className={`pointer-events-none fixed inset-0 z-10 select-none transition-opacity duration-500 ease-out ${showOverlay ? 'opacity-100' : 'opacity-0'
+        }`}
     >
       {isMobile ? (
         isActivityActive && (
@@ -181,32 +181,26 @@ export default function ActivityOverlay() {
         )
       ) : (
         <div ref={hudWrapRef} className="relative h-full w-full">
-          {/* Top-left editorial header */}
-          <div className="fixed top-20 left-6 sm:top-24 sm:left-9">
-            <p className="text-[10px] font-medium uppercase tracking-[0.32em] text-[#38bdf8] sm:text-[11px]">
-              04 / ACTIVITY
-            </p>
-            <h2 className="mt-1.5 text-xl font-semibold tracking-[-0.02em] text-[#f8fafc] drop-shadow-[0_2px_14px_rgba(3,5,12,0.95)] sm:text-2xl">
-              Orbit of Work — 365 days of commits
-            </h2>
-            <p className="mt-1 text-[11px] tracking-[0.06em] text-slate-300/80">
-              Drag spiral to tilt · Hover stars for exact count · Click a month
-              to zoom
-            </p>
+          {/* Unified top-left section header */}
+          <SectionHeader
+            index="04"
+            section="ACTIVITY"
+            title="Orbit of Work"
+            subtitle="365-DAY CONTRIBUTION SPIRAL // DRAG TO TILT · HOVER TO INSPECT"
+          />
 
-            {focusedActivityMonth !== null && (
-              <button
-                type="button"
-                onClick={handleResetView}
-                onPointerDown={stopHudPropagation}
-                className="pointer-events-auto mt-3 inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#38bdf8]/45 bg-[#03050c]/85 px-3.5 py-1.5 text-[11px] font-medium uppercase tracking-[0.18em] text-[#bae6fd] backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
-              >
-                <span>← Reset view</span>
-                <span className="text-slate-500">·</span>
-                <span className="text-[#38bdf8]">{focusedActivityMonth}</span>
-              </button>
-            )}
-          </div>
+          {focusedActivityMonth !== null && (
+            <button
+              type="button"
+              onClick={handleResetView}
+              onPointerDown={stopHudPropagation}
+              className="pointer-events-auto fixed top-[13.5rem] left-6 z-20 inline-flex cursor-pointer items-center gap-2 rounded-full border border-[#38bdf8]/45 bg-[#03050c]/85 px-3.5 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-[#bae6fd] backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8] hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8] sm:top-[14.25rem] sm:left-9"
+            >
+              <span>← Reset view</span>
+              <span className="text-slate-500">·</span>
+              <span className="text-[#38bdf8]">{focusedActivityMonth}</span>
+            </button>
+          )}
 
           {/* Stable upper-right floating preview card when hovering Distant Repo Galaxy */}
           {hoveredDistantRepo !== null && (
@@ -217,7 +211,7 @@ export default function ActivityOverlay() {
               onPointerDown={stopHudPropagation}
               className="pointer-events-auto fixed top-[30.75rem] right-6 z-20 w-[300px] rounded-xl border border-[#38bdf8]/35 bg-[#03050c]/92 p-3.5 text-left shadow-[0_12px_36px_rgba(3,5,12,0.9)] backdrop-blur-md sm:right-9"
             >
-              <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center justify-between gap-2 font-mono">
                 <span className="text-[9.5px] font-medium uppercase tracking-[0.22em] text-[#38bdf8]">
                   Distant Repo Cluster
                 </span>
@@ -226,15 +220,15 @@ export default function ActivityOverlay() {
                 </span>
               </div>
 
-              <h3 className="mt-1.5 text-sm font-semibold tracking-[-0.01em] text-[#f8fafc]">
+              <h3 className="mt-1.5 font-sans text-sm font-semibold tracking-[-0.02em] text-[#F8FAFC]">
                 {hoveredDistantRepo.repo.name}
               </h3>
 
-              <p className="mt-1 line-clamp-2 text-[11.5px] leading-relaxed text-slate-300/85">
+              <p className="type-body mt-1 line-clamp-2 text-[12px] leading-relaxed">
                 {hoveredDistantRepo.repo.description}
               </p>
 
-              <div className="mt-2.5 flex flex-wrap gap-1">
+              <div className="mt-2.5 flex flex-wrap gap-1 font-mono">
                 {hoveredDistantRepo.clusters.map((repo) => (
                   <button
                     key={repo.name}
@@ -248,18 +242,17 @@ export default function ActivityOverlay() {
                         repo,
                       })
                     }}
-                    className={`cursor-pointer rounded px-1.5 py-0.5 text-[9.5px] transition-colors ${
-                      repo.idx === hoveredDistantRepo.activeIdx
-                        ? 'bg-[#38bdf8]/20 text-[#bae6fd]'
-                        : 'bg-slate-800/60 text-slate-400 hover:text-slate-200'
-                    }`}
+                    className={`cursor-pointer rounded px-1.5 py-0.5 text-[9.5px] transition-colors ${repo.idx === hoveredDistantRepo.activeIdx
+                      ? 'bg-[#38bdf8]/20 text-[#bae6fd]'
+                      : 'bg-slate-800/60 text-slate-400 hover:text-slate-200'
+                      }`}
                   >
                     {repo.name}
                   </button>
                 ))}
               </div>
 
-              <div className="mt-3 flex items-center justify-between border-t border-slate-200/10 pt-2.5 text-[11px] font-medium">
+              <div className="mt-3 flex items-center justify-between border-t border-slate-200/10 pt-2.5 font-mono text-[10.5px] font-medium">
                 <a
                   href={hoveredDistantRepo.repo.url}
                   target="_blank"
@@ -288,14 +281,14 @@ export default function ActivityOverlay() {
               className={`${hudInteractiveClass} justify-self-start rounded-xl border border-slate-200/12 bg-[#03050c]/78 px-4 py-3 backdrop-blur-md`}
               onPointerDown={stopHudPropagation}
             >
-              <div className="flex items-center gap-4 lg:gap-5">
+              <div className="flex items-center gap-4 font-mono lg:gap-5">
                 <div>
                   <p className="text-[9px] font-medium uppercase tracking-[0.2em] text-slate-400">
                     Total
                   </p>
                   <p
                     ref={counterValueRef}
-                    className="mt-0.5 text-lg font-semibold tabular-nums tracking-[-0.02em] text-[#f8fafc]"
+                    className="mt-0.5 text-lg font-semibold tabular-nums tracking-[-0.02em] text-[#F8FAFC]"
                   >
                     0
                   </p>
@@ -317,13 +310,13 @@ export default function ActivityOverlay() {
                   <p className="text-[9px] font-medium uppercase tracking-[0.2em] text-slate-400">
                     Longest Streak
                   </p>
-                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#f8fafc]">
+                  <p className="mt-0.5 text-sm font-semibold tabular-nums text-[#F8FAFC]">
                     {githubActivity.longestStreak}d
                   </p>
                 </div>
               </div>
 
-              <div className="mt-2.5 flex items-center gap-3 border-t border-slate-200/10 pt-2 text-[10px] tracking-[0.06em] text-slate-400">
+              <div className="mt-2.5 flex items-center gap-3 border-t border-slate-200/10 pt-2 font-mono text-[10px] tracking-[0.06em] text-slate-400">
                 <span className="inline-flex items-center gap-1.5">
                   <span className="h-1.5 w-1.5 rounded-full bg-slate-500" />
                   Quiet day
@@ -345,7 +338,7 @@ export default function ActivityOverlay() {
               onWheel={stopHudPropagation}
               className={`${hudInteractiveClass} w-[240px] justify-self-center rounded-xl border border-slate-200/12 bg-[#03050c]/78 px-4 py-2.5 backdrop-blur-md lg:w-[320px]`}
             >
-              <div className="mb-1.5 flex items-center justify-between text-[10px] uppercase tracking-[0.18em]">
+              <div className="mb-1.5 flex items-center justify-between font-mono text-[10px] uppercase tracking-[0.18em]">
                 <span className="text-slate-400">Year Scrubber</span>
                 <span
                   ref={scrubDateRef}
@@ -388,7 +381,7 @@ export default function ActivityOverlay() {
               target="_blank"
               rel="noopener noreferrer"
               onPointerDown={stopHudPropagation}
-              className={`${hudInteractiveClass} inline-flex justify-self-end items-center gap-1.5 rounded-full border border-slate-200/15 bg-[#03050c]/78 px-4 py-2 text-[11px] font-medium uppercase tracking-[0.18em] text-slate-200 backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8]/60 hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]`}
+              className={`${hudInteractiveClass} inline-flex justify-self-end items-center gap-1.5 rounded-full border border-slate-200/15 bg-[#03050c]/78 px-4 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-slate-200 backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8]/60 hover:text-[#38bdf8] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]`}
             >
               <span>View on GitHub</span>
               <span aria-hidden="true">↗</span>
