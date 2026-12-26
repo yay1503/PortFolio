@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import SectionHeader from '../SectionHeader'
 import { portfolioData } from '../../data/portfolioData'
 import {
-  blackHoleScreenRef,
   blackHoleUniformsRef,
   departureProgressRef,
   scrollProgressRef,
@@ -10,9 +9,81 @@ import {
 } from '../../store/usePortfolioStore'
 import { spaceAudio } from '../../utils/spaceAudio'
 
-const BEAM_COLORS = {
-  email: '#FFB347',
-  github: '#7B61FF',
+const CHAMFER_OUTER_CLIP =
+  'polygon(14px 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%, 0 14px)'
+const CHAMFER_INNER_CLIP =
+  'polygon(13.5px 0, 100% 0, 100% calc(100% - 13.5px), calc(100% - 13.5px) 100%, 0 100%, 0 13.5px)'
+
+function ArrowUpRightIcon() {
+  return (
+    <svg
+      width="11"
+      height="11"
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path d="M3 9L9 3M4 3h5v5" />
+    </svg>
+  )
+}
+
+function ArrowDownRightIcon() {
+  return (
+    <svg
+      width="12"
+      height="12"
+      viewBox="0 0 12 12"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="square"
+      strokeLinejoin="miter"
+      aria-hidden="true"
+      className="shrink-0"
+    >
+      <path d="M3 3l6 6M9 4v5H4" />
+    </svg>
+  )
+}
+
+function ChamferModule({ children, className = '', ariaLabel, testId }) {
+  return (
+    <div
+      aria-label={ariaLabel}
+      data-testid={testId}
+      className={`relative p-px ${className}`}
+      style={{
+        clipPath: CHAMFER_OUTER_CLIP,
+        backgroundColor: 'rgba(148, 163, 184, 0.22)',
+      }}
+    >
+      <div
+        className="relative h-full w-full"
+        style={{
+          clipPath: CHAMFER_INNER_CLIP,
+          backgroundColor: 'rgba(5, 7, 13, 0.88)',
+        }}
+      >
+        {children}
+      </div>
+
+      {/* Sharp 6px corner L-brackets on the two 90° corners (top-right & bottom-left) */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-0 right-0 h-[6px] w-[6px] border-t border-r border-[#E6C280]/65"
+      />
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0 left-0 h-[6px] w-[6px] border-b border-l border-[#E6C280]/65"
+      />
+    </div>
+  )
 }
 
 export default function ContactOverlay() {
@@ -29,54 +100,29 @@ export default function ContactOverlay() {
   const [copied, setCopied] = useState(false)
 
   const wrapperRef = useRef(null)
-  const panelRef = useRef(null)
+  const leftModuleRef = useRef(null)
+  const rightModuleRef = useRef(null)
+  const scrollCueRef = useRef(null)
+  const emailLinkRef = useRef(null)
+  const copyBtnRef = useRef(null)
+  const githubLinkRef = useRef(null)
+  const linkedinLinkRef = useRef(null)
+  const departureBtnRef = useRef(null)
   const lockedHiddenRef = useRef(false)
-  const departurePromptWrapRef = useRef(null)
-  const departurePromptBtnRef = useRef(null)
-  const emailBeaconRef = useRef(null)
-  const githubSatelliteRef = useRef(null)
-  const beamSvgRef = useRef(null)
-  const beamGlowPathRef = useRef(null)
-  const beamCorePathRef = useRef(null)
-  const beamTipDotRef = useRef(null)
-  const beamGradRef = useRef(null)
-  const beamStopStartRef = useRef(null)
-  const beamStopEndRef = useRef(null)
-  const orbitSvgRef = useRef(null)
-  const orbitPathRef = useRef(null)
-  const orbitDotRef = useRef(null)
-  const hoveredChannelRef = useRef(null)
-  const beamOpacityRef = useRef(0)
   const copyTimerRef = useRef(null)
 
   const contact = portfolioData.contact
   const githubDisplay = contact.github.replace(/^https?:\/\//, '')
+  const hasRealLinkedin =
+    typeof contact.linkedin === 'string' &&
+    contact.linkedin.trim().length > 0 &&
+    !/your-handle|example\.com/i.test(contact.linkedin)
+  const linkedinDisplay = hasRealLinkedin
+    ? contact.linkedin.replace(/^https?:\/\//, '')
+    : ''
+
   const isContactActive = activeSection === 'contact' && selectedPlanet === null
   const showPhaseSkip = isContactActive && contactPhase >= 2 && contactPhase <= 4
-
-  useEffect(() => {
-    const el = githubSatelliteRef.current
-    if (!el) return
-
-    const syncOrbitShape = () => {
-      const w = Math.max(120, Math.round(el.offsetWidth))
-      const h = Math.max(48, Math.round(el.offsetHeight))
-      const pad = 2
-      const r = Math.max(12, h / 2 - pad)
-      const x0 = r + pad
-      const x1 = w - r - pad
-      const yTop = pad
-      const yBot = h - pad
-      const d = `M ${x0} ${yTop} L ${x1} ${yTop} A ${r} ${r} 0 0 1 ${x1} ${yBot} L ${x0} ${yBot} A ${r} ${r} 0 0 1 ${x0} ${yTop} Z`
-      orbitSvgRef.current?.setAttribute('viewBox', `0 0 ${w} ${h}`)
-      orbitPathRef.current?.setAttribute('d', d)
-    }
-
-    syncOrbitShape()
-    const ro = new ResizeObserver(syncOrbitShape)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
 
   useEffect(() => {
     const raf = requestAnimationFrame(() => setEntered(true))
@@ -88,24 +134,13 @@ export default function ContactOverlay() {
       if (copyTimerRef.current) {
         clearTimeout(copyTimerRef.current)
       }
-      blackHoleUniformsRef.current.discBrightness = 1.0
     }
   }, [])
 
   useEffect(() => {
-    if (!isContactActive) {
-      hoveredChannelRef.current = null
-      blackHoleUniformsRef.current.discBrightness = 1.0
-    }
-  }, [isContactActive])
-
-  useEffect(() => {
     let rafId = 0
-    let lastTs = performance.now()
 
-    const tick = (now) => {
-      const dt = Math.min((now - lastTs) / 1000, 0.1)
-      lastTs = now
+    const tick = () => {
       const u = scrollProgressRef.current
       const dep = departureProgressRef.current
 
@@ -119,7 +154,6 @@ export default function ContactOverlay() {
       const isLockedHidden = lockedHiddenRef.current || !isContactActive || u < 0.88
       const wakeT = dep <= 0.025 ? 0 : Math.min(1, (dep - 0.025) / 0.015)
       const wakeEase = wakeT * wakeT * (3 - 2 * wakeT)
-
       const revealFade =
         u <= 0.86 ? 0 : Math.max(0, Math.min(1, (u - 0.86) / 0.08))
 
@@ -129,94 +163,37 @@ export default function ContactOverlay() {
         wrapperRef.current.style.pointerEvents = 'none'
       }
 
-      // Smoothly reveal at Stop 5 (0.86 -> 0.94) and lock hidden past 0.04 (zero ghosting during Departure)
-      if (panelRef.current) {
-        const fade = isLockedHidden ? 0 : revealFade * (1 - wakeEase)
-        const slideY = isLockedHidden ? 12 : (1 - revealFade) * 8 + wakeEase * 10
-        panelRef.current.style.opacity = fade.toFixed(3)
-        panelRef.current.style.visibility = isLockedHidden || fade <= 0.005 ? 'hidden' : 'visible'
-        panelRef.current.style.transform = `translate3d(0, ${slideY.toFixed(2)}px, 0)`
+      const fade = isLockedHidden ? 0 : revealFade * (1 - wakeEase)
+      const slideY = isLockedHidden ? 10 : (1 - revealFade) * 8 + wakeEase * 10
+      const visible = !isLockedHidden && fade > 0.005
+
+      if (leftModuleRef.current) {
+        leftModuleRef.current.style.opacity = fade.toFixed(3)
+        leftModuleRef.current.style.visibility = visible ? 'visible' : 'hidden'
+        leftModuleRef.current.style.transform = `translate3d(0, ${slideY.toFixed(2)}px, 0)`
       }
 
-      if (departurePromptWrapRef.current) {
-        const promptFade = isLockedHidden ? 0 : revealFade * (1 - wakeEase)
-        departurePromptWrapRef.current.style.opacity = promptFade.toFixed(3)
-        departurePromptWrapRef.current.style.visibility =
-          isLockedHidden || promptFade <= 0.005 ? 'hidden' : 'visible'
-        departurePromptWrapRef.current.style.transform = `translate3d(0, ${(wakeEase * 8).toFixed(2)}px, 0)`
+      if (rightModuleRef.current) {
+        rightModuleRef.current.style.opacity = fade.toFixed(3)
+        rightModuleRef.current.style.visibility = visible ? 'visible' : 'hidden'
+        rightModuleRef.current.style.transform = `translate3d(0, ${slideY.toFixed(2)}px, 0)`
+      }
+
+      if (scrollCueRef.current) {
+        scrollCueRef.current.style.opacity = fade.toFixed(3)
+        scrollCueRef.current.style.visibility = visible ? 'visible' : 'hidden'
+        scrollCueRef.current.style.transform = `translate3d(0, ${(wakeEase * 6).toFixed(2)}px, 0)`
       }
 
       const restInteractive = !isLockedHidden && wakeEase < 0.25
-      if (emailBeaconRef.current) {
-        emailBeaconRef.current.style.pointerEvents = restInteractive ? 'auto' : 'none'
-      }
-      if (githubSatelliteRef.current) {
-        githubSatelliteRef.current.style.pointerEvents = restInteractive ? 'auto' : 'none'
-      }
-      if (departurePromptBtnRef.current) {
-        departurePromptBtnRef.current.style.pointerEvents =
+      const pe = restInteractive ? 'auto' : 'none'
+      if (emailLinkRef.current) emailLinkRef.current.style.pointerEvents = pe
+      if (copyBtnRef.current) copyBtnRef.current.style.pointerEvents = pe
+      if (githubLinkRef.current) githubLinkRef.current.style.pointerEvents = pe
+      if (linkedinLinkRef.current) linkedinLinkRef.current.style.pointerEvents = pe
+      if (departureBtnRef.current) {
+        departureBtnRef.current.style.pointerEvents =
           restInteractive && dep < 0.025 ? 'auto' : 'none'
-      }
-      if (!restInteractive && hoveredChannelRef.current) {
-        hoveredChannelRef.current = null
-        blackHoleUniformsRef.current.discBrightness = 1.0
-      }
-
-      // Continuous violet dot orbiting the GitHub Satellite perimeter
-      if (orbitPathRef.current && orbitDotRef.current) {
-        const totalLen = orbitPathRef.current.getTotalLength()
-        if (totalLen > 0) {
-          const progress = ((now * 0.00018) % 1 + 1) % 1
-          const pt = orbitPathRef.current.getPointAtLength(progress * totalLen)
-          orbitDotRef.current.setAttribute('cx', pt.x.toFixed(2))
-          orbitDotRef.current.setAttribute('cy', pt.y.toFixed(2))
-        }
-      }
-
-      // Hover Light Beam connecting hovered channel rim to live Black Hole center
-      const hovered = hoveredChannelRef.current
-      const bh = blackHoleScreenRef.current
-      const targetBeamOp = hovered && bh.visible && restInteractive ? 1 : 0
-      beamOpacityRef.current +=
-        (targetBeamOp - beamOpacityRef.current) * Math.min(1, dt * 12)
-
-      if (beamSvgRef.current) {
-        if (beamOpacityRef.current <= 0.01) {
-          beamSvgRef.current.style.opacity = '0'
-        } else {
-          const activeEl =
-            hovered === 'email'
-              ? emailBeaconRef.current
-              : hovered === 'github'
-                ? githubSatelliteRef.current
-                : null
-
-          if (activeEl) {
-            const rect = activeEl.getBoundingClientRect()
-            const x1 = rect.left + 4
-            const y1 = rect.top + rect.height * 0.5
-            const x2 = bh.x
-            const y2 = bh.y
-            const midX = (x1 + x2) * 0.5
-            const ctrlY = (y1 + y2) * 0.5 - Math.abs(x1 - x2) * 0.09
-            const dAttr = `M ${x1.toFixed(1)} ${y1.toFixed(1)} Q ${midX.toFixed(1)} ${ctrlY.toFixed(1)} ${x2.toFixed(1)} ${y2.toFixed(1)}`
-            const color = BEAM_COLORS[hovered] || BEAM_COLORS.email
-
-            beamGlowPathRef.current?.setAttribute('d', dAttr)
-            beamGlowPathRef.current?.setAttribute('stroke', color)
-            beamCorePathRef.current?.setAttribute('d', dAttr)
-            beamTipDotRef.current?.setAttribute('cx', x1.toFixed(1))
-            beamTipDotRef.current?.setAttribute('cy', y1.toFixed(1))
-            beamTipDotRef.current?.setAttribute('fill', color)
-            beamGradRef.current?.setAttribute('x1', x1.toFixed(1))
-            beamGradRef.current?.setAttribute('y1', y1.toFixed(1))
-            beamGradRef.current?.setAttribute('x2', x2.toFixed(1))
-            beamGradRef.current?.setAttribute('y2', y2.toFixed(1))
-            beamStopStartRef.current?.setAttribute('stop-color', color)
-            beamStopEndRef.current?.setAttribute('stop-color', color)
-            beamSvgRef.current.style.opacity = beamOpacityRef.current.toFixed(3)
-          }
-        }
       }
 
       rafId = requestAnimationFrame(tick)
@@ -226,45 +203,50 @@ export default function ContactOverlay() {
     return () => cancelAnimationFrame(rafId)
   }, [isContactActive])
 
-  const handleChannelEnter = (channel) => {
-    if (!isContactActive) return
-    hoveredChannelRef.current = channel
-    blackHoleUniformsRef.current.discBrightness = 1.15
-    spaceAudio.playChime(channel === 'email' ? 660 : 528, 0.18)
-  }
-
-  const handleChannelLeave = (channel) => {
-    if (hoveredChannelRef.current === channel) {
-      hoveredChannelRef.current = null
-      blackHoleUniformsRef.current.discBrightness = 1.0
-    }
-  }
-
   const handleCopyEmail = async () => {
+    let didCopy = false
     try {
       if (navigator.clipboard?.writeText) {
         await navigator.clipboard.writeText(contact.email)
-      } else {
+        didCopy = true
+      }
+    } catch {
+      didCopy = false
+    }
+
+    if (!didCopy) {
+      try {
         const tempInput = document.createElement('textarea')
         tempInput.value = contact.email
         tempInput.setAttribute('readonly', '')
-        tempInput.style.position = 'absolute'
+        tempInput.style.position = 'fixed'
+        tempInput.style.opacity = '0'
         tempInput.style.left = '-9999px'
         document.body.appendChild(tempInput)
         tempInput.select()
-        document.execCommand('copy')
+        didCopy = document.execCommand('copy')
         document.body.removeChild(tempInput)
+      } catch {
+        didCopy = false
       }
+    }
+
+    if (didCopy) {
       setCopied(true)
-      spaceAudio.playChime(784, 0.3)
+      spaceAudio.playChime(784, 0.25)
       if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
       copyTimerRef.current = setTimeout(() => {
         setCopied(false)
-      }, 2500)
-    } catch {
-      // Fallback: open mail client if clipboard is strictly blocked
+      }, 1500)
+    } else {
       window.location.href = `mailto:${contact.email}`
     }
+  }
+
+  const handleInitiateDeparture = () => {
+    if (!isContactActive) return
+    spaceAudio.playChime(330, 0.4)
+    beginDeparture()
   }
 
   const handleSkipToContact = () => {
@@ -277,85 +259,15 @@ export default function ContactOverlay() {
   }
 
   const showSection = entered && isContactActive
-  const interactiveCls = showSection
-    ? 'pointer-events-auto'
-    : 'pointer-events-none'
 
   return (
     <div
       ref={wrapperRef}
       aria-hidden={!isContactActive}
-      className={`pointer-events-none fixed inset-0 z-20 select-none transition-opacity duration-300 ease-out ${
-        showSection ? 'opacity-100' : 'opacity-0'
-      }`}
+      className={`pointer-events-none fixed inset-0 z-20 select-none transition-opacity duration-300 ease-out ${showSection ? 'opacity-100' : 'opacity-0'
+        }`}
     >
-      {/* Interactive Hover Light Beam connecting Email Beacon / GitHub Satellite to Black Hole center */}
-      <svg
-        ref={beamSvgRef}
-        aria-hidden="true"
-        className="pointer-events-none fixed inset-0 h-full w-full"
-        style={{ opacity: 0 }}
-      >
-        <defs>
-          <filter id="contact-beam-glow" x="-20%" y="-20%" width="140%" height="140%">
-            <feGaussianBlur stdDeviation="3" result="blur" />
-            <feMerge>
-              <feMergeNode in="blur" />
-              <feMergeNode in="SourceGraphic" />
-            </feMerge>
-          </filter>
-          <linearGradient
-            ref={beamGradRef}
-            id="contact-beam-grad"
-            gradientUnits="userSpaceOnUse"
-            x1="800"
-            y1="450"
-            x2="547"
-            y2="450"
-          >
-            <stop
-              ref={beamStopStartRef}
-              offset="0%"
-              stopColor="#FFB347"
-              stopOpacity="0.95"
-            />
-            <stop offset="65%" stopColor="#FFF6E4" stopOpacity="0.55" />
-            <stop
-              ref={beamStopEndRef}
-              offset="100%"
-              stopColor="#FFB347"
-              stopOpacity="0.08"
-            />
-          </linearGradient>
-        </defs>
-        <path
-          ref={beamGlowPathRef}
-          d="M 800 450 Q 675 420 547 450"
-          fill="none"
-          stroke="#FFB347"
-          strokeOpacity="0.32"
-          strokeWidth="4"
-          filter="url(#contact-beam-glow)"
-        />
-        <path
-          ref={beamCorePathRef}
-          d="M 800 450 Q 675 420 547 450"
-          fill="none"
-          stroke="url(#contact-beam-grad)"
-          strokeWidth="1.5"
-          strokeLinecap="round"
-        />
-        <circle
-          ref={beamTipDotRef}
-          cx="800"
-          cy="450"
-          r="3.2"
-          fill="#FFB347"
-          filter="url(#contact-beam-glow)"
-        />
-      </svg>
-
-      {/* Unified top-left section header */}
+      {/* Unified top-left section header (hidden on mobile where TopNav wraps to 2 rows) */}
       <SectionHeader
         index="06"
         section="CONTACT"
@@ -363,153 +275,182 @@ export default function ContactOverlay() {
         className="hidden md:flex"
       />
 
-      {/* Right-half editorial contact container (left: ~54% to 92% on desktop) */}
-      <div className="flex h-full w-full items-center px-5 pt-20 pb-10 sm:px-9">
-        <section
-          ref={panelRef}
-          aria-label="Contact Jay Patil"
-          className="w-full md:ml-[62%] md:w-[33%]"
-        >
-          {/* Header */}
-          <h2 className="type-h1 text-[2rem] sm:text-[2.65rem]">
-            Last Transmission
-          </h2>
-          <p className="type-body mt-2.5 text-sm sm:text-[15px]">
-            Before the signal fades.
-          </p>
+      {/* Cockpit floor dock: stacks cleanly on mobile (< 768px), splits to bottom-left & bottom-right on desktop */}
+      <div className="pointer-events-none fixed inset-x-4 bottom-[56px] flex flex-col gap-3 md:inset-x-9 md:bottom-[60px] md:flex-row md:items-end md:justify-between md:gap-8">
+        {/* Bottom-Left Module — COMMS // CH-06 */}
+        <section ref={leftModuleRef} className="w-full md:w-[420px]">
+          <ChamferModule
+            ariaLabel="Contact Jay Patil"
+            testId="comms-module"
+          >
+            {/* Instrument Header Bar */}
+            <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-2">
+              <div className="flex items-center gap-2">
+                <span
+                  aria-hidden="true"
+                  className="inline-block h-[5px] w-[5px] shrink-0 bg-[#E6C280]"
+                />
+                <span className="font-mono text-[10px] font-medium uppercase tracking-[0.2em] text-[#CBD5E1]">
+                  COMMS // CH-06
+                </span>
+              </div>
+              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#E6C280]/90">
+                SIGNAL: OPEN
+              </span>
+            </div>
 
-          {/* Email Beacon — tilted amber oval with pulsing outer ring */}
-          <div className="mt-8 sm:mt-10">
+            {/* Body */}
+            <div className="px-4 pt-3.5 pb-4 sm:px-5">
+              <h2 className="font-sans text-[1.375rem] font-bold leading-[1.15] tracking-[-0.02em] text-[#F8FAFC] sm:text-[1.5rem]">
+                Last Transmission
+              </h2>
+              <p className="mt-1.5 font-sans text-[13px] leading-[1.45] text-[#94A3B8]">
+                Open to ML systems, full-stack engineering, and research
+                collaborations.
+              </p>
+
+              {/* Recessed Channel Rows */}
+              <div className="mt-3.5 flex flex-col gap-2">
+                {/* EMAIL */}
+                <div className="flex items-center gap-3 rounded-none border border-white/[0.08] bg-white/[0.025] px-3 py-2">
+                  <span className="w-[52px] shrink-0 font-mono text-[10px] uppercase tracking-[0.18em] text-[#94A3B8]">
+                    EMAIL
+                  </span>
+                  <a
+                    ref={emailLinkRef}
+                    href={`mailto:${contact.email}`}
+                    tabIndex={showSection ? 0 : -1}
+                    className="min-w-0 flex-1 truncate font-mono text-[12px] tracking-[0.01em] text-[#F8FAFC] transition-colors duration-200 hover:text-[#E6C280] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#E6C280]"
+                  >
+                    {contact.email}
+                  </a>
+                  <button
+                    ref={copyBtnRef}
+                    type="button"
+                    onClick={handleCopyEmail}
+                    disabled={!showSection}
+                    aria-live="polite"
+                    className={`shrink-0 cursor-pointer rounded-none border px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.16em] transition-colors duration-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#E6C280] ${copied
+                      ? 'border-[#E6C280]/65 bg-[#E6C280]/[0.10] text-[#E6C280]'
+                      : 'border-white/[0.14] bg-transparent text-[#CBD5E1] hover:border-[#E6C280]/55 hover:text-[#E6C280]'
+                      }`}
+                  >
+                    {copied ? 'COPIED' : 'COPY'}
+                  </button>
+                </div>
+
+                {/* GITHUB */}
+                <a
+                  ref={githubLinkRef}
+                  href={contact.github}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  tabIndex={showSection ? 0 : -1}
+                  className="group flex items-center gap-3 rounded-none border border-white/[0.08] bg-white/[0.025] px-3 py-2 transition-colors duration-200 hover:border-[#E6C280]/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#E6C280]"
+                >
+                  <span className="w-[52px] shrink-0 font-mono text-[10px] uppercase tracking-[0.18em] text-[#94A3B8]">
+                    GITHUB
+                  </span>
+                  <span className="min-w-0 flex-1 truncate font-mono text-[12px] tracking-[0.01em] text-[#F8FAFC] transition-colors duration-200 group-hover:text-[#E6C280]">
+                    {githubDisplay}
+                  </span>
+                  <span className="shrink-0 text-[#94A3B8] transition-colors duration-200 group-hover:text-[#E6C280]">
+                    <ArrowUpRightIcon />
+                  </span>
+                </a>
+
+                {/* LINKEDIN — included only when portfolioData.js has a real non-placeholder URL */}
+                {hasRealLinkedin && (
+                  <a
+                    ref={linkedinLinkRef}
+                    href={contact.linkedin}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    tabIndex={showSection ? 0 : -1}
+                    className="group flex items-center gap-3 rounded-none border border-white/[0.08] bg-white/[0.025] px-3 py-2 transition-colors duration-200 hover:border-[#E6C280]/40 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#E6C280]"
+                  >
+                    <span className="w-[52px] shrink-0 font-mono text-[10px] uppercase tracking-[0.18em] text-[#94A3B8]">
+                      LINKEDIN
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-mono text-[12px] tracking-[0.01em] text-[#F8FAFC] transition-colors duration-200 group-hover:text-[#E6C280]">
+                      {linkedinDisplay}
+                    </span>
+                    <span className="shrink-0 text-[#94A3B8] transition-colors duration-200 group-hover:text-[#E6C280]">
+                      <ArrowUpRightIcon />
+                    </span>
+                  </a>
+                )}
+              </div>
+            </div>
+          </ChamferModule>
+        </section>
+
+        {/* Bottom-Right Module — NAV // SLINGSHOT */}
+        <section ref={rightModuleRef} className="w-full md:w-[320px]">
+          <ChamferModule
+            ariaLabel="Departure controls"
+            testId="nav-slingshot-module"
+          >
+            {/* Instrument Header Bar */}
+            <div className="flex items-center justify-between border-b border-white/[0.08] px-4 py-2">
+              <span className="font-mono text-[10px] font-medium uppercase tracking-[0.2em] text-[#CBD5E1]">
+                NAV // SLINGSHOT
+              </span>
+              <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[#94A3B8]">
+                ACT 05
+              </span>
+            </div>
+
+            {/* Segmented Diagonal Hazard Accent Bar */}
             <div
-              ref={emailBeaconRef}
-              onMouseEnter={() => handleChannelEnter('email')}
-              onMouseLeave={() => handleChannelLeave('email')}
-              onFocus={() => handleChannelEnter('email')}
-              onBlur={() => handleChannelLeave('email')}
-              data-testid="email-beacon"
-              className={`group relative inline-flex w-full max-w-[490px] -rotate-[1.6deg] items-center justify-between gap-4 rounded-full border border-[#FFB347]/70 bg-[#050814]/82 px-5 py-3.5 shadow-[0_0_28px_rgba(255,179,71,0.12)] backdrop-blur-md transition-[border-color,box-shadow,transform] duration-300 hover:border-[#FFB347] hover:shadow-[0_0_36px_rgba(255,179,71,0.22)] sm:px-7 sm:py-4 ${interactiveCls}`}
-            >
-              {/* Slow pulsing outer amber oval ring */}
-              <span
-                aria-hidden="true"
-                className="pointer-events-none absolute -inset-[7px] rounded-full border border-[#FFB347]/40 animate-[beaconPulse_3.4s_ease-in-out_infinite]"
-              />
+              aria-hidden="true"
+              className="mx-4 mt-3.5 h-[4px] w-auto"
+              style={{
+                background:
+                  'repeating-linear-gradient(-45deg, rgba(230, 194, 128, 0.35) 0 6px, transparent 6px 11px)',
+              }}
+            />
 
-              <a
-                href={`mailto:${contact.email}`}
-                tabIndex={showSection ? 0 : -1}
-                className="min-w-0 truncate font-mono text-sm font-medium tracking-[0.01em] text-slate-100 transition-colors duration-200 hover:text-[#FFF6E4] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFB347] sm:text-[16px]"
-              >
-                {contact.email}
-              </a>
-
+            {/* Hardware Action Switch */}
+            <div className="px-4 pt-3 pb-4">
               <button
+                ref={departureBtnRef}
                 type="button"
-                onClick={handleCopyEmail}
-                disabled={!showSection}
-                aria-live="polite"
-                className="relative shrink-0 cursor-pointer rounded-full border border-[#FFB347]/55 bg-[#FFB347]/12 px-4 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.14em] text-[#FFD98A] transition-all duration-200 hover:border-[#FFB347] hover:bg-[#FFB347]/24 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFB347]"
+                data-testid="begin-departure-btn"
+                onClick={handleInitiateDeparture}
+                tabIndex={showSection ? 0 : -1}
+                className="flex w-full cursor-pointer items-center justify-center gap-3 rounded-none border border-[#E6C280]/48 bg-[#E6C280]/[0.06] px-4 py-3 font-mono text-[12px] font-medium uppercase tracking-[0.18em] text-[#E6C280] transition-colors duration-200 hover:border-[#FFF4D6] hover:bg-[#E6C280]/[0.14] hover:text-[#FFF4D6] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFF4D6]"
               >
-                {copied ? 'Signal copied' : 'Copy'}
+                <span>INITIATE DEPARTURE</span>
+                <ArrowDownRightIcon />
               </button>
             </div>
-          </div>
-
-          {/* GitHub Satellite — cool silver-white pill inside orbiting violet ring */}
-          <div className="mt-7 sm:mt-8">
-            <div
-              ref={githubSatelliteRef}
-              onMouseEnter={() => handleChannelEnter('github')}
-              onMouseLeave={() => handleChannelLeave('github')}
-              onFocus={() => handleChannelEnter('github')}
-              onBlur={() => handleChannelLeave('github')}
-              data-testid="github-satellite"
-              className={`relative inline-flex items-center p-[8px] ${interactiveCls}`}
-            >
-              {/* Thin violet orbit ring + continuous perimeter-orbiting dot (1:1 CSS px coordinates) */}
-              <svg
-                ref={orbitSvgRef}
-                aria-hidden="true"
-                viewBox="0 0 280 62"
-                className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
-              >
-                <path
-                  ref={orbitPathRef}
-                  d="M 31 2 L 249 2 A 29 29 0 0 1 249 60 L 31 60 A 29 29 0 0 1 31 2 Z"
-                  fill="none"
-                  stroke="#7B61FF"
-                  strokeOpacity="0.65"
-                  strokeWidth="1.2"
-                />
-                <circle
-                  ref={orbitDotRef}
-                  cx="31"
-                  cy="2"
-                  r="3.2"
-                  fill="#DDE6F5"
-                  stroke="#7B61FF"
-                  strokeWidth="1.5"
-                />
-              </svg>
-
-              <a
-                href={contact.github}
-                target="_blank"
-                rel="noopener noreferrer"
-                tabIndex={showSection ? 0 : -1}
-                className="relative inline-flex items-center gap-3 rounded-full border border-[#DDE6F5]/40 bg-[#070c1a]/82 px-5 py-2.5 font-mono text-sm font-medium tracking-[0.02em] text-[#DDE6F5] backdrop-blur-md transition-all duration-200 hover:border-[#DDE6F5]/75 hover:bg-[#0c1329]/90 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#7B61FF] sm:px-6 sm:py-3 sm:text-[14.5px]"
-              >
-                <svg
-                  width="18"
-                  height="18"
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="1.6"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  aria-hidden="true"
-                  className="shrink-0 text-[#DDE6F5]"
-                >
-                  <path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4" />
-                  <path d="M9 18c-4.51 2-5-2-7-2" />
-                </svg>
-                <span>{githubDisplay}</span>
-              </a>
-            </div>
-          </div>
+          </ChamferModule>
         </section>
       </div>
 
-      {/* Quiet bottom-center "Begin departure ↓" prompt at rest (departureProgress === 0.0) */}
+      {/* Minimal Bottom-Center Scroll Cue (desktop only, cleanly centered between modules) */}
       <div
-        ref={departurePromptWrapRef}
-        className="pointer-events-none fixed inset-x-0 bottom-7 flex justify-center"
+        ref={scrollCueRef}
+        aria-hidden="true"
+        className="pointer-events-none fixed inset-x-0 bottom-5 hidden flex-col items-center gap-2 md:flex"
         style={{ opacity: 0 }}
       >
-        <button
-          ref={departurePromptBtnRef}
-          type="button"
-          data-testid="begin-departure-btn"
-          onClick={() => {
-            if (!isContactActive) return
-            spaceAudio.playChime(330, 0.4)
-            beginDeparture()
-          }}
-          tabIndex={showSection ? 0 : -1}
-          className="pointer-events-none cursor-pointer rounded-full border border-slate-300/20 bg-[#040712]/65 px-5 py-2 font-mono text-[11px] font-medium uppercase tracking-[0.22em] text-slate-300/80 backdrop-blur-md transition-colors duration-200 hover:border-[#FFB347]/50 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#FFB347]"
-        >
-          Begin departure ↓
-        </button>
+        <span className="font-mono text-[10px] uppercase tracking-[0.22em] text-[#94A3B8]/75">
+          SCROLL TO CROSS EVENT HORIZON
+        </span>
+        <span className="relative block h-7 w-px overflow-hidden bg-white/[0.18]">
+          <span className="block h-3 w-full bg-gradient-to-b from-transparent via-[#E6C280] to-transparent animate-[horizonGlint_2.6s_cubic-bezier(0.22,1,0.36,1)_infinite] motion-reduce:animate-none" />
+        </span>
       </div>
 
       {/* Subtle Skip / Return control — shown only during Phases 2–4 */}
       {showPhaseSkip && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-7 flex justify-center">
+        <div className="pointer-events-none fixed inset-x-0 bottom-6 flex justify-center">
           <button
             type="button"
             onClick={handleSkipToContact}
-            className="pointer-events-auto cursor-pointer rounded-full border border-slate-400/25 bg-[#040712]/70 px-4 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-slate-300 backdrop-blur-md transition-colors duration-200 hover:border-[#38bdf8]/55 hover:text-white focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#38bdf8]"
+            className="pointer-events-auto cursor-pointer rounded-none border border-white/[0.18] bg-[#02030a]/80 px-4 py-1.5 font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-[#94A3B8] transition-colors duration-200 hover:border-[#E6C280]/60 hover:text-[#F8FAFC] focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-[#E6C280]"
           >
             Skip to contact
           </button>

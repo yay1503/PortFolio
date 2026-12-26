@@ -42,6 +42,10 @@ const WORMHOLE_PEAK_FOV = 94
 const EXIT_SIDE_FOV = 54
 const REAR_CAM_FOV = 52
 const MAX_SCROLL = 2.0
+// Contact rest framing offsets (dead-center on BH x=58.0 with open bottom corners; eased back to 0 before Departure slingshot)
+const CONTACT_REST_X_OFFSET = -3.48  // 61.48 - 3.48 = 58.00 -> dead center on Black Hole sectionPos.x
+const CONTACT_REST_Y_OFFSET = -0.85  // Gentle upward framing lift leaving bottom ~220px corner zones dark & clear
+const CONTACT_REST_Z_OFFSET = 4.5    // D = 18.5 + 4.5 = 23.0 -> symmetrical ~56% width commanding center frame
 const PHASE3_FOLLOW_CAM = new THREE.Vector3(62.8, 10.1, -168.5)
 const PHASE3_FOLLOW_LOOK = new THREE.Vector3(63.4, 11.2, -180.6)
 const REAR_CAM_LOOK = STOP_BY_ID.contact.sectionPos.clone().lerp(HOME_GALAXY_POS, 0.36)
@@ -432,6 +436,23 @@ export default function FlightController() {
     // and Phase 5 Voyager Look Back cut behind ProbeJP01's dish (0.47..0.54)
     cameraCurve.getPoint(u, CAM_POS_SCRATCH)
     lookCurve.getPoint(u, LOOK_AT_SCRATCH)
+    // Center Black Hole + accretion disc symmetrically at CONTACT rest (with open bottom corners),
+    // and smoothly return offsets to 0 before the Act 5 / Departure slingshot.
+    if (!isLookBack && u > 0.84 && dep < 0.095) {
+      const restEnter = smoothstep(0.84, 0.995, u)
+      const restExit = 1.0 - smoothstep(0.008, 0.095, dep)
+      const restWeight = restEnter * restExit
+      const dx = CONTACT_REST_X_OFFSET * restWeight
+      CAM_POS_SCRATCH.x += dx
+      LOOK_AT_SCRATCH.x += dx
+      if (state.size.width >= 768) {
+        const dy = CONTACT_REST_Y_OFFSET * restWeight
+        const dz = CONTACT_REST_Z_OFFSET * restWeight
+        CAM_POS_SCRATCH.y += dy
+        LOOK_AT_SCRATCH.y += dy
+        CAM_POS_SCRATCH.z += dz
+      }
+    }
     if (isLookBack) {
       sampleDepartureProbePose(
         departureCurve,
