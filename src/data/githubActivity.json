@@ -1,39 +1,15 @@
 {
   "username": "yay1503",
   "source": "live",
-  "totalContributions": 872,
-  "totalCommitContributions": 837,
+  "totalContributions": 878,
+  "totalCommitContributions": 843,
   "restrictedContributionsCount": 0,
-  "longestStreak": 215,
+  "longestStreak": 218,
   "busiestDay": {
     "date": "2026-06-11",
     "count": 40
   },
   "days": [
-    {
-      "date": "2025-12-24",
-      "count": 0,
-      "weekday": 3,
-      "monthLabel": "Dec"
-    },
-    {
-      "date": "2025-12-25",
-      "count": 0,
-      "weekday": 4,
-      "monthLabel": "Dec"
-    },
-    {
-      "date": "2025-12-26",
-      "count": 0,
-      "weekday": 5,
-      "monthLabel": "Dec"
-    },
-    {
-      "date": "2025-12-27",
-      "count": 0,
-      "weekday": 6,
-      "monthLabel": "Dec"
-    },
     {
       "date": "2025-12-28",
       "count": 0,
@@ -2198,6 +2174,30 @@
       "date": "2026-12-23",
       "count": 2,
       "weekday": 3,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-24",
+      "count": 4,
+      "weekday": 4,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-25",
+      "count": 1,
+      "weekday": 5,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-26",
+      "count": 1,
+      "weekday": 6,
+      "monthLabel": "Dec"
+    },
+    {
+      "date": "2026-12-27",
+      "count": 0,
+      "weekday": 0,
       "monthLabel": "Dec"
     }
   ],
