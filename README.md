@@ -4,7 +4,6 @@ An *Interstellar*-inspired, scroll-driven 3D portfolio built with React Three Fi
 
 **Live Site:** [https://your-vercel-url.vercel.app](https://your-vercel-url.vercel.app)
 
-![Portfolio Preview](./public/preview.png)
 
 ## Overview
 
