@@ -1,4 +1,4 @@
-import { useRef } from 'react'
+import { useEffect, useRef } from 'react'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import {
   Bloom,
@@ -255,8 +255,8 @@ function PostEffects() {
         luminanceSmoothing={0.22}
         intensity={isMobile ? 0.72 : 0.9}
         radius={isMobile ? 0.32 : 0.38}
-        levels={isMobile ? 4 : 8}
-        resolutionScale={isMobile ? 0.5 : 1}
+        levels={isMobile ? 4 : 6}
+        resolutionScale={0.5}
       />
       <LensDistortion
         ref={lensRef}
@@ -278,6 +278,46 @@ function PostEffects() {
       <Vignette ref={vignetteRef} offset={0.45} darkness={0} />
     </EffectComposer>
   )
+}
+
+function DeparturePrecompiler() {
+  const activeSection = usePortfolioStore((state) => state.activeSection)
+  const { gl, scene, camera } = useThree()
+  const compiledRef = useRef(false)
+
+  useEffect(() => {
+    if (compiledRef.current || activeSection !== 'contact') return
+    if (departureProgressRef.current >= 0.005) return
+
+    let cancelled = false
+    const run = () => {
+      if (cancelled || compiledRef.current || departureProgressRef.current >= 0.005) return
+      compiledRef.current = true
+      if (typeof gl.compileAsync === 'function') {
+        gl.compileAsync(scene, camera).catch(() => {
+          if (!cancelled) gl.compile(scene, camera)
+        })
+      } else {
+        gl.compile(scene, camera)
+      }
+    }
+
+    if (typeof window.requestIdleCallback === 'function') {
+      const id = window.requestIdleCallback(run, { timeout: 1200 })
+      return () => {
+        cancelled = true
+        window.cancelIdleCallback?.(id)
+      }
+    }
+
+    const timer = window.setTimeout(run, 350)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
+  }, [activeSection, gl, scene, camera])
+
+  return null
 }
 
 export default function App() {
@@ -353,6 +393,7 @@ export default function App() {
             <DepartureWormhole />
             <DepartureForegroundDust />
             <DepartureSystem />
+            <DeparturePrecompiler />
           </>
         )}
 

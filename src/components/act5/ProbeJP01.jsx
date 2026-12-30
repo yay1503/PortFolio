@@ -1123,6 +1123,15 @@ export default function ProbeJP01({
   const streakUniforms = useMemo(() => ({ uIntensity: { value: 0.2 } }), [])
   const recordGlintUniforms = useMemo(() => ({ uIntensity: { value: 0.0 } }), [])
   const puffUniformsList = useMemo(() => THRUSTER_QUADS.map(() => ({ uLife: { value: 0 } })), [])
+  const thrusterQuadRotations = useMemo(
+    () =>
+      THRUSTER_QUADS.map((quad) => {
+        const dir = new THREE.Vector3(quad.dir[0], quad.dir[1], quad.dir[2]).normalize()
+        const quat = new THREE.Quaternion().setFromUnitVectors(SCRATCH_AXIS_Y, dir)
+        return new THREE.Euler().setFromQuaternion(quat)
+      }),
+    [],
+  )
 
   useEffect(() => {
     const pC = plumeCoreMatRefs.current.slice()
@@ -1719,11 +1728,7 @@ export default function ProbeJP01({
           </group>
 
           {/* 4 attitude-thruster quad clusters & puffs */}
-          {THRUSTER_QUADS.map((quad, i) => {
-            SCRATCH_DIR.set(quad.dir[0], quad.dir[1], quad.dir[2]).normalize()
-            SCRATCH_QUAT.setFromUnitVectors(SCRATCH_AXIS_Y, SCRATCH_DIR)
-            const qRot = new THREE.Euler().setFromQuaternion(SCRATCH_QUAT)
-            return (
+          {THRUSTER_QUADS.map((quad, i) => (
               <group key={`quad-${i}`} position={quad.pos}>
                 <mesh material={assets.titaniumMat}>
                   <boxGeometry args={[0.022, 0.016, 0.024]} />
@@ -1734,7 +1739,7 @@ export default function ProbeJP01({
                   }}
                   visible={false}
                   position={[quad.dir[0] * 0.052, quad.dir[1] * 0.052, 0]}
-                  rotation={qRot}
+                  rotation={thrusterQuadRotations[i]}
                 >
                   <cylinderGeometry args={[0.018, 0.003, 0.095, 10, 1, true]} />
                   <shaderMaterial
@@ -1752,8 +1757,7 @@ export default function ProbeJP01({
                   />
                 </mesh>
               </group>
-            )
-          })}
+          ))}
 
           {/* Subtle blinking dorsal amber beacon (#FFB347) */}
           <group position={[0, 0.118, -0.40]}>
