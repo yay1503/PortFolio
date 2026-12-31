@@ -119,6 +119,13 @@ const webFragmentShader = /* glsl */ `
     return val;
   }
 
+  float fbm3D_2(vec3 p) {
+    float val = 0.56 * noise3D(p);
+    p = p * 2.12 + vec3(3.1, 7.4, 2.3);
+    val += 0.30 * noise3D(p);
+    return val;
+  }
+
   // Returns vec2(voronoiWallDist, closestNodeDist) for blazing Laniakea / Millennium-Simulation filaments
   vec2 voronoiWeb(vec3 x) {
     vec3 n = floor(x);
@@ -150,9 +157,10 @@ const webFragmentShader = /* glsl */ `
     vec3 n = normalize(vWorldNormal);
     vec3 v = normalize(cameraPosition - vWorldPos);
     float ndv = clamp(dot(n, v), 0.0, 1.0);
+    if (ndv <= 0.002) discard;
     float fresnel = 1.0 - ndv;
 
-    // Two-stage domain warp curves Voronoi sheets into luminous organic cosmic-web strands
+    // Single-stage organic domain warp reused across density/tint masks (avoids redundant fbm3D calls)
     vec3 drift = vec3(uTime * 0.004, -uTime * 0.003, uTime * 0.002);
     vec3 w1 = vec3(
       fbm3D(vLocalDir * 3.1 + drift) - 0.5,
@@ -162,16 +170,18 @@ const webFragmentShader = /* glsl */ `
     vec3 p1 = vLocalDir * 4.8 + w1 * 1.85;
     vec3 p2 = vLocalDir * 9.8 - w1 * 1.15;
 
+    // Primary 27-cell Voronoi web + lightweight 2-octave ridged FBM fine detail layer (eliminates 2nd 27-cell Voronoi)
     vec2 webA = voronoiWeb(p1);
-    vec2 webB = voronoiWeb(p2);
+    float fineN = fbm3D_2(p2);
+    float fineRidge = 1.0 - abs(fineN * 2.0 - 1.0);
 
-    float densityMask = smoothstep(0.32, 0.84, fbm3D(vLocalDir * 4.2 + w1 * 1.1));
-    float fineMask = smoothstep(0.36, 0.86, fbm3D(vLocalDir * 8.8 - w1 * 1.1));
+    float densityMask = smoothstep(0.18, 0.72, 0.5 + w1.x * 0.85 + w1.y * 0.35);
+    float fineMask = smoothstep(0.28, 0.82, fineN);
 
     // Crisp lacy Millennium-Simulation / Laniakea filaments with dark cosmic voids between highways
     float filA = (exp(-webA.x * 36.0) * 0.92 + exp(-webA.x * 13.0) * 0.18) * mix(0.08, 1.0, densityMask);
-    float filB = (exp(-webB.x * 42.0) * 0.56 + exp(-webB.x * 15.0) * 0.11) * fineMask;
-    float nodes = exp(-webA.y * 14.0) * 1.45 * mix(0.25, 1.0, densityMask) + exp(-webB.y * 19.0) * 0.62 * fineMask;
+    float filB = (pow(clamp(fineRidge, 0.0, 1.0), 6.0) * 0.68 + pow(clamp(fineRidge, 0.0, 1.0), 2.5) * 0.14) * fineMask;
+    float nodes = exp(-webA.y * 14.0) * 1.45 * mix(0.25, 1.0, densityMask) + pow(clamp(fineN * 1.25, 0.0, 1.0), 6.0) * 0.58 * fineMask;
     float webDensity = clamp(filA + filB + nodes, 0.0, 1.85);
 
     // Vivid Millennium-Simulation palette: blazing white-gold knots, rich star-blue bridges, deep violet transition, ember-red CMB rim
@@ -183,7 +193,7 @@ const webFragmentShader = /* glsl */ `
     vec3 colCmbLimb   = vec3(1.0, 0.549, 0.259);   // #FF8C42 burnt-amber glowing limb
 
     float innerFocus = smoothstep(0.08, 0.76, ndv);
-    float tintNoise = fbm3D(vLocalDir * 3.6 - drift);
+    float tintNoise = clamp(0.5 + w1.z * 0.95, 0.0, 1.0);
     // Distinct blue star-forming filaments weaving alongside golden supercluster ridges
     float isGoldRidge = smoothstep(0.38, 0.68, tintNoise + nodes * 0.28);
     vec3 innerHue = mix(colStarBlue, colGold, isGoldRidge);
@@ -200,9 +210,8 @@ const webFragmentShader = /* glsl */ `
     vec3 volCol = mix(colViolet * 0.42, mix(colStarBlue * 0.55, colGold * 0.65, 0.48), innerFocus) * innerCoreGlow;
 
     // Luminous 46.5 Gly Surface of Last Scattering (CMB Horizon Rim)
-    float cmbMottle = fbm3D(vLocalDir * 6.4 + drift * 1.4);
-    float cmbFine = fbm3D(vLocalDir * 14.0 - drift);
-    float cmbTex = mix(0.52, 1.28, cmbMottle * 0.68 + cmbFine * 0.32);
+    float cmbMottle = fbm3D_2(vLocalDir * 6.4 + drift * 1.4);
+    float cmbTex = mix(0.52, 1.28, clamp(cmbMottle * 0.68 + fineN * 0.32, 0.0, 1.0));
 
     float limbBand = exp(-pow((ndv - 0.14) / 0.105, 2.0));
     float razorLimb = exp(-pow((ndv - 0.058) / 0.036, 2.0));

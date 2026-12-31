@@ -82,11 +82,15 @@ const cloudBankFragmentShader = /* glsl */ `
     return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
   }
 
-  float fbm5(vec2 p) {
+  float fbmCloud(vec2 p) {
     float val = 0.0;
     float amp = 0.50;
     mat2 rot = mat2(0.80, -0.60, 0.60, 0.80);
-    for (int i = 0; i < 5; i++) {
+    #ifdef IS_BG
+    for (int i = 0; i < 3; i++) {
+    #else
+    for (int i = 0; i < 4; i++) {
+    #endif
       val += amp * noise2D(p);
       p = rot * p * 2.08 + vec2(2.7, 3.9);
       amp *= 0.49;
@@ -107,16 +111,16 @@ const cloudBankFragmentShader = /* glsl */ `
     // Broad horizontal domain warping produces sprawling cosmic cloud banks & billowing dust shelves
     vec2 drift = vec2(uTime * 0.0032, -uTime * 0.0020);
     vec2 q = vec2(
-      fbm5(p * vec2(1.8, 2.4) + vec2(uSeed, 1.3) + drift),
-      fbm5(p * vec2(1.8, 2.4) + vec2(5.1, -uSeed) - drift * 0.7)
+      fbmCloud(p * vec2(1.8, 2.4) + vec2(uSeed, 1.3) + drift),
+      fbmCloud(p * vec2(1.8, 2.4) + vec2(5.1, -uSeed) - drift * 0.7)
     );
     vec2 warp = (q - 0.5) * 1.35;
-    float f = fbm5(p * vec2(2.3, 3.1) + warp + vec2(uSeed * 0.7, uSeed * 0.4));
-    float ridgeNoise = fbm5(p * vec2(4.2, 5.4) - warp * 0.85 + vec2(2.1, 7.3));
+    float f = fbmCloud(p * vec2(2.3, 3.1) + warp + vec2(uSeed * 0.7, uSeed * 0.4));
+    float ridgeNoise = fbmCloud(p * vec2(4.2, 5.4) - warp * 0.85 + vec2(2.1, 7.3));
 
-    // Directional erosion gradient lights up upper/leading cloud shelves
-    float fLit = fbm5((p + vec2(0.06, 0.11)) * vec2(2.3, 3.1) + warp + vec2(uSeed * 0.7, uSeed * 0.4));
-    float ridge = clamp((f - fLit) * 4.2, 0.0, 1.0) * smoothstep(0.30, 0.76, f);
+    // Derive directional upper/leading shelf lighting cheaply from warp offset (eliminates extra fLit FBM)
+    float litBias = clamp((0.52 - warp.y * 0.55 - warp.x * 0.25) * 1.35 + (ridgeNoise - f) * 1.65, 0.0, 1.0);
+    float ridge = litBias * smoothstep(0.30, 0.76, f);
 
     float cloudBody = smoothstep(0.28, 0.82, f) * radialEnv;
     float dustCore = smoothstep(0.46, 0.88, f * (1.0 - ridge * 0.45)) * radialEnv * uDustWeight;
@@ -373,6 +377,7 @@ export default function DepartureNebulaPillars() {
             ref={(el) => {
               bankMatRefs.current[idx] = el
             }}
+            defines={cfg.id.startsWith('bg-') ? { IS_BG: 1 } : undefined}
             vertexShader={quadVertexShader}
             fragmentShader={cloudBankFragmentShader}
             uniforms={bankUniforms[idx]}

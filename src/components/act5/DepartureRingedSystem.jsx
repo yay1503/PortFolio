@@ -96,6 +96,13 @@ const sharedNoiseGLSL = /* glsl */ `
     return val;
   }
 
+  float fbm3D_2(vec3 p) {
+    float val = 0.56 * noise3D(p);
+    p = p * 2.12 + vec3(3.1, 7.4, 2.3);
+    val += 0.30 * noise3D(p);
+    return val;
+  }
+
   // Returns vec2(closestDist, edgeDist) for procedural craters & tectonic fracture plates
   vec2 voronoi3D(vec3 x) {
     vec3 n = floor(x);
@@ -396,40 +403,51 @@ const moonFragmentShader = /* glsl */ `
     vec3 v = normalize(cameraPosition - vWorldPos);
     vec3 sun = normalize(uSunDir);
 
-    // Multi-scale procedural Voronoi craters + sharp tectonic fracture lines (#1A2433)
-    vec3 warp = vec3(
-      fbm3D(vLocalDir * 3.8) - 0.5,
-      fbm3D(vLocalDir * 3.8 + vec3(4.1, 1.9, 7.2)) - 0.5,
-      fbm3D(vLocalDir * 3.8 + vec3(2.3, 6.7, 3.1)) - 0.5
-    );
-    vec2 crBig = voronoi3D(vLocalDir * 4.6 + warp * 0.14);
-    vec2 crSmall = voronoi3D(vLocalDir * 11.5 + warp * 0.12);
-
-    // Crater bowl depression + raised sunlit rim lip
-    float bowlBig = 1.0 - smoothstep(0.18, 0.42, crBig.x);
-    float rimBig = exp(-pow((crBig.x - 0.42) / 0.055, 2.0));
-    float bowlSmall = 1.0 - smoothstep(0.14, 0.34, crSmall.x);
-    float rimSmall = exp(-pow((crSmall.x - 0.34) / 0.050, 2.0));
-
-    // Europa-style intersecting dark tectonic ice fractures (lineae)
-    float fracA = 1.0 - smoothstep(0.0, 0.048, crBig.y);
-    float fracB = 1.0 - smoothstep(0.0, 0.036, abs(fbm3D(vLocalDir * 5.2 + warp * 1.4) - 0.5));
-    float fractures = clamp(fracA * 0.85 + fracB * 0.65, 0.0, 1.0);
+    float baseNdl = dot(nBase, sun);
+    float crescentRim = pow(1.0 - clamp(dot(nBase, v), 0.0, 1.0), 3.6) * smoothstep(-0.18, 0.28, baseNdl);
+    float terminatorGate = smoothstep(-0.08, 0.36, baseNdl);
 
     vec3 colFrost = vec3(0.847, 0.902, 0.949);    // #D8E6F2 pale frost
     vec3 colSubIce = vec3(0.490, 0.610, 0.720);   // cool shadowed ice basin
     vec3 colFracture = vec3(0.102, 0.141, 0.200); // #1A2433 dark tectonic lineae
 
-    float frostVar = fbm3D(vLocalDir * 6.5);
-    vec3 albedo = mix(colSubIce, colFrost, clamp(0.42 + frostVar * 0.58 + rimBig * 0.25 + rimSmall * 0.15 - bowlBig * 0.38 - bowlSmall * 0.22, 0.0, 1.0));
+    // Early-out on completely unlit nightside pixels before running Voronoi/FBM crater math
+    if (terminatorGate <= 0.001) {
+      vec3 darkCol = vec3(0.004, 0.006, 0.013) + colSubIce * 0.007 + vec3(0.70, 0.86, 1.0) * crescentRim * 0.62;
+      gl_FragColor = vec4(darkCol, uOpacity);
+      return;
+    }
+
+    // Primary procedural Voronoi craters + lightweight 2-octave micro-pitting mask (replaces 2nd 27-cell Voronoi)
+    vec3 warp = vec3(
+      fbm3D_2(vLocalDir * 3.8) - 0.5,
+      fbm3D_2(vLocalDir * 3.8 + vec3(4.1, 1.9, 7.2)) - 0.5,
+      fbm3D_2(vLocalDir * 3.8 + vec3(2.3, 6.7, 3.1)) - 0.5
+    );
+    vec2 crBig = voronoi3D(vLocalDir * 4.6 + warp * 0.14);
+    float pitField = fbm3D_2(vLocalDir * 12.0 + warp * 0.18);
+    float smallPit = 1.0 - smoothstep(0.18, 0.42, pitField);
+    float smallRim = exp(-pow((pitField - 0.42) / 0.07, 2.0)) * 0.85;
+
+    // Crater bowl depression + raised sunlit rim lip
+    float bowlBig = 1.0 - smoothstep(0.18, 0.42, crBig.x);
+    float rimBig = exp(-pow((crBig.x - 0.42) / 0.055, 2.0));
+
+    // Europa-style intersecting dark tectonic ice fractures (lineae)
+    float fracA = 1.0 - smoothstep(0.0, 0.048, crBig.y);
+    float fracB = 1.0 - smoothstep(0.0, 0.036, abs(fbm3D_2(vLocalDir * 5.2 + warp * 1.4) - 0.5));
+    float fractures = clamp(fracA * 0.85 + fracB * 0.65, 0.0, 1.0);
+
+    // Reuse warp noise instead of evaluating an extra fbm3D for frost variation
+    float frostVar = clamp(0.5 + (warp.x + warp.y) * 0.9, 0.0, 1.0);
+    vec3 albedo = mix(colSubIce, colFrost, clamp(0.42 + frostVar * 0.58 + rimBig * 0.25 + smallRim * 0.15 - bowlBig * 0.38 - smallPit * 0.22, 0.0, 1.0));
     albedo = mix(albedo, colFracture, fractures * 0.84);
 
     // Perturb lighting term using crater/fracture height gradient so relief pops crisp along the terminator
-    float reliefBoost = (rimBig - bowlBig * 0.8) * 0.28 + (rimSmall - bowlSmall * 0.6) * 0.18 - fractures * 0.22;
-    float ndl = dot(nBase, sun) + reliefBoost * 0.45;
+    float reliefBoost = (rimBig - bowlBig * 0.8) * 0.28 + (smallRim - smallPit * 0.6) * 0.18 - fractures * 0.22;
+    float ndl = baseNdl + reliefBoost * 0.45;
     // Exact same directional light as Gas Giant -> ~70% crisp dark shadow, blazing white-blue crescent edge
     float terminator = smoothstep(0.02, 0.36, ndl);
-    float crescentRim = pow(1.0 - clamp(dot(nBase, v), 0.0, 1.0), 3.6) * smoothstep(-0.18, 0.28, dot(nBase, sun));
 
     vec3 halfV = normalize(sun + v);
     float iceSpec = pow(max(0.0, dot(nBase, halfV)), 18.0) * (1.0 - fractures * 0.75) * terminator;
