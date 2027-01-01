@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
+  departureLightRigRef,
   departureProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
@@ -748,15 +749,22 @@ export default function DepartureRingedSystem() {
       dustMatRef.current.uniforms.uSunDir.value.copy(SCRATCH_SUN_VIEW)
     }
 
-    // Subtle cool-blue bounce light from sunlit upper clouds washing onto the shuttle's ceramic belly
-    if (bounceLightRef.current) {
-      const bounceEnv = smoothstep(0.34, 0.375, dep) * (1.0 - smoothstep(0.405, 0.422, dep))
-      bounceLightRef.current.intensity = bounceEnv * 3.8
-      bounceLightRef.current.position
-        .copy(state.camera.position)
-        .addScaledVector(SCRATCH_FWD, 6.0)
-        .addScaledVector(SCRATCH_RIGHT, -3.5)
-        .addScaledVector(SCRATCH_UP, -4.5)
+    // Subtle cool-blue bounce light from sunlit upper clouds via fixed Act 5 rig
+    const bounceEnv = smoothstep(0.34, 0.375, dep) * (1.0 - smoothstep(0.405, 0.422, dep))
+    const rig = departureLightRigRef.current
+    if (bounceEnv > 0.001) {
+      rig.activePhase = 'ringed'
+      rig.key.intensity = 0
+      rig.fill.x = state.camera.position.x + SCRATCH_FWD.x * 6.0 - SCRATCH_RIGHT.x * 3.5 - SCRATCH_UP.x * 4.5
+      rig.fill.y = state.camera.position.y + SCRATCH_FWD.y * 6.0 - SCRATCH_RIGHT.y * 3.5 - SCRATCH_UP.y * 4.5
+      rig.fill.z = state.camera.position.z + SCRATCH_FWD.z * 6.0 - SCRATCH_RIGHT.z * 3.5 - SCRATCH_UP.z * 4.5
+      rig.fill.color = '#72B8FF'
+      rig.fill.intensity = bounceEnv * 3.8
+      rig.fill.distance = 48
+      rig.fill.decay = 1.2
+    } else if (rig.activePhase === 'ringed') {
+      rig.fill.intensity = 0
+      rig.activePhase = ''
     }
 
     // 2. Foreground Cratered Icy Moon Graze (0.36 -> 0.41, strong 3D parallax lower-right/right)
@@ -788,9 +796,6 @@ export default function DepartureRingedSystem() {
 
   return (
     <group ref={rootGroupRef} name="departure-ringed-system" visible={false}>
-      {/* Subtle cool-blue bounced light from sunlit cloud tops washing onto shuttle belly */}
-      <pointLight ref={bounceLightRef} color="#72B8FF" intensity={0} distance={48} decay={1.2} />
-
       {/* 1. Colossal Ringed Gas Giant + Atmosphere + Shadowed Concentric Rings + Dust Glitter */}
       <group ref={planetGroupRef} visible={false}>
         <mesh renderOrder={1}>

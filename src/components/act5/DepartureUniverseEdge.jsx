@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
+  departureLightRigRef,
   departureProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
@@ -450,7 +451,6 @@ export default function DepartureUniverseEdge() {
   const webMatRef = useRef(null)
   const auraMatRef = useRef(null)
   const clusterMatRef = useRef(null)
-  const keyLightRef = useRef(null)
 
   const backingUniforms = useMemo(() => ({ uOpacity: { value: 0 } }), [])
   const webUniforms = useMemo(() => ({ uTime: { value: 0 }, uOpacity: { value: 0 } }), [])
@@ -486,7 +486,10 @@ export default function DepartureUniverseEdge() {
       groupRef.current.visible = active
     }
     if (!active) {
-      if (keyLightRef.current) keyLightRef.current.intensity = 0
+      if (departureLightRigRef.current.activePhase === 'universe') {
+        departureLightRigRef.current.key.intensity = 0
+        departureLightRigRef.current.activePhase = ''
+      }
       return
     }
 
@@ -551,25 +554,27 @@ export default function DepartureUniverseEdge() {
       clusterMatRef.current.uniforms.uPixelRatio.value = Math.min(state.gl.getPixelRatio(), 1.5)
     }
 
-    // Dynamic warm gold-white universe backlighting across ProbeJP01's wings, spine, and rear transom
-    if (keyLightRef.current) {
-      const lightEnv = smoothstep(0.798, 0.812, dep) * Math.pow(1.0 - smoothstep(0.825, 0.898, dep), 1.5)
-      keyLightRef.current.position.copy(SCRATCH_CENTER)
-      keyLightRef.current.intensity = lightEnv * 115.0
+    // Dynamic warm gold-white universe backlighting across ProbeJP01 via fixed Act 5 rig
+    const lightEnv = smoothstep(0.798, 0.812, dep) * Math.pow(1.0 - smoothstep(0.825, 0.898, dep), 1.5)
+    const rig = departureLightRigRef.current
+    if (lightEnv > 0.001) {
+      rig.activePhase = 'universe'
+      rig.key.x = SCRATCH_CENTER.x
+      rig.key.y = SCRATCH_CENTER.y
+      rig.key.z = SCRATCH_CENTER.z
+      rig.key.color = '#FFD98A'
+      rig.key.intensity = lightEnv * 115.0
+      rig.key.distance = 260
+      rig.key.decay = 1.0
+      rig.fill.intensity = 0
+    } else if (rig.activePhase === 'universe') {
+      rig.key.intensity = 0
+      rig.activePhase = ''
     }
   })
 
   return (
     <group name="departure-universe-edge-root">
-      {/* Unscaled warm gold-white backlighting from the Observable Universe center (active 0.80 -> 0.90) */}
-      <pointLight
-        ref={keyLightRef}
-        color="#FFD98A"
-        intensity={0}
-        distance={260}
-        decay={1.0}
-      />
-
       <group ref={groupRef} name="departure-universe-edge" visible={false}>
         {/* Deep cosmic volume backing inside sphere so the universe reads as self-contained */}
         <mesh renderOrder={-2}>

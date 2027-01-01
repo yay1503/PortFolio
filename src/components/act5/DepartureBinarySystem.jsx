@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
+  departureLightRigRef,
   departureProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
@@ -300,7 +301,10 @@ export default function DepartureBinarySystem() {
       rootGroupRef.current.visible = inWindow
     }
     if (!inWindow) {
-      if (keyLightRef.current) keyLightRef.current.intensity = 0
+      if (departureLightRigRef.current.activePhase === 'binary') {
+        departureLightRigRef.current.key.intensity = 0
+        departureLightRigRef.current.activePhase = ''
+      }
       return
     }
 
@@ -308,10 +312,22 @@ export default function DepartureBinarySystem() {
       smoothstep(0.222, 0.246, dep) *
       (1.0 - smoothstep(0.288, 0.308, dep))
 
-    // Wash brilliant #9FD0FF blue-white key light across shuttle wings & dorsal ridge
-    if (keyLightRef.current) {
-      const lightEnv = smoothstep(0.225, 0.252, dep) * (1.0 - smoothstep(0.292, 0.312, dep))
-      keyLightRef.current.intensity = lightEnv * 5.8
+    // Wash brilliant #9FD0FF blue-white key light across shuttle wings & dorsal ridge via fixed Act 5 rig
+    const lightEnv = smoothstep(0.225, 0.252, dep) * (1.0 - smoothstep(0.292, 0.312, dep))
+    const rig = departureLightRigRef.current
+    if (lightEnv > 0.001) {
+      rig.activePhase = 'binary'
+      rig.key.x = SUPERGIANT_POS.x + 8
+      rig.key.y = SUPERGIANT_POS.y
+      rig.key.z = SUPERGIANT_POS.z + 24
+      rig.key.color = '#9FD0FF'
+      rig.key.intensity = lightEnv * 5.8
+      rig.key.distance = 280
+      rig.key.decay = 0
+      rig.fill.intensity = 0
+    } else if (rig.activePhase === 'binary') {
+      rig.key.intensity = 0
+      rig.activePhase = ''
     }
 
     if (starGroupRef.current) {
@@ -349,16 +365,6 @@ export default function DepartureBinarySystem() {
 
   return (
     <group ref={rootGroupRef} name="departure-supergiant-system" visible={false}>
-      {/* Dynamic #9FD0FF key light washing across shuttle wings during supergiant pass */}
-      <pointLight
-        ref={keyLightRef}
-        position={[SUPERGIANT_POS.x + 8, SUPERGIANT_POS.y, SUPERGIANT_POS.z + 24]}
-        color="#9FD0FF"
-        intensity={0}
-        distance={280}
-        decay={0}
-      />
-
       {/* Solo Massive Blue-White Supergiant (no companion pulsar, no connecting tube) */}
       <group ref={starGroupRef} position={SUPERGIANT_POS}>
         <mesh renderOrder={1}>

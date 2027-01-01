@@ -293,12 +293,41 @@ function DeparturePrecompiler() {
     const run = () => {
       if (cancelled || compiledRef.current || departureProgressRef.current >= 0.005) return
       compiledRef.current = true
-      if (typeof gl.compileAsync === 'function') {
-        gl.compileAsync(scene, camera).catch(() => {
-          if (!cancelled) gl.compile(scene, camera)
-        })
-      } else {
-        gl.compile(scene, camera)
+
+      // Temporarily mark hidden Act 5 meshes/groups visible & unculled synchronously and bind a
+      // 1x1 HalfFloat renderTarget matching EffectComposer (linear, no tone mapping) so every
+      // material compiles with the exact cache key used during live rendering (zero flash).
+      const prevVisible = []
+      const prevCulled = []
+      scene.traverse((obj) => {
+        if (obj.isLight) return
+        if (!obj.visible) {
+          prevVisible.push(obj)
+          obj.visible = true
+        }
+        if (obj.frustumCulled) {
+          prevCulled.push(obj)
+          obj.frustumCulled = false
+        }
+      })
+
+      const prevRT = gl.getRenderTarget()
+      const dummyRT = new THREE.WebGLRenderTarget(1, 1, {
+        type: THREE.HalfFloatType,
+        depthBuffer: true,
+        stencilBuffer: false,
+      })
+
+      try {
+        // Render 1x1 offscreen frame through the exact same path/renderTarget type as EffectComposer
+        // so every material (including DoubleSide & PBR variants) hits the live program cache.
+        gl.setRenderTarget(dummyRT)
+        gl.render(scene, camera)
+      } finally {
+        gl.setRenderTarget(prevRT)
+        dummyRT.dispose()
+        for (let i = 0; i < prevVisible.length; i++) prevVisible[i].visible = false
+        for (let i = 0; i < prevCulled.length; i++) prevCulled[i].frustumCulled = true
       }
     }
 

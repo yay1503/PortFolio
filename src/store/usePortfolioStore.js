@@ -115,6 +115,16 @@ export const blackHoleScreenRef = {
   },
 }
 
+// Shared zero-allocation light slots driven by Departure phases onto 2 fixed, always-visible
+// pointLights in DepartureSystem.jsx so NUM_POINT_LIGHTS never changes mid-flight.
+export const departureLightRigRef = {
+  current: {
+    key: { x: 0, y: 0, z: 0, color: '#FFD98A', intensity: 0, distance: 260, decay: 1.0 },
+    fill: { x: 0, y: 0, z: 0, color: '#78B8FF', intensity: 0, distance: 48, decay: 1.2 },
+    activePhase: '',
+  },
+}
+
 const STAGE_IDS = ['school', 'junior-college', 'iit-jodhpur']
 
 export const usePortfolioStore = create((set) => ({

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
+  departureLightRigRef,
   departureProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
@@ -199,8 +200,6 @@ export default function DepartureNebulaPillars() {
   const bankMatRefs = useRef([])
   const protostarRef = useRef(null)
   const protostarMatRef = useRef(null)
-  const warmLightRef = useRef(null)
-  const coolLightRef = useRef(null)
 
   const bankUniforms = useMemo(
     () =>
@@ -279,8 +278,11 @@ export default function DepartureNebulaPillars() {
       rootGroupRef.current.visible = inWindow
     }
     if (!inWindow) {
-      if (warmLightRef.current) warmLightRef.current.intensity = 0
-      if (coolLightRef.current) coolLightRef.current.intensity = 0
+      if (departureLightRigRef.current.activePhase === 'nebula') {
+        departureLightRigRef.current.key.intensity = 0
+        departureLightRigRef.current.fill.intensity = 0
+        departureLightRigRef.current.activePhase = ''
+      }
       return
     }
 
@@ -340,28 +342,33 @@ export default function DepartureNebulaPillars() {
       protostarMatRef.current.uniforms.uPixelRatio.value = pr
     }
 
-    // Subtle warm amber (top-left) and cool teal (bottom-right) cloud bounce on ProbeJP01
-    if (warmLightRef.current && coolLightRef.current) {
-      warmLightRef.current.intensity = phaseOp * 3.6
-      coolLightRef.current.intensity = phaseOp * 3.8
-      warmLightRef.current.position
-        .copy(state.camera.position)
-        .addScaledVector(SCRATCH_FWD, 6.5)
-        .addScaledVector(SCRATCH_RIGHT, -6.5)
-        .addScaledVector(SCRATCH_UP, 4.5)
-      coolLightRef.current.position
-        .copy(state.camera.position)
-        .addScaledVector(SCRATCH_FWD, 6.5)
-        .addScaledVector(SCRATCH_RIGHT, 6.5)
-        .addScaledVector(SCRATCH_UP, -4.5)
+    // Subtle warm amber (top-left) and cool teal (bottom-right) cloud bounce via fixed Act 5 rig
+    const rig = departureLightRigRef.current
+    if (phaseOp > 0.001) {
+      rig.activePhase = 'nebula'
+      rig.key.x = state.camera.position.x + SCRATCH_FWD.x * 6.5 - SCRATCH_RIGHT.x * 6.5 + SCRATCH_UP.x * 4.5
+      rig.key.y = state.camera.position.y + SCRATCH_FWD.y * 6.5 - SCRATCH_RIGHT.y * 6.5 + SCRATCH_UP.y * 4.5
+      rig.key.z = state.camera.position.z + SCRATCH_FWD.z * 6.5 - SCRATCH_RIGHT.z * 6.5 + SCRATCH_UP.z * 4.5
+      rig.key.color = '#E8A34A'
+      rig.key.intensity = phaseOp * 3.6
+      rig.key.distance = 48
+      rig.key.decay = 1.2
+      rig.fill.x = state.camera.position.x + SCRATCH_FWD.x * 6.5 + SCRATCH_RIGHT.x * 6.5 - SCRATCH_UP.x * 4.5
+      rig.fill.y = state.camera.position.y + SCRATCH_FWD.y * 6.5 + SCRATCH_RIGHT.y * 6.5 - SCRATCH_UP.y * 4.5
+      rig.fill.z = state.camera.position.z + SCRATCH_FWD.z * 6.5 + SCRATCH_RIGHT.z * 6.5 - SCRATCH_UP.z * 4.5
+      rig.fill.color = '#2BB8B0'
+      rig.fill.intensity = phaseOp * 3.8
+      rig.fill.distance = 48
+      rig.fill.decay = 1.2
+    } else if (rig.activePhase === 'nebula') {
+      rig.key.intensity = 0
+      rig.fill.intensity = 0
+      rig.activePhase = ''
     }
   })
 
   return (
     <group ref={rootGroupRef} name="departure-nebula-clouds" visible={false}>
-      <pointLight ref={warmLightRef} color="#E8A34A" intensity={0} distance={48} decay={1.2} />
-      <pointLight ref={coolLightRef} color="#2BB8B0" intensity={0} distance={48} decay={1.2} />
-
       {/* 12 broad, depth-sorted diagonal cosmic cloud bank sheets */}
       {CLOUD_BANKS.map((cfg, idx) => (
         <mesh

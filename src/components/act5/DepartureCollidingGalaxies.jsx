@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
+  departureLightRigRef,
   departureProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
@@ -266,8 +267,6 @@ export default function DepartureCollidingGalaxies() {
   const companionCoreMatRef = useRef(null)
   const deepFieldMeshRef = useRef(null)
   const deepFieldMatRef = useRef(null)
-  const warmLightRef = useRef(null)
-  const coolLightRef = useRef(null)
 
   // Colossal solo grand-design spiral (~15k desktop / ~5k mobile) + separate distant companion (~3.5k / ~1.4k)
   const { primaryGeo, companionGeo } = useMemo(() => {
@@ -402,8 +401,11 @@ export default function DepartureCollidingGalaxies() {
       rootGroupRef.current.visible = inWindow
     }
     if (!inWindow) {
-      if (warmLightRef.current) warmLightRef.current.intensity = 0
-      if (coolLightRef.current) coolLightRef.current.intensity = 0
+      if (departureLightRigRef.current.activePhase === 'galaxies') {
+        departureLightRigRef.current.key.intensity = 0
+        departureLightRigRef.current.fill.intensity = 0
+        departureLightRigRef.current.activePhase = ''
+      }
       return
     }
 
@@ -478,20 +480,28 @@ export default function DepartureCollidingGalaxies() {
       }
     }
 
-    // Cast warm-gold & blue galactic core light onto ProbeJP01's underside
-    if (warmLightRef.current && coolLightRef.current) {
-      warmLightRef.current.intensity = galOp * 4.4
-      coolLightRef.current.intensity = galOp * 3.8
-      warmLightRef.current.position
-        .copy(state.camera.position)
-        .addScaledVector(SCRATCH_FWD, 6.0)
-        .addScaledVector(SCRATCH_RIGHT, -3.5)
-        .addScaledVector(SCRATCH_UP, -5.0)
-      coolLightRef.current.position
-        .copy(state.camera.position)
-        .addScaledVector(SCRATCH_FWD, 6.5)
-        .addScaledVector(SCRATCH_RIGHT, 4.2)
-        .addScaledVector(SCRATCH_UP, -4.2)
+    // Cast warm-gold & blue galactic core light onto ProbeJP01's underside via fixed Act 5 rig
+    const rig = departureLightRigRef.current
+    if (galOp > 0.001) {
+      rig.activePhase = 'galaxies'
+      rig.key.x = state.camera.position.x + SCRATCH_FWD.x * 6.0 - SCRATCH_RIGHT.x * 3.5 - SCRATCH_UP.x * 5.0
+      rig.key.y = state.camera.position.y + SCRATCH_FWD.y * 6.0 - SCRATCH_RIGHT.y * 3.5 - SCRATCH_UP.y * 5.0
+      rig.key.z = state.camera.position.z + SCRATCH_FWD.z * 6.0 - SCRATCH_RIGHT.z * 3.5 - SCRATCH_UP.z * 5.0
+      rig.key.color = '#FFD98A'
+      rig.key.intensity = galOp * 4.4
+      rig.key.distance = 48
+      rig.key.decay = 1.2
+      rig.fill.x = state.camera.position.x + SCRATCH_FWD.x * 6.5 + SCRATCH_RIGHT.x * 4.2 - SCRATCH_UP.x * 4.2
+      rig.fill.y = state.camera.position.y + SCRATCH_FWD.y * 6.5 + SCRATCH_RIGHT.y * 4.2 - SCRATCH_UP.y * 4.2
+      rig.fill.z = state.camera.position.z + SCRATCH_FWD.z * 6.5 + SCRATCH_RIGHT.z * 4.2 - SCRATCH_UP.z * 4.2
+      rig.fill.color = '#78B8FF'
+      rig.fill.intensity = galOp * 3.8
+      rig.fill.distance = 48
+      rig.fill.decay = 1.2
+    } else if (rig.activePhase === 'galaxies') {
+      rig.key.intensity = 0
+      rig.fill.intensity = 0
+      rig.activePhase = ''
     }
 
     // 2. JWST Intergalactic Deep Field (~120 distant tilted galaxies bridging into Wormhole, 0.625 -> 0.728)
@@ -521,9 +531,6 @@ export default function DepartureCollidingGalaxies() {
 
   return (
     <group ref={rootGroupRef} name="departure-grand-spiral" visible={false}>
-      <pointLight ref={warmLightRef} color="#FFD98A" intensity={0} distance={48} decay={1.2} />
-      <pointLight ref={coolLightRef} color="#78B8FF" intensity={0} distance={48} decay={1.2} />
-
       {/* 1. Primary Colossal Grand-Design Spiral Galaxy (zero connecting bridge!) */}
       <group ref={primaryGroupRef} visible={false}>
         <points geometry={primaryGeo} frustumCulled={false} renderOrder={0}>

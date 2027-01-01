@@ -5,6 +5,7 @@ import { STOP_BY_ID } from '../../config/flightStops'
 import {
   blackHoleScreenRef,
   blackHoleUniformsRef,
+  departureLightRigRef,
   departureProgressRef,
   homeGalaxyScreenRef,
   usePortfolioStore,
@@ -220,6 +221,11 @@ export default function DepartureSystem() {
   const size = useThree((state) => state.size)
   const gl = useThree((state) => state.gl)
   const probeGroupRef = useRef(null)
+  const probeBodyVisibleRef = useRef(false)
+  const keyLightRef = useRef(null)
+  const fillLightRef = useRef(null)
+  const keyColorHexRef = useRef('#FFD98A')
+  const fillColorHexRef = useRef('#78B8FF')
   const dishRef = useRef(null)
   const scienceBoomRef = useRef(null)
   const probeStateRef = useRef(createDefaultProbeState())
@@ -342,8 +348,36 @@ export default function DepartureSystem() {
     blackHoleUniformsRef.current.spinSpeed = 1.0 + 0.10 * wakeT
 
     const isProbeVisible = !reduced && dep >= DEPARTURE_ENTRY_START - 0.004 && dep < 0.912
-    if (probeGroupRef.current) {
-      probeGroupRef.current.visible = isProbeVisible
+    probeBodyVisibleRef.current = isProbeVisible
+
+    // Apply active phase lighting onto 2 fixed, permanently visible pointLights so NUM_POINT_LIGHTS never changes
+    const rig = departureLightRigRef.current
+    if (act !== 5 || reduced || dep < 0.21 || dep > 0.92) {
+      if (keyLightRef.current) keyLightRef.current.intensity = 0
+      if (fillLightRef.current) fillLightRef.current.intensity = 0
+    } else {
+      if (keyLightRef.current) {
+        const k = rig.key
+        keyLightRef.current.position.set(k.x, k.y, k.z)
+        if (keyColorHexRef.current !== k.color) {
+          keyColorHexRef.current = k.color
+          keyLightRef.current.color.set(k.color)
+        }
+        keyLightRef.current.distance = k.distance
+        keyLightRef.current.decay = k.decay
+        keyLightRef.current.intensity = k.intensity
+      }
+      if (fillLightRef.current) {
+        const f = rig.fill
+        fillLightRef.current.position.set(f.x, f.y, f.z)
+        if (fillColorHexRef.current !== f.color) {
+          fillColorHexRef.current = f.color
+          fillLightRef.current.color.set(f.color)
+        }
+        fillLightRef.current.distance = f.distance
+        fillLightRef.current.decay = f.decay
+        fillLightRef.current.intensity = f.intensity
+      }
     }
 
     const isLookBack = dep >= DEPARTURE_PHASE5_START && dep < DEPARTURE_PHASE5_END
@@ -581,9 +615,28 @@ export default function DepartureSystem() {
         />
       </line>
 
-      <group ref={probeGroupRef} scale={DEPARTURE_PROBE_SCALE} visible={false}>
+      {/* Fixed, permanently visible 2-light Act 5 rig (modulated via intensity/position/color to keep NUM_POINT_LIGHTS constant) */}
+      <pointLight
+        ref={keyLightRef}
+        visible
+        color="#FFD98A"
+        intensity={0}
+        distance={260}
+        decay={1.0}
+      />
+      <pointLight
+        ref={fillLightRef}
+        visible
+        color="#78B8FF"
+        intensity={0}
+        distance={48}
+        decay={1.2}
+      />
+
+      <group ref={probeGroupRef} scale={DEPARTURE_PROBE_SCALE} visible>
         <ProbeJP01
           probeStateRef={probeStateRef}
+          bodyVisibleRef={probeBodyVisibleRef}
           dishRef={dishRef}
           scienceBoomRef={scienceBoomRef}
           blackHolePosition={blackHolePos}

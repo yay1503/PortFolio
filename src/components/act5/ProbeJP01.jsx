@@ -893,6 +893,7 @@ export default function ProbeJP01({
   scale = 1,
   blackHolePosition = STOP_BY_ID.contact.sectionPos,
   probeStateRef: externalStateRef,
+  bodyVisibleRef,
   dishRef: externalDishRef,
   scienceBoomRef: externalScienceBoomRef,
   includeKeyLights = true,
@@ -1198,11 +1199,16 @@ export default function ProbeJP01({
       ctrl.triggerPuffMask = 0
     }
 
+    const bodyVis = bodyVisibleRef ? bodyVisibleRef.current : visible
+    if (internalBoomRef.current) {
+      internalBoomRef.current.visible = bodyVis
+    }
+
     // 1. Subtle dorsal amber beacon (#FFB347)
     const beaconMod = clocks.beaconElapsed % 5.0
     const beaconRise = THREE.MathUtils.smoothstep(beaconMod, 0.0, 0.06)
     const beaconFall = 1.0 - THREE.MathUtils.smoothstep(beaconMod, 1.10, 1.24)
-    const beaconOn = beaconMod < 1.26 ? beaconRise * beaconFall : 0.0
+    const beaconOn = bodyVis && beaconMod < 1.26 ? beaconRise * beaconFall : 0.0
     if (beaconMatRef.current) beaconMatRef.current.emissiveIntensity = 0.03 + beaconOn * 1.15
     if (beaconLightRef.current) beaconLightRef.current.intensity = beaconOn * 0.14
 
@@ -1318,7 +1324,9 @@ export default function ProbeJP01({
       const freq = 16.0 + overthrust * 18.0
       const shockPulse = 0.78 + 0.22 * Math.sin(clocks.plumeElapsed * freq)
       const diamondPulse = Math.pow(Math.max(0, Math.cos(clocks.plumeElapsed * (3.8 + overthrust * 8.5))), 4.0) * 0.85
-      plumeLightRef.current.intensity = throttle * (3.8 * shockPulse + diamondPulse * 1.9) * (1.0 + overthrust * 0.85) + ignFlash * 6.5
+      plumeLightRef.current.intensity = bodyVis
+        ? throttle * (3.8 * shockPulse + diamondPulse * 1.9) * (1.0 + overthrust * 0.85) + ignFlash * 6.5
+        : 0
     }
 
     if (shockRingMeshRef.current && shockRingMatRef.current) {
@@ -1403,6 +1411,9 @@ export default function ProbeJP01({
         <directionalLight ref={rimLightRef} color="#FFE3A2" intensity={3.8} position={[-2.4, 1.4, 2.2]} />
         {/* Soft deep-space cool fill so backlit slingshot underside & beveled wing panels never crush to flat black */}
         <directionalLight color="#6E92CC" intensity={1.85} position={[2.2, -1.6, -2.6]} />
+        {/* Permanently visible engine bounce & dorsal beacon point lights (modulated via intensity, never toggled hidden) */}
+        <pointLight ref={plumeLightRef} visible color="#88C0FF" intensity={0} distance={4.5} decay={1.5} position={[0, 0, -0.74]} />
+        <pointLight ref={beaconLightRef} visible color="#FFB347" intensity={0} distance={0.6} decay={2} position={[0, 0.118, -0.40]} />
 
         {/* Subtle wrapper preserving externalScienceBoomRef */}
         <group
@@ -1692,9 +1703,6 @@ export default function ProbeJP01({
               </group>
             ))}
 
-            {/* Dynamic #88C0FF engine bounce light illuminating transom, wings & nacelles */}
-            <pointLight ref={plumeLightRef} color="#88C0FF" intensity={0.8} distance={4.5} decay={1.5} position={[0, 0, -0.14]} />
-
             <mesh ref={shockRingMeshRef} position={[0, 0, -0.05]} visible={false}>
               <planeGeometry args={[1, 1]} />
               <shaderMaterial
@@ -1765,7 +1773,6 @@ export default function ProbeJP01({
               <sphereGeometry args={[0.0045, 10, 10]} />
               <meshStandardMaterial ref={beaconMatRef} color="#FFB347" emissive="#FFB347" emissiveIntensity={0.04} toneMapped={false} />
             </mesh>
-            <pointLight ref={beaconLightRef} color="#FFB347" intensity={0} distance={0.6} decay={2} />
           </group>
         </group>
 

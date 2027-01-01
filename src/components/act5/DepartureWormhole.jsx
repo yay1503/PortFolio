@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import * as THREE from 'three'
 import {
+  departureLightRigRef,
   departureProgressRef,
   usePortfolioStore,
 } from '../../store/usePortfolioStore'
@@ -523,22 +524,33 @@ export default function DepartureWormhole() {
       }
     }
 
-    // Oscillating silver-blue & pale-gold rim reflections washing across ProbeJP01's wings & dorsal dish
-    if (lightSilverRef.current && lightGoldRef.current) {
-      const washEnv = active
-        ? smoothstep(0.70, 0.735, dep) * (1.0 - smoothstep(0.788, 0.798, dep))
-        : 0.0
-      if (washEnv > 0.004) {
-        const osc = Math.sin(t * 4.2 + dep * 46.0)
-        SCRATCH_LIGHT_POS.copy(state.camera.position).addScaledVector(SCRATCH_FWD, 5.2)
-        lightSilverRef.current.position.copy(SCRATCH_LIGHT_POS).addScaledVector(SCRATCH_UP, 2.2 + osc * 0.7).addScaledVector(SCRATCH_RIGHT, -2.6)
-        lightGoldRef.current.position.copy(SCRATCH_LIGHT_POS).addScaledVector(SCRATCH_UP, -1.8 - osc * 0.6).addScaledVector(SCRATCH_RIGHT, 2.8)
-        lightSilverRef.current.intensity = washEnv * 5.6 * (0.85 + 0.15 * osc)
-        lightGoldRef.current.intensity = washEnv * 4.8 * (0.85 - 0.15 * osc)
-      } else {
-        lightSilverRef.current.intensity = 0
-        lightGoldRef.current.intensity = 0
-      }
+    // Oscillating silver-blue & pale-gold rim reflections via fixed Act 5 rig
+    const washEnv = active
+      ? smoothstep(0.70, 0.735, dep) * (1.0 - smoothstep(0.788, 0.798, dep))
+      : 0.0
+    const rig = departureLightRigRef.current
+    if (washEnv > 0.004) {
+      const osc = Math.sin(t * 4.2 + dep * 46.0)
+      SCRATCH_LIGHT_POS.copy(state.camera.position).addScaledVector(SCRATCH_FWD, 5.2)
+      rig.activePhase = 'wormhole'
+      rig.key.x = SCRATCH_LIGHT_POS.x + SCRATCH_UP.x * (2.2 + osc * 0.7) - SCRATCH_RIGHT.x * 2.6
+      rig.key.y = SCRATCH_LIGHT_POS.y + SCRATCH_UP.y * (2.2 + osc * 0.7) - SCRATCH_RIGHT.y * 2.6
+      rig.key.z = SCRATCH_LIGHT_POS.z + SCRATCH_UP.z * (2.2 + osc * 0.7) - SCRATCH_RIGHT.z * 2.6
+      rig.key.color = '#EAF4FF'
+      rig.key.intensity = washEnv * 5.6 * (0.85 + 0.15 * osc)
+      rig.key.distance = 24
+      rig.key.decay = 1.4
+      rig.fill.x = SCRATCH_LIGHT_POS.x - SCRATCH_UP.x * (1.8 + osc * 0.6) + SCRATCH_RIGHT.x * 2.8
+      rig.fill.y = SCRATCH_LIGHT_POS.y - SCRATCH_UP.y * (1.8 + osc * 0.6) + SCRATCH_RIGHT.y * 2.8
+      rig.fill.z = SCRATCH_LIGHT_POS.z - SCRATCH_UP.z * (1.8 + osc * 0.6) + SCRATCH_RIGHT.z * 2.8
+      rig.fill.color = '#FFE9B0'
+      rig.fill.intensity = washEnv * 4.8 * (0.85 - 0.15 * osc)
+      rig.fill.distance = 24
+      rig.fill.decay = 1.4
+    } else if (rig.activePhase === 'wormhole') {
+      rig.key.intensity = 0
+      rig.fill.intensity = 0
+      rig.activePhase = ''
     }
 
     // 3. Clean Additive Exit (0.788 -> 0.804, peaking sharply at 0.795 with zero grey washout)
@@ -613,9 +625,6 @@ export default function DepartureWormhole() {
           toneMapped={false}
         />
       </mesh>
-
-      <pointLight ref={lightSilverRef} color="#EAF4FF" intensity={0} distance={24} decay={1.4} />
-      <pointLight ref={lightGoldRef} color="#FFE9B0" intensity={0} distance={24} decay={1.4} />
 
       {/* 3. Final Razor-Thin Broken Exit Arc */}
       <mesh ref={exitRingMeshRef} frustumCulled={false} renderOrder={25} visible={false}>
